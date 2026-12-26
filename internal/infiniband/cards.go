@@ -287,7 +287,7 @@ func (h *hub) takeAll(messages []ipv4.Message, lost uint32) uint32 {
 		}
 	}
 	if n := len(messages); n > 0 {
-		if all := lostBefore(messages[n-1].OOB[:messages[n-1].NN]); all != 0 {
+		if all := lostBefore(messages[n-1].OOB[:messages[n-1].NN]); all != 0 { //nolint:gosec // n is above 0
 			h.unread, lost = h.unread+uint64(all-lost), all
 		}
 	}
