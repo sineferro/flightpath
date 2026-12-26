@@ -1,0 +1,50 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - forbidigo
+    - gocritic
+    - gosec
+    - govet
+    - lll
+    - staticcheck
+  settings:
+    # What waits or tells the time asks a clock, so that a test can drive it.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.(Now|Since|Until|After|AfterFunc|NewTimer|NewTicker|Sleep|Tick)$
+        - pattern: ^rand\..*$
+          pkg: ^math/rand(/v2)?$
+    lll:
+      line-length: 130
+      tab-width: 4
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # Tests hard-code fake credentials and fail on a lost write anyway.
+      - path: _test\.go
+        linters: [errcheck, forbidigo, gosec]
+      # Sockets, programs, certificates and other computers go by the real clock, and fabric.Real is it. A network's own rules,
+      # as those of network, site and nmxc, have none of it.
+      - path: ^(internal/credentials/credentials\.go|fabric/fabric\.go|internal/(ethernet|infiniband)/[^/]+\.go|(nmxc/gpuid|examples|internal/(partition|ufm))/)
+        linters: [forbidigo]
+      - path: ^internal/standin/
+        linters: [forbidigo]
+      # A CLI opening the paths it is given is the point.
+      - linters: [gosec]
+        text: G304
+      # G104 duplicates errcheck, which owns unchecked errors and honours the preset above.
+      - linters: [gosec]
+        text: G104
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofmt

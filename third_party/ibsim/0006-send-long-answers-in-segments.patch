@@ -1,0 +1,434 @@
+Subject: Send long answers in segments
+
+An answer of the subnet administration may be longer than a datagram. The kernel sends it in segments, RMPP, for a program that
+asks for that, as OpenSM and saquery do, and puts it together. The library sent the first 256 bytes, without the marks of a
+segment. So a guest's kernel dropped it, saquery and ibqueryerrors timed out there, and beside ibsim they had one record. Now the
+library does what the kernel does. It sends at most 32 segments that nobody has said to have, and none again by itself. Each
+datagram that came was also cut by 32 bytes, and what is behind it in memory was given in their place.
+
+Origin: made for flightpath, against github.com/linux-rdma/ibsim at db9c0e46bf23802e92cea5c72b5eea6d9075169a, after the patches
+ before it
+License: the OpenIB.org BSD license, by the choice that the files it changes give
+---
+--- a/umad2sim/umad2sim.c
++++ b/umad2sim/umad2sim.c
+@@ -32,7 +32,8 @@
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
+  *
+- * Changed by the flightpath project: a question that the program is not registered for is dropped.
++ * Changed by the flightpath project: a question that the program is not registered for is dropped, and an answer of the subnet
++ * administration goes and comes in as many datagrams as it needs.
+  */
+ 
+ #define _GNU_SOURCE
+@@ -112,6 +113,45 @@
+ 
+ #define FD_PER_DEVICE 8
+ 
++#define RMPP_AT 24		/* its header, in a datagram */
++#define RMPP_DATA_AT 56		/* of the subnet administration */
++#define RMPP_DATA (256 - RMPP_DATA_AT)
++#define RMPP_EXTRA (RMPP_DATA_AT - 36)	/* counted with the data */
++#define RMPP_WINDOW 32
++#define RMPP_TRANSFERS 64
++#define RMPP_MAX_SIZE (64 << 20)
++
++enum { RMPP_TYPE_DATA = 1, RMPP_TYPE_ACK };
++enum { RMPP_ACTIVE = 1, RMPP_FIRST = 2, RMPP_LAST = 4 };
++
++struct rmpp_hdr {
++	uint8_t version;
++	uint8_t type;
++	uint8_t flags;		/* and a time, in the upper 5 bits */
++	uint8_t status;
++	uint32_t segment;
++	uint32_t length;	/* or the window */
++};
++
++/* an answer that others have not wholly got yet */
++struct rmpp_out {
++	struct sim_request req;	/* with the headers of each segment */
++	char *data;
++	size_t size;
++	uint32_t segments, sent;
++};
++
++/* an answer that has not wholly come yet */
++struct rmpp_in {
++	struct umad_buf_t *buf;
++	uint32_t got, window;
++};
++
++struct to_send {
++	struct to_send *next;
++	struct sim_request req;
++};
++
+ struct umad2sim_dev {
+ 	pthread_t thread_id;
+ 	unsigned num;
+@@ -124,6 +164,14 @@
+ 	char umad_path[256];
+ 	char issm_path[256];
+ 	struct fd_data_t *fds[FD_PER_DEVICE];
++
++	pthread_t sender_id;
++	pthread_mutex_t rmpp_mutex;
++	pthread_cond_t rmpp_queued;
++	struct to_send *first, **last;
++	struct rmpp_out out[RMPP_TRANSFERS];
++	struct rmpp_in in[RMPP_TRANSFERS];
++	unsigned next_out, next_in;
+ };
+ 
+ static int (*real_open) (const char *path, int flags, ...);
+@@ -468,6 +516,262 @@
+ 	return 0;
+ }
+ 
++/*
++ * RMPP, which the kernel does for an agent that wants it. Nothing is sent again by itself: ibsim loses nothing unless it was
++ * told to, and whoever asked asks again.
++ */
++
++static struct rmpp_hdr *rmpp_of(void *mad)
++{
++	return (struct rmpp_hdr *)((char *)mad + RMPP_AT);
++}
++
++static int is_rmpp(struct umad2sim_dev *dev, void *mad)
++{
++	unsigned agent = dev->agent_idx[IB_SA_CLASS];
++
++	return mad_get_field(mad, 0, IB_MAD_MGMTCLASS_F) == IB_SA_CLASS &&
++	    rmpp_of(mad)->flags & RMPP_ACTIVE &&
++	    agent < arrsize(dev->agents) && dev->agents[agent].rmpp_version;
++}
++
++/*
++ * ibsim waits for a client that does not read, so the thread that reads must not wait for ibsim. Another one sends.
++ * To be called under rmpp_mutex.
++ */
++static void rmpp_queue(struct umad2sim_dev *dev, const struct sim_request *req)
++{
++	struct to_send *t = malloc(sizeof(*t));
++
++	if (!t)
++		return;
++	t->req = *req;
++	t->next = NULL;
++	*dev->last = t;
++	dev->last = &t->next;
++	pthread_cond_signal(&dev->rmpp_queued);
++}
++
++static void rmpp_unlock(void *mutex)
++{
++	pthread_mutex_unlock(mutex);
++}
++
++static void *__sender(void *arg)
++{
++	struct umad2sim_dev *dev = arg;
++	struct to_send *t;
++	struct sim_request req;
++
++	while (1) {
++		pthread_mutex_lock(&dev->rmpp_mutex);
++		pthread_cleanup_push(rmpp_unlock, &dev->rmpp_mutex);
++		while (!dev->first)
++			pthread_cond_wait(&dev->rmpp_queued, &dev->rmpp_mutex);
++		t = dev->first;
++		dev->first = t->next;
++		if (!dev->first)
++			dev->last = &dev->first;
++		req = t->req;
++		free(t);
++		pthread_cleanup_pop(1);
++		if (real_write(dev->sim_client.fd_pktout, &req, sizeof(req)) != sizeof(req))
++			ERROR("cannot write a segment\n");
++	}
++	return NULL;
++}
++
++/* to be called under rmpp_mutex */
++static void rmpp_send_until(struct umad2sim_dev *dev, struct rmpp_out *o,
++			    uint32_t until)
++{
++	struct sim_request req = o->req;
++	struct rmpp_hdr *h = rmpp_of(req.mad);
++	size_t at, size;
++
++	while (o->sent < until && o->sent < o->segments) {
++		at = (size_t)o->sent++ * RMPP_DATA;
++		size = o->size - at < RMPP_DATA ? o->size - at : RMPP_DATA;
++		memset(req.mad + RMPP_DATA_AT, 0, RMPP_DATA);
++		memcpy(req.mad + RMPP_DATA_AT, o->data + at, size);
++		h->flags = (h->flags & 0xf8) | RMPP_ACTIVE;
++		h->segment = htonl(o->sent);
++		h->length = 0;
++		if (o->sent == 1) {
++			h->flags |= RMPP_FIRST;
++			h->length = htonl(o->size + o->segments * RMPP_EXTRA);
++		}
++		if (o->sent == o->segments) {
++			h->flags |= RMPP_LAST;
++			h->length = htonl(size + RMPP_EXTRA);
++		}
++		rmpp_queue(dev, &req);
++	}
++}
++
++static struct rmpp_out *rmpp_find_out(struct umad2sim_dev *dev, uint32_t lid,
++				      const void *mad)
++{
++	int i;
++
++	for (i = 0; i < RMPP_TRANSFERS; i++)
++		if (dev->out[i].data && dev->out[i].req.dlid == lid &&
++		    !memcmp(dev->out[i].req.mad + 8, (char *)mad + 8, 8))
++			return &dev->out[i];
++	return NULL;
++}
++
++static void rmpp_out_free(struct rmpp_out *o)
++{
++	free(o->data);
++	o->data = NULL;
++}
++
++/* req has the headers */
++static int rmpp_send(struct umad2sim_dev *dev, const struct sim_request *req,
++		     const char *data, size_t size)
++{
++	struct rmpp_out *o;
++	char *copy = malloc(size + 1);
++
++	if (!copy)
++		return -1;
++	memcpy(copy, data, size);
++	pthread_mutex_lock(&dev->rmpp_mutex);
++	o = rmpp_find_out(dev, req->dlid, req->mad);
++	if (!o)		/* the oldest is of one who does not ask any more */
++		o = &dev->out[dev->next_out++ % RMPP_TRANSFERS];
++	rmpp_out_free(o);
++	o->req = *req;
++	o->data = copy;
++	o->size = size;
++	o->sent = 0;
++	/* OpenSM leaves them to the kernel */
++	rmpp_of(o->req.mad)->version = 1;
++	rmpp_of(o->req.mad)->type = RMPP_TYPE_DATA;
++	o->segments = size ? (size + RMPP_DATA - 1) / RMPP_DATA : 1;
++	rmpp_send_until(dev, o, 1);
++	pthread_mutex_unlock(&dev->rmpp_mutex);
++	return 0;
++}
++
++static void rmpp_ack(struct umad2sim_dev *dev, struct rmpp_in *in)
++{
++	ib_user_mad_t *umad = (ib_user_mad_t *) in->buf->umad;
++	struct sim_request req;
++	struct rmpp_hdr *h = rmpp_of(req.mad);
++
++	memset(&req, 0, sizeof(req));
++	req.dlid = umad->addr.lid;
++	req.dqp = umad->addr.qpn;
++	req.sqp = htonl(1);
++	req.length = htobe64(sizeof(req.mad));
++	memcpy(req.mad, umad_get_mad(umad), RMPP_DATA_AT);
++	req.mad[3] ^= 0x80;	/* the method's bit of an answer */
++	h->type = RMPP_TYPE_ACK;
++	h->flags = RMPP_ACTIVE;
++	h->segment = htonl(in->got);
++	h->length = htonl(in->window);
++	rmpp_queue(dev, &req);
++}
++
++/* adds a segment, and gives the answer once it is whole. It takes seg if it is the first. */
++static struct umad_buf_t *rmpp_add(struct umad2sim_dev *dev, struct umad_buf_t *seg)
++{
++	ib_user_mad_t *umad = (ib_user_mad_t *) seg->umad, *is;
++	char *mad = umad_get_mad(umad);
++	struct rmpp_hdr *h = rmpp_of(mad);
++	uint32_t number = ntohl(h->segment), length = ntohl(h->length);
++	size_t size = RMPP_DATA, had;
++	struct rmpp_in *in = NULL;
++	struct umad_buf_t *whole;
++	void *more;
++	int i;
++
++	for (i = 0; i < RMPP_TRANSFERS && !in; i++) {
++		if (!dev->in[i].buf)
++			continue;
++		is = (ib_user_mad_t *) dev->in[i].buf->umad;
++		if (is->addr.lid == umad->addr.lid &&
++		    !memcmp((char *)umad_get_mad(is) + 8, mad + 8, 8))
++			in = &dev->in[i];
++	}
++	if (h->flags & RMPP_LAST && length >= RMPP_EXTRA &&
++	    length - RMPP_EXTRA < size)
++		size = length - RMPP_EXTRA;
++	if (number == 1 && h->flags & RMPP_FIRST && !in) {
++		in = &dev->in[dev->next_in++ % RMPP_TRANSFERS];
++		if (in->buf)
++			free_umad_buf(in->buf);
++		in->buf = seg;
++		in->window = 1 + RMPP_WINDOW;
++		seg->size = umad_size() + RMPP_DATA_AT + size;
++	} else if (in && number == in->got + 1) {
++		had = in->buf->size;
++		more = had + size > RMPP_MAX_SIZE ? NULL : realloc(in->buf->umad, had + size);
++		if (!more) {
++			free_umad_buf(in->buf);
++			in->buf = NULL;
++			free_umad_buf(seg);
++			return NULL;
++		}
++		in->buf->umad = more;
++		memcpy((char *)more + had, mad + RMPP_DATA_AT, size);
++		in->buf->size += size;
++	} else {
++		if (in && number <= in->got)
++			rmpp_ack(dev, in);
++		free_umad_buf(seg);
++		return NULL;
++	}
++	in->got = number;
++	whole = h->flags & RMPP_LAST ? in->buf : NULL;
++	if (whole)
++		in->window = number;
++	else if (number == in->window)
++		in->window += RMPP_WINDOW;
++	if (whole || number == 1 || in->window == number + RMPP_WINDOW)
++		rmpp_ack(dev, in);
++	if (number > 1)
++		free_umad_buf(seg);
++	if (whole) {
++		((ib_user_mad_t *) whole->umad)->length = whole->size;
++		in->buf = NULL;
++	}
++	return whole;
++}
++
++/* gives what is to be read, if there is anything */
++static struct umad_buf_t *rmpp_receive(struct umad2sim_dev *dev,
++				       struct umad_buf_t *buf)
++{
++	ib_user_mad_t *umad = (ib_user_mad_t *) buf->umad;
++	struct rmpp_hdr *h = rmpp_of(umad_get_mad(umad));
++	struct rmpp_out *o;
++	uint32_t got, window;
++
++	pthread_mutex_lock(&dev->rmpp_mutex);
++	if (h->type == RMPP_TYPE_DATA) {
++		buf = rmpp_add(dev, buf);
++	} else {
++		o = rmpp_find_out(dev, umad->addr.lid, umad_get_mad(umad));
++		got = ntohl(h->segment);
++		window = ntohl(h->length);
++		if (o && (h->type != RMPP_TYPE_ACK || h->status || got >= o->segments)) {
++			rmpp_out_free(o);
++		} else if (o) {
++			if (o->sent < got)	/* it had them the last time that it asked */
++				o->sent = got;
++			rmpp_send_until(dev, o, window < got + RMPP_WINDOW ?
++					window : got + RMPP_WINDOW);
++		}
++		free_umad_buf(buf);
++		buf = NULL;
++	}
++	pthread_mutex_unlock(&dev->rmpp_mutex);
++	return buf;
++}
++
+ static void *__receiver(void *arg)
+ {
+ 	struct umad2sim_dev *dev = (struct umad2sim_dev *) arg;
+@@ -488,12 +792,15 @@
+ 			continue;
+ 		}
+ 		/* Do real read and post the message to the queue */
+-		buf = alloc_umad_buf(sizeof(struct sim_request));
++		buf = alloc_umad_buf(umad_size() + sizeof(((struct sim_request *)0)->mad));
+ 
+ 		if (!buf)
+ 			continue;
+ 
+ 		buf->size = umad2sim_read(dev, buf->umad, buf->size, &mgmt_class);
++		if (mgmt_class == IB_SA_CLASS && is_rmpp(dev, umad_get_mad(buf->umad)) &&
++		    !(buf = rmpp_receive(dev, buf)))
++			continue;
+ 		pthread_mutex_lock(&global_devices_mutex);
+ 		fd = dev->agent_fds[mgmt_class];
+ 		fd_data = get_fd_data(dev, fd);
+@@ -911,6 +1218,14 @@
+ 
+ 	req.length = htobe64(cnt);
+ 
++	if (count - umad_size() >= RMPP_DATA_AT && is_rmpp(dev, req.mad)) {
++		req.length = htobe64(sizeof(req.mad));
++		if (rmpp_send(dev, &req, (char *)umad_get_mad(umad) + RMPP_DATA_AT,
++			      count - umad_size() - RMPP_DATA_AT) < 0)
++			return -1;
++		return count;
++	}
++
+ 	if (!mad_get_field(req.mad, 0, IB_MAD_RESPONSE_F)) {
+ 		uint64_t trid = mad_get_field64(req.mad, 0, IB_MAD_TRID_F);
+ 		trid = (trid&0xffff0000ffffffffULL)|(((uint64_t)umad->agent_id)<<32);
+@@ -1017,11 +1332,16 @@
+ 	dev->num = num;
+ 	strncpy(dev->name, name, sizeof(dev->name) - 1);
+ 
++	pthread_mutex_init(&dev->rmpp_mutex, NULL);
++	pthread_cond_init(&dev->rmpp_queued, NULL);
++	dev->last = &dev->first;
++
+ 	if (sim_client_init(&dev->sim_client) < 0)
+ 		goto _error;
+ 
+ 	if (pthread_create(&dev->thread_id, NULL,
+-			   __receiver, dev) < 0) {
++			   __receiver, dev) < 0 ||
++	    pthread_create(&dev->sender_id, NULL, __sender, dev) < 0) {
+ 		sim_client_exit(&dev->sim_client);
+ 		goto _error;
+ 	}
+@@ -1055,6 +1375,8 @@
+ {
+ 	int i;
+ 
++	pthread_cancel(dev->sender_id);
++	pthread_join(dev->sender_id, NULL);
+ 	sim_client_exit(&dev->sim_client);
+ 	pthread_cancel(dev->thread_id);
+ 	pthread_join(dev->thread_id, NULL);
+@@ -1294,18 +1616,20 @@
+ 		}
+ 		pthread_mutex_unlock(&global_devices_mutex);
+ 		pthread_mutex_lock(&fd_data->fd_event.mutex);
++		/* as the kernel does: it stays until there is room for it */
++		if (fd_data->mqueue->head &&
++		    (umad_buf = fd_data->mqueue->head->data)->size > count) {
++			memcpy(buf, umad_buf->umad, count);
++			pthread_mutex_unlock(&fd_data->fd_event.mutex);
++			errno = ENOSPC;
++			return -1;
++		}
+ 		umad_buf = fd_data_dequeue(fd_data);
+ 		pthread_mutex_unlock(&fd_data->fd_event.mutex);
+ 		if (!umad_buf) {
+ 			DEBUG("No data in queue\n");
+ 			return -EWOULDBLOCK;
+ 		}
+-		if (umad_buf->size > count) {
+-			ERROR("received data size %u larger than requested buf size %u\n",
+-			     (unsigned int) umad_buf->size, (unsigned int) count);
+-			umad_buf->size = count;
+-		}
+-
+ 		memcpy(buf, umad_buf->umad, umad_buf->size);
+ 
+ 		ret = umad_buf->size;

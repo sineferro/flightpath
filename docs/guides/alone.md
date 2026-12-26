@@ -1,0 +1,223 @@
+# Flightpath by itself
+
+`flightpath serve` runs networks from their files, and `flightpath ethernet`, `infiniband` and `nvlink` each run one in the same
+way. The program holds the cables and the power itself, and an HTTP API changes them. This guide makes two networks, plugs
+programs in, cuts cables, has a subnet manager crash, and goes back to a snapshot.
+
+You need `curl`, `jq` and `python3`. For InfiniBand you need Linux, [ibsim](infiniband.md#ibsim-with-patches), OpenSM and
+`infiniband-diags` too. Without them leave out `compute.yaml` and its options: `--routes`, `--ibsim`, `--umad2sim` and
+`--opensm`.
+
+## Make and run
+
+Build flightpath first. You need Go 1.27 and git:
+
+```sh
+git clone --depth 1 https://github.com/sineferro/flightpath && cd flightpath && go build -o bin/ . && PATH=$PWD/bin:$PATH
+make ibsim     # only for InfiniBand
+```
+
+Then, in the same directory:
+
+```sh
+flightpath make compute --hosts 8 --radix 4 > compute.yaml
+flightpath make mgmt --hosts 8 --technology "Ethernet 25" > mgmt.yaml
+flightpath serve compute.yaml mgmt.yaml --dir run --routes --listen 127.0.0.1:8440 \
+  --ibsim local/ibsim/ibsim --umad2sim local/ibsim/libumad2sim.so --opensm /usr/sbin/opensm > ready.json &
+```
+
+A `--dir` belongs to the networks that were first run in it, so give other networks another one, or `--fresh` to begin anew.
+
+For one network there is a shorter command, with the options of its kind alone: `flightpath ethernet mgmt.yaml --dir one`. All
+else in this guide is the same for it. `flightpath serve` refuses an option of a kind that none of its files is, with code 2.
+
+A file is one network, and its name is the network's. [Making a network](cabling.md) says what is in it, and you may change it by
+hand. `flightpath report compute.yaml` then says [what it is worth](fabric-report.md), and how far it is off what it was meant to
+be. Once all networks are up there is a line in `ready.json`: the address of the API, the file of its token, and where programs
+find each network.
+
+One process runs at most one Ethernet, one InfiniBand and one NVLink. A host that is in several files is one host, so its power is
+one. For two networks of a kind run a second `flightpath serve`.
+
+| | A host's ports | A switch's ports | `technology` |
+|---|---|---|---|
+| Ethernet | `eth0`, `eth1` | `swp1`, `swp2` | `Ethernet 25` and the like |
+| InfiniBand | `hca0`, `hca1` | `p1`, `p2` | `EDR`, `HDR` or `NDR`. Another is refused, as ibsim has none |
+| NVLink | `gpu0-nvlink0` | `p1`, `p2` | `NVLink` |
+
+**All names are those of the file**, so what `flightpath report` says of `host-3/hca0` can be put into a call as it is. [The names
+of a file](../reference/network-file.md#names) say which port is which. `flightpath make compute` has the network's name in those
+of its switches, as `compute-leaf-1`, as two files with a switch of one name cannot run together.
+
+## Drive it
+
+The rest uses this:
+
+```sh
+call() { curl -s -H "Authorization: Bearer $(cat run/token)" "http://127.0.0.1:8440/v0/$1" ${2:+-d "$2"}; }
+call status | jq '{seq, valid, why}'
+```
+
+[The reference](../reference/operator-api.json) is an OpenAPI document, which the program has at `/v0/openapi.json` too.
+
+### Ethernet, and a cable that is cut
+
+If no option says what the hosts' ports are on, each is a pair of Unix sockets in `run/mgmt/sockets`, for QEMU's `-netdev dgram`
+or any program. [Ethernet](ethernet.md#how-a-host-connects) has the other ways: taps, UDP and other computers. Save this as
+`port.py`:
+
+```python
+# "port.py SOCKET" prints what comes to a port, and "port.py SOCKET TEXT" sends one frame to everybody.
+import os, socket, sys
+
+path, text = sys.argv[1], sys.argv[2:]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+if os.path.exists(path + ".vm"):
+    os.unlink(path + ".vm")
+s.bind(path + ".vm")
+if text:
+    s.sendto(b"\xff" * 6 + b"\x52\x54\x00\x00\x00\x01" + b"\x88\xb5" + text[0].encode().ljust(46), path + ".sw")
+while not text:
+    frame = s.recv(65536)
+    if frame[12:14] == b"\x88\xb5":
+        print(frame[14:].decode().rstrip(), flush=True)
+```
+
+Host 2 listens, and host 1 sends three times:
+
+```sh
+python3 port.py run/mgmt/sockets/host-2-eth0 & sleep 1
+python3 port.py run/mgmt/sockets/host-1-eth0 "before"
+call facts/path '{"path": "host-2/eth0", "out": true}'
+python3 port.py run/mgmt/sockets/host-1-eth0 "while it is out"
+call facts/path '{"path": "host-2/eth0", "out": false}'
+python3 port.py run/mgmt/sockets/host-1-eth0 "after"
+```
+
+It prints `before` and `after`. An act is answered once the switches have it, so there is nothing to wait for.
+
+### InfiniBand, and its routes
+
+The leaf of host 1 has two cables up, `p3` and `p4`. This shows by which port it reaches each LID, before and after one is cut.
+The output below has two lines of each table, side by side:
+
+```sh
+table() { awk "/'compute-leaf-1'\\)/,/dumped/" run/compute/routes/opensm-lfts.dump; }
+table
+call facts/path '{"path": "compute-leaf-1/p3", "out": true}'; sleep 1
+table
+```
+
+```
+0x0003 003 # Switch portguid 0x0207889e65c75100: 'compute-leaf-4'         0x0003 004 # Switch portguid 0x0207889e65c75100: 'compute-leaf-4'
+0x000d 003 # Channel Adapter portguid 0x02843f429f4bb901: 'host-5/hca0'   0x000d 004 # Channel Adapter portguid 0x02843f429f4bb901: 'host-5/hca0'
+```
+
+All that went by port 3 goes by port 4. The link is down when the call is answered. The routes are OpenSM's, which sweeps in its
+own time: wait for them, here by the second.
+
+`iblinkinfo` and its like see the fabric with the environment that the network has in `ready.json`:
+
+```sh
+links() { env $(jq -r '.networks.compute.environment | to_entries[] | "\(.key)=\(.value)"' ready.json) iblinkinfo -l | grep '"  *compute-leaf-1"'; }
+links
+```
+
+### A snapshot, and a subnet manager that crashes
+
+```sh
+call snapshot "{\"file\": \"$PWD/one-out\"}"
+call networks/fault '{"network": "compute", "kind": "manager-crash", "on": true}'
+call facts/path '{"path": "compute-leaf-1/p3", "out": false}'; sleep 1
+links
+```
+
+Port 3 is in `Initialize`, as nobody makes it active. Mended, OpenSM starts again, and the port is `Active`:
+
+```sh
+call networks/fault '{"network": "compute", "kind": "manager-crash", "on": false}'; sleep 3
+links
+call restore "{\"file\": \"$PWD/one-out\"}"
+links
+```
+
+After the restore the cable of port 3 is out again, as it was in the snapshot. [The kinds of faults](embed.md#faults) are those of
+the library.
+
+### Later, and what happened
+
+`schedule/add` has an act done `at` an instant or `after` a time, as `2s` or `1m30s`. `act` is the act's path with dashes, and
+`body` what it takes. The answer has a number, by which `schedule/clear` takes it back and by which its events are found, and
+`schedule` has those that wait and the one that is under way. A `wait` in the question for changes is until there is one, so
+nobody has to ask again and again:
+
+```sh
+call schedule/add '{"act": "facts-link", "body": {"link": "host-2/eth0", "to": "mgmt-leaf-1/swp20"}, "after": "2s"}'
+call "changes?after=$(call status | jq .seq)&wait=10s" | jq -c '.changes[]'
+```
+
+```
+{"seq":14,"at":"2026-01-02T03:04:05.746426170Z","kind":"fact","key":"link/host-2/eth0","value":"up","to":"mgmt-leaf-1/swp20","actId":1}
+```
+
+### NVLink
+
+A network with `technology: NVLink` is served as [NMX-C](../reference/nmxc.md), by the primary switch, which is the first that has
+a cable unless `--primary` names another. `--nmxc-listen` is its address. The ids of its GPUs are read from the BMCs
+that [the file of `--bmcs`](nvlink.md#the-file-of-the-bmcs) names, and without it the domain is of little use.
+
+## What it holds, and when that is in force
+
+- **Every cable is a path of its own**, named as its link by its `a` end, and **every host and switch has a feed of its own**, by
+  its name.
+- **An act is answered** once Ethernet passes frames by it and ibsim has the links. The routes of InfiniBand follow. NMX-C reads
+  the cables at each request, and its port opens and closes a moment after the power of its switch.
+- **A network that fails** is down, and the others go on. The status has `network-failed` and `network-down` in `why`, and the
+  network's `reason` as a word (`not-started`, `ended` or `panic`) with the text beside it in `error`. `POST /v0/networks/start`
+  starts it again, and answers `not-ended` for as long as something of it still runs: ask again. If it fails again for the same
+  reason, only `failures` counts it, and no event does. `accept` then says that you have seen it. If one fails before the first
+  line, `serve` ends with 10.
+- **A snapshot** has cables, power, partitions, faults and acts that wait, all of one instant. It does not have what OpenSM works
+  out, the addresses that switches learned, or what is on its way. It fits the same files, in this run or another.
+- **The next run with the same `--dir` goes on from the last one**: cables, power and partitions are as they were, and so is why
+  that run was not valid. They are written there before an act is answered, so a kill loses no act that was. What is lost is told
+  in `why`, until you `accept` it: `new-run`, as the faults that were made are gone and the switches learn their addresses anew,
+  `dropped` if acts waited, as none of them is done, and `cut-short` after a kill. The events say more. `not-kept` holds while the
+  directory cannot be written.
+- **`--fresh` begins anew**, with all cables in, power everywhere and no partitions. It erases what flightpath and its programs
+  wrote in the directories of these networks. A file of yours beside that stays, and so does what a link leads to. A start that is
+  refused, with code 2 or 4, erases nothing. One that ends with 10, as a network did not come up, has erased what was there.
+  `serve` ends with code 2 rather than go on from a file that is damaged, or from cables or power that were changed, or acts that
+  waited, with other files than these.
+
+## The contract
+
+[What a driver can rely on](../reference/contract.md) is what stays true of this API, and `TestDriven` holds it to that page.
+`standIns` in the status is what is assumed: `no-cable-speed` (a cable is as fast as the computer), `ways-at-once` (Ethernet finds
+another way at once), `power-at-once` (a switch needs no time to boot), `dark-node-keeps-lids` (ibsim keeps the LIDs of a node
+without power), `guids-of-names` (GUIDs are made from names, where none is given), `width-4x` (every InfiniBand cable has four
+lanes, whatever the file says) and `primary-told` (the primary switch is the one that was named, for the whole run).
+[Stand-ins](../stand-ins.md) has all of them.
+
+## Who can reach it
+
+The API is at a port of loopback, in plain text, that `--listen` or the system picks. At any other address it needs `--cert` and
+`--key`, and is refused without. The file of the key has to be closed to others, as with `chmod 600`. `--listen unix:/path` has it
+at a socket instead, which only your user can open. With `--client-ca` a client needs a certificate too, which one of those in
+that file has signed. Every call needs the token, which is made in `run/token` at the first start, for your user alone to read,
+and stays. Whoever has it can have flightpath write a new file wherever its user can, by `snapshot`, and read any file that its
+user can, by `restore`, which gives nothing of it away but whether it is there and is a snapshot.
+
+## In a container
+
+The [image](container.md) has flightpath, ibsim and OpenSM. By itself flightpath needs this of it:
+
+- **A volume for `--dir`, and one with the files.** The token, the hosts' sockets and the snapshots are in the first. A path in a
+  call is one inside the container.
+- **`--listen` at the container's address with `--cert` and `--key`**, or the network of your computer. Loopback inside a
+  container is not that of your computer, and plain text is refused elsewhere.
+- **The programs of the image by name**: `--ibsim /usr/bin/ibsim --umad2sim /usr/lib/umad2sim/libumad2sim.so --opensm
+  /usr/sbin/opensm`.
+- **Taps need rights** (`--cap-add NET_ADMIN --device /dev/net/tun`), and sockets and UDP need none.
+
+This use of the image was not tried yet.

@@ -1,0 +1,2405 @@
+{
+  "components": {
+    "schemas": {
+      "AcceptBody": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "description": "The `run` of that status.",
+            "type": "string"
+          },
+          "seq": {
+            "description": "The `seq` of that status.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run",
+          "seq"
+        ],
+        "type": "object"
+      },
+      "AddBody": {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "act": {
+                "const": "facts-path"
+              },
+              "body": {
+                "$ref": "#/components/schemas/PathAct"
+              }
+            },
+            "type": "object"
+          },
+          {
+            "properties": {
+              "act": {
+                "const": "facts-link"
+              },
+              "body": {
+                "$ref": "#/components/schemas/LinkAct"
+              }
+            },
+            "type": "object"
+          },
+          {
+            "properties": {
+              "act": {
+                "const": "facts-feed"
+              },
+              "body": {
+                "$ref": "#/components/schemas/FeedAct"
+              }
+            },
+            "type": "object"
+          },
+          {
+            "properties": {
+              "act": {
+                "const": "networks-fault"
+              },
+              "body": {
+                "$ref": "#/components/schemas/FaultAct"
+              }
+            },
+            "type": "object"
+          }
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "at"
+            ]
+          },
+          {
+            "required": [
+              "after"
+            ]
+          }
+        ],
+        "properties": {
+          "act": {
+            "description": "The name of the act, which is its path with dashes for slashes.",
+            "type": "string"
+          },
+          "after": {
+            "description": "How long from now to do it.",
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "type": "string"
+          },
+          "at": {
+            "description": "The instant to do it at.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "body": {
+            "description": "The body of that call.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "act",
+          "body"
+        ],
+        "type": "object"
+      },
+      "Cause": {
+        "properties": {
+          "cause": {
+            "description": "What it is.",
+            "enum": [
+              "path-out",
+              "no-power"
+            ],
+            "type": "string"
+          },
+          "enclosure": {
+            "description": "The enclosure at whose end it is. Without one it is between the two.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause"
+        ],
+        "type": "object"
+      },
+      "Changes": {
+        "properties": {
+          "changes": {
+            "description": "The events, in the order of their numbers.",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "type": "array"
+          },
+          "run": {
+            "description": "The run of the numbers. Where it is another than before, read all anew.",
+            "type": "string"
+          },
+          "seq": {
+            "description": "The number to go on from, as the next `after`.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "whole": {
+            "description": "Whether none after `after` was dropped, and it is not past the last.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run",
+          "changes",
+          "seq",
+          "whole"
+        ],
+        "type": "object"
+      },
+      "ClearBody": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "required": [
+              "all"
+            ]
+          }
+        ],
+        "properties": {
+          "all": {
+            "const": true,
+            "description": "Every act that waits.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The number that the act was given.",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Clock": {
+        "properties": {
+          "now": {
+            "description": "The time, by which every event and act is dated.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "scale": {
+            "description": "How fast that goes against real time, which is always 1.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "now",
+          "scale"
+        ],
+        "type": "object"
+      },
+      "Done": {
+        "properties": {
+          "at": {
+            "description": "The instant that it was done at.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
+      },
+      "Doubted": {
+        "properties": {
+          "doubts": {
+            "description": "Why the run of the snapshot was not valid, as `why` of the status.",
+            "items": {
+              "enum": [
+                "cut-short",
+                "dropped",
+                "half-restored",
+                "network-failed",
+                "new-run"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "now": {
+            "description": "The time, by which every event and act is dated.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "scale": {
+            "description": "How fast that goes against real time, which is always 1.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "doubts",
+          "now",
+          "scale"
+        ],
+        "type": "object"
+      },
+      "Due": {
+        "properties": {
+          "due": {
+            "description": "The instant that it is for.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The number to take it back by.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "due"
+        ],
+        "type": "object"
+      },
+      "Enclosure": {
+        "properties": {
+          "life": {
+            "description": "How often it has got power since the start.",
+            "type": "integer"
+          },
+          "powered": {
+            "description": "Whether it has power at its ports, without which its links are down.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "powered",
+          "life"
+        ],
+        "type": "object"
+      },
+      "Entry": {
+        "properties": {
+          "act": {
+            "description": "The name of the act.",
+            "type": "string"
+          },
+          "body": {
+            "description": "The body of the act."
+          },
+          "due": {
+            "description": "The instant that it is for.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The number to take it back by.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "act",
+          "body",
+          "due"
+        ],
+        "type": "object"
+      },
+      "Event": {
+        "properties": {
+          "actId": {
+            "description": "The number of the act that made it, where that had to wait.",
+            "type": "integer"
+          },
+          "at": {
+            "description": "When it happened.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "delay": {
+            "description": "Of a link: how long a frame takes, each way.",
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "type": "string"
+          },
+          "error": {
+            "description": "What went wrong, for people. It is no fixed text.",
+            "type": "string"
+          },
+          "key": {
+            "description": "What it happened to, as `path/host-1/eth0`, or as the kind says.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What happened.\n\n- `accepted`: A driver took the run as it is. The value is the doubts that this ended.\n- `cut-short`: That earlier run was killed, so an act that it was at may be done or not.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A cable or the power changed. The key is `path/LINK` with `in` or `out`, `link/LINK` with `up` or `down`, or `feed/ENCLOSURE` with `on` or `off`.\n- `half-restored`: A restore did not make all that the snapshot has.\n- `network`: A network is in another phase, which is the value. The key is its name.\n- `network-failed`: A network failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network was refused. The key is as that of `network-fault`, and the value why. With `no-answer` the network did not say in time that it has it, and it may have been done.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `new-run`: A network, whose name is the key, was started anew with the program, so the faults that were made in it are gone, and so is what its switches had learned.\n- `refused`: An act on a cable or the power that had waited was refused. The key is as that of `fact`, and the value why. With `no-answer` it was done, and a network did not say in time that it has it.\n- `restored`: All became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The networks go on from what an earlier run kept. The value is as that of `restored`.",
+            "enum": [
+              "accepted",
+              "cut-short",
+              "dropped",
+              "fact",
+              "half-restored",
+              "network",
+              "network-failed",
+              "network-fault",
+              "network-refused",
+              "network-trouble",
+              "new-run",
+              "refused",
+              "restored",
+              "resumed"
+            ],
+            "type": "string"
+          },
+          "loss": {
+            "description": "Of a link: the part of the frames that is lost, each way.",
+            "type": "number"
+          },
+          "seq": {
+            "description": "Its number in the run.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "to": {
+            "description": "Of a link: the port that its plug is in, where that is not `b`.",
+            "type": "string"
+          },
+          "value": {
+            "description": "What that has become, or as the kind says.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "at",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "Facts": {
+        "properties": {
+          "feeds": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Feed"
+            },
+            "description": "The power. Each enclosure has a feed of its own, by its name.",
+            "type": "object"
+          },
+          "links": {
+            "description": "The links, in the order of the files.",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "type": "array"
+          },
+          "paths": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Path"
+            },
+            "description": "Whether each cable is in. A cable is a path of its own, by the name of its link.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "paths",
+          "feeds",
+          "links"
+        ],
+        "type": "object"
+      },
+      "Fault": {
+        "properties": {
+          "kind": {
+            "description": "What is wrong.",
+            "enum": [
+              "api-down",
+              "manager-crash",
+              "manager-hang",
+              "partition-lost",
+              "switch-stop"
+            ],
+            "type": "string"
+          },
+          "of": {
+            "description": "Which one, where a network has more than one of the kind.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "FaultAct": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "What is wrong.",
+            "enum": [
+              "api-down",
+              "manager-crash",
+              "manager-hang",
+              "partition-lost",
+              "switch-stop"
+            ],
+            "type": "string"
+          },
+          "network": {
+            "description": "The network, by its name.",
+            "type": "string"
+          },
+          "of": {
+            "description": "Which one, where a network has more than one of the kind.",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether it is to be there.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "network",
+          "on",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "Feed": {
+        "properties": {
+          "on": {
+            "description": "Whether it gives power.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "type": "object"
+      },
+      "FeedAct": {
+        "additionalProperties": false,
+        "properties": {
+          "feed": {
+            "description": "The feed, which is the name of the enclosure.",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether it is to give power.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "feed",
+          "on"
+        ],
+        "type": "object"
+      },
+      "FileBody": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "description": "The whole path of the file, on the computer that flightpath runs on.",
+            "pattern": "^/",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      },
+      "Link": {
+        "properties": {
+          "a": {
+            "description": "One end, as `enclosure/port`. It is the link's name.",
+            "type": "string"
+          },
+          "b": {
+            "description": "The other end, whose plug can be moved.",
+            "type": "string"
+          },
+          "delay": {
+            "description": "How long a frame takes, each way.",
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "type": "string"
+          },
+          "loss": {
+            "description": "The part of the frames that is lost, each way.",
+            "type": "number"
+          },
+          "path": {
+            "description": "The path that the cable is of, which is its own.",
+            "type": "string"
+          },
+          "to": {
+            "description": "The port that the plug of `b` is in, where that is another.",
+            "type": "string"
+          },
+          "up": {
+            "description": "Whether nothing cuts it and both ends have power. A card that stops leaves it up.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "What keeps it down.",
+            "items": {
+              "$ref": "#/components/schemas/Cause"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "path",
+          "up"
+        ],
+        "type": "object"
+      },
+      "LinkAct": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "to"
+            ]
+          },
+          {
+            "required": [
+              "loss"
+            ]
+          },
+          {
+            "required": [
+              "delay"
+            ]
+          }
+        ],
+        "properties": {
+          "delay": {
+            "description": "How long a frame takes, each way: `1h` at most.",
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "type": "string"
+          },
+          "link": {
+            "description": "The link, by its name, which is its `a` end.",
+            "type": "string"
+          },
+          "loss": {
+            "description": "The part of the frames to lose, each way.",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "to": {
+            "description": "The port for the plug of the `b` end, as `enclosure/port`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link"
+        ],
+        "type": "object"
+      },
+      "Network": {
+        "properties": {
+          "environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What a diagnostic program needs, as iblinkinfo.",
+            "type": "object"
+          },
+          "error": {
+            "description": "The same for people. It is no fixed text.",
+            "type": "string"
+          },
+          "failures": {
+            "description": "How often it failed in this run. One more for the same reason is no event.",
+            "type": "integer"
+          },
+          "faults": {
+            "description": "What somebody made wrong and nobody mended.",
+            "items": {
+              "$ref": "#/components/schemas/Fault"
+            },
+            "type": "array"
+          },
+          "guids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The GUID of each port of a card.",
+            "type": "object"
+          },
+          "kind": {
+            "description": "What it is.",
+            "enum": [
+              "ethernet",
+              "infiniband",
+              "nvlink"
+            ],
+            "type": "string"
+          },
+          "listen": {
+            "description": "The UDP address for hosts' ports on other computers.",
+            "type": "string"
+          },
+          "neighbours": {
+            "description": "The file of what each switch hears by LLDP.",
+            "type": "string"
+          },
+          "nmxc": {
+            "description": "The address of NMX-C, host:port.",
+            "type": "string"
+          },
+          "phase": {
+            "description": "Where it is in its life.",
+            "enum": [
+              "down",
+              "starting",
+              "up",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it failed, in one that is `failed`: a fixed word.",
+            "enum": [
+              "ended",
+              "not-started",
+              "panic"
+            ],
+            "type": "string"
+          },
+          "trouble": {
+            "description": "What went wrong by itself and is tried again, for people.",
+            "type": "string"
+          },
+          "ufm": {
+            "description": "The address of UFM's API, host:port.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "phase",
+          "failures",
+          "faults"
+        ],
+        "type": "object"
+      },
+      "NetworkBody": {
+        "additionalProperties": false,
+        "properties": {
+          "network": {
+            "description": "The network, by its name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "network"
+        ],
+        "type": "object"
+      },
+      "Path": {
+        "properties": {
+          "out": {
+            "description": "Whether the cable is pulled.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "out"
+        ],
+        "type": "object"
+      },
+      "PathAct": {
+        "additionalProperties": false,
+        "properties": {
+          "out": {
+            "description": "Whether the cable is to be pulled.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The path, which is the name of the cable's link.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "out"
+        ],
+        "type": "object"
+      },
+      "Reason": {
+        "properties": {
+          "reason": {
+            "description": "Why it came to nothing, a fixed word.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "Schedule": {
+        "properties": {
+          "entries": {
+            "description": "The acts that are under way or wait, the next one first.",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": "array"
+          },
+          "now": {
+            "description": "The time.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "now",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "Status": {
+        "properties": {
+          "enclosures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Enclosure"
+            },
+            "description": "The hosts and switches, by name.",
+            "type": "object"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/Facts",
+            "description": "The cables and the power."
+          },
+          "networks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Network"
+            },
+            "description": "The networks, by name.",
+            "type": "object"
+          },
+          "now": {
+            "description": "The time, by which every event and act is dated.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "run": {
+            "description": "Another text each time that the program starts.",
+            "type": "string"
+          },
+          "scale": {
+            "description": "How fast the time goes against real time, which is always 1.",
+            "type": "number"
+          },
+          "seq": {
+            "description": "The number of the newest event that is in this.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "site": {
+            "description": "The names of the networks, with a + between two.",
+            "type": "string"
+          },
+          "standIns": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "What is assumed of each kind of network, in fixed words.",
+            "type": "object"
+          },
+          "valid": {
+            "description": "Whether nothing speaks against the run.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "Why the run is not valid, in fixed words.",
+            "items": {
+              "enum": [
+                "cut-short",
+                "dropped",
+                "half-restored",
+                "network-down",
+                "network-failed",
+                "network-trouble",
+                "new-run",
+                "not-kept"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "whyBefore": {
+            "description": "What `why` had before that was accepted or replaced.",
+            "items": {
+              "enum": [
+                "cut-short",
+                "dropped",
+                "half-restored",
+                "network-failed",
+                "new-run"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "site",
+          "run",
+          "scale",
+          "standIns",
+          "now",
+          "seq",
+          "valid",
+          "why",
+          "facts",
+          "enclosures",
+          "networks"
+        ],
+        "type": "object"
+      },
+      "Taken": {
+        "properties": {
+          "at": {
+            "description": "The instant that the snapshot is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "doubts": {
+            "description": "Why the run of the snapshot was not valid, as `why` of the status.",
+            "items": {
+              "enum": [
+                "cut-short",
+                "dropped",
+                "half-restored",
+                "network-failed",
+                "new-run"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "now": {
+            "description": "The time, by which every event and act is dated.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "scale": {
+            "description": "How fast that goes against real time, which is always 1.",
+            "type": "number"
+          },
+          "seq": {
+            "description": "The number of the newest event that is in it.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "now",
+          "scale",
+          "at",
+          "seq",
+          "doubts"
+        ],
+        "type": "object"
+      },
+      "Validity": {
+        "properties": {
+          "valid": {
+            "description": "Whether nothing speaks against the run.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "Why the run is not valid, in fixed words.",
+            "items": {
+              "enum": [
+                "cut-short",
+                "dropped",
+                "half-restored",
+                "network-down",
+                "network-failed",
+                "network-trouble",
+                "new-run",
+                "not-kept"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "valid",
+          "why"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "description": "The token of the file that `flightpath serve` names as `tokenFile`.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "The operator API of networks that [flightpath runs by itself](https://github.com/sineferro/flightpath/blob/main/docs/guides/alone.md). The [contract](https://github.com/sineferro/flightpath/blob/main/docs/reference/contract.md) says what whoever drives them can rely on. Every instant is in RFC 3339 and UTC, and a length of time is a text such as `20ms`, `30s` or `1m30s`. A member of a body that is null counts as left out. An answer may have members that this document does not, and a later release may give words beside those that it lists, as a `reason` or the `kind` of a change. A client has to take both.\n\nA refusal has a `reason`, in fixed words. Beside those of each call, a path that the API does not have is answered with 404 `no-route`, and a method that a path does not take with 405 `no-method`, where `Allow` has those that it does. A call whose answer cannot be written as JSON is answered with 500 `broken-answer`, and was done.",
+    "license": {
+      "identifier": "Apache-2.0",
+      "name": "Apache-2.0"
+    },
+    "title": "flightpath operator API",
+    "version": "v0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v0/accept": {
+      "post": {
+        "description": "Ends the words of `why` that stay until a driver has seen them, `cut-short`, `dropped`, `half-restored`, `network-failed`, `new-run`, as far as they were in the status with that number, and gives whether the run is valid now. The others end by themselves.",
+        "operationId": "accept",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "run": "RUN",
+                "seq": 42
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AcceptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Validity"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "other-run"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `other-run`: The status that is accepted is of an earlier run."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          }
+        },
+        "summary": "Take the run as it is",
+        "tags": [
+          "Run"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/changes": {
+      "get": {
+        "description": "Gives the events after a number, oldest first. They are numbered from 1 in each run, and at least the newest 10000 are kept. Where `whole` is false, read the status again.",
+        "operationId": "changes",
+        "parameters": [
+          {
+            "description": "The number of the last event that was read. Without it, 0.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many to give at most.",
+            "in": "query",
+            "name": "max",
+            "schema": {
+              "default": 1000,
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How long to wait for one if there is none: `1m` at most.",
+            "in": "query",
+            "name": "wait",
+            "schema": {
+              "examples": [
+                "30s"
+              ],
+              "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changes"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "What changed since",
+        "tags": [
+          "Run"
+        ]
+      }
+    },
+    "/v0/clock": {
+      "get": {
+        "description": "Gives the time. It goes as fast as that of the computer, and cannot be changed, as OpenSM and the programs at the ports go by the same.",
+        "operationId": "clock",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Clock"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The time",
+        "tags": [
+          "Run"
+        ]
+      }
+    },
+    "/v0/facts/feed": {
+      "post": {
+        "description": "Switches the power of a host or a switch. Each has a feed of its own, by its name.\n\nIt is done at once, and answered then. It is carried through although the client goes away. `schedule/add` has it done at an instant.",
+        "operationId": "facts-feed",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "feed": "leaf-1",
+                "on": false
+              },
+              "schema": {
+                "$ref": "#/components/schemas/FeedAct"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "invalid"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `invalid`: There is nothing of that name."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no-answer"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: A network did not answer in 10 s. The act may have been done."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Switch the power of an enclosure",
+        "tags": [
+          "Acts"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/facts/link": {
+      "post": {
+        "description": "Changes one thing about the cable of a link: the port that its plug is in, what it loses, or how long a frame takes. The body has exactly one of `to`, `loss` and `delay`; a loss of 0 and a delay of `0s` end it, and the plug goes back by its own port in `to`. A link of InfiniBand or NVLink is down while the plug is in another port. Loss and delay are for Ethernet, and for the data of InfiniBand cards.\n\nIt is done at once, and answered then. It is carried through although the client goes away. `schedule/add` has it done at an instant.",
+        "operationId": "facts-link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "link": "host-1/eth0",
+                "loss": 0.01
+              },
+              "schema": {
+                "$ref": "#/components/schemas/LinkAct"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "invalid"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `invalid`: There is nothing of that name."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "conflict"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has another plug."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no-answer"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: A network did not answer in 10 s. The act may have been done."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Move, slow or spoil a cable",
+        "tags": [
+          "Acts"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/facts/path": {
+      "post": {
+        "description": "Pulls the cable of a path, or puts it back in. Every cable is a path of its own, by the name of its link.\n\nIt is done at once, and answered then. It is carried through although the client goes away. `schedule/add` has it done at an instant.",
+        "operationId": "facts-path",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "out": true,
+                "path": "host-1/eth0"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PathAct"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "invalid"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `invalid`: There is nothing of that name."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no-answer"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: A network did not answer in 10 s. The act may have been done."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Pull a cable, or put it back",
+        "tags": [
+          "Acts"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/networks/fault": {
+      "post": {
+        "description": "Makes a fault in a network, or mends it. [The kinds](https://github.com/sineferro/flightpath/blob/main/docs/guides/embed.md#faults), and which network has which, are the same as for a program that has the networks inside. A fault ends with the power of what it is in, and where the network starts again.\n\nIt is done at once, and answered then. It is carried through although the client goes away. `schedule/add` has it done at an instant.",
+        "operationId": "networks-fault",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "kind": "manager-crash",
+                "network": "compute",
+                "on": true
+              },
+              "schema": {
+                "$ref": "#/components/schemas/FaultAct"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "invalid"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `invalid`: There is nothing of that name."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "network-down",
+                        "no-api",
+                        "no-fault",
+                        "no-manager",
+                        "no-partition",
+                        "no-switch"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `network-down`: The network is not up.\n- `no-api`: The network serves no API, or its enclosure has no power.\n- `no-fault`: The network has no fault of this kind.\n- `no-manager`: The subnet manager is not running.\n- `no-partition`: The network has no partition of this P_Key.\n- `no-switch`: The network has no switch of this name with power."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no-answer"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: A network did not answer in 10 s. The act may have been done."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Have something in a network fail, or mend it",
+        "tags": [
+          "Acts"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/networks/start": {
+      "post": {
+        "description": "Starts a network that failed, and answers once it is up. It does nothing to one that is up. What the network owns is as it was, and faults are gone.",
+        "operationId": "networks-start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "network": "compute"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/NetworkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "invalid"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `invalid`: There is nothing of that name."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "not-ended"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `not-ended`: What the network ran has not ended yet. Ask again."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "not-started"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Gateway, with one of these reasons:\n\n- `not-started`: The network failed again. The status has why."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Start a network that failed",
+        "tags": [
+          "Run"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/openapi.json": {
+      "get": {
+        "description": "Gives the OpenAPI document of the API as this program has it.",
+        "operationId": "openapi",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "This document",
+        "tags": [
+          "Run"
+        ]
+      }
+    },
+    "/v0/restore": {
+      "post": {
+        "description": "Makes all as it was in a snapshot, of this run or another of the same files, and answers once it is. The time goes on from where it is, and an act that waited has the time that it had left. But for `half-restored`, a refusal has changed nothing.",
+        "operationId": "restore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "file": "/home/me/all-up"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/FileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Doubted"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "not-snapshot",
+                        "other-version"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `not-snapshot`: The file is broken, or is no snapshot.\n- `other-version`: The snapshot is of another version of the format."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no-file"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found, with one of these reasons:\n\n- `no-file`: No file can be read there, or none can be made."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "half-restored",
+                        "network-down",
+                        "other-site"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A fault or the partitions of a network are not as in the snapshot, and all else is. The event says which.\n- `network-down`: The network is not up.\n- `other-site`: The snapshot is of other networks or cables."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Become a snapshot",
+        "tags": [
+          "Snapshots"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/schedule": {
+      "get": {
+        "description": "Gives the acts that are under way or wait, in the order in which they are done, and the time. An act is there until it is over or taken back. Once it is gone the changes have what came of it, by its number as `actId`, and one without any changed nothing. So look for it here first, and in the changes after that.",
+        "operationId": "schedule",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "What is under way or waits",
+        "tags": [
+          "Schedule"
+        ]
+      }
+    },
+    "/v0/schedule/add": {
+      "post": {
+        "description": "Has an act be done `at` an instant or `after` a time, and gives its number at once. `act` is the name of the act, which is its path with dashes, and `body` is what that takes. What can be told to be wrong before the instant is refused here. The events with the number as `actId` tell what came of it, and `refused` is one of them. None, once the act is gone from the schedule, is an act that changed nothing.",
+        "operationId": "schedule-add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "act": "facts-feed",
+                "after": "10s",
+                "body": {
+                  "feed": "leaf-1",
+                  "on": false
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AddBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Due"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "invalid",
+                        "no-act",
+                        "past"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `invalid`: There is nothing of that name.\n- `no-act`: There is no such act, or it is none that can wait.\n- `past`: The instant has passed."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          }
+        },
+        "summary": "Have an act done at an instant",
+        "tags": [
+          "Schedule"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/schedule/clear": {
+      "post": {
+        "description": "Takes back an act that waits, by its `id`, or `all` of them. One that is under way stays.",
+        "operationId": "schedule-clear",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "id": 1
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ClearBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "no-entry"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `no-entry`: This run has given no act that number."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "not-pending"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `not-pending`: The act is under way, or was done, refused or taken back."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          }
+        },
+        "summary": "Take acts back",
+        "tags": [
+          "Schedule"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/snapshot": {
+      "post": {
+        "description": "Writes all that there is to a file that is not there yet: cables, power, what each network owns, faults, and acts that wait. An act or a change of partitions meanwhile waits, and one that is under way is done first.",
+        "operationId": "snapshot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "file": "/home/me/all-up"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/FileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Taken"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no-file"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found, with one of these reasons:\n\n- `no-file`: No file can be read there, or none can be made."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "exists"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `exists`: There is a file of that name."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "not-written"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error, with one of these reasons:\n\n- `not-written`: The file cannot be written, as on a full disk."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Write a snapshot",
+        "tags": [
+          "Snapshots"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/status": {
+      "get": {
+        "description": "Gives the run, the time, the number of the newest event, the cables and the power, the networks, what is assumed, and whether the run is valid. All of it is of one instant, so the events after `seq` are what changed since.",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "All as it is",
+        "tags": [
+          "Run"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "tags": [
+    {
+      "description": "What there is, the time, what happened, and whether that can be trusted.",
+      "name": "Run"
+    },
+    {
+      "description": "What a driver changes: cables, power and faults. Each act says what shall be so, and a repeat of it changes nothing.",
+      "name": "Acts"
+    },
+    {
+      "description": "The acts that are for later.",
+      "name": "Schedule"
+    },
+    {
+      "description": "All that there is at one instant, in a file.",
+      "name": "Snapshots"
+    }
+  ]
+}

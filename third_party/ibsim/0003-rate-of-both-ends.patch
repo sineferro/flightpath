@@ -1,0 +1,116 @@
+Subject: Give a link the best rate that both of its ends are set to
+
+Else a width or speed that is set at one end is gone with the next Set of the other end, which the subnet manager does. One that
+the other end has nothing in common with is refused, as ibsim would end when the link comes back.
+
+Origin: made for flightpath, against github.com/linux-rdma/ibsim at db9c0e46bf23802e92cea5c72b5eea6d9075169a, after the patches
+ before it
+License: the OpenIB.org BSD license, by the choice that the files it changes give
+---
+--- a/ibsim/sim.h
++++ b/ibsim/sim.h
+@@ -31,6 +31,8 @@
+  * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
++ *
++ * Changed by the flightpath project: a link has the best rate that both of its ends are set to.
+  */
+ 
+ #ifndef __SIM_H__
+@@ -439,6 +441,8 @@
+ Port *node_get_port(Node * node, int portnum);
+ void reset_port(Port * port);
+ int link_ports(Port * lport, Port * rport);
++int can_link(Port * port, int width, int speed, int speedext);
++void update_link_rate(Port * lport, Port * rport);
+ void update_portinfo(Port * p);
+ int build_net(char *netconf);
+ int connect_ports(void);
+--- a/ibsim/sim_mad.c
++++ b/ibsim/sim_mad.c
+@@ -32,6 +32,8 @@
+  * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
++ *
++ * Changed by the flightpath project: a link has the best rate that both of its ends are set to.
+  */
+ 
+ #include <stdlib.h>
+@@ -502,6 +504,12 @@
+ 		unsigned val;
+ 		if (node->type != SWITCH_NODE && port->portnum != p->portnum)
+ 			return ERR_BAD_PARAM;	// on HCA or rtr can't "set" on other port
++		if (p->remotenode &&
++		    !can_link(node_get_port(p->remotenode, p->remoteport),
++			      mad_get_field(data, 0, IB_PORT_LINK_WIDTH_ENABLED_F),
++			      mad_get_field(data, 0, IB_PORT_LINK_SPEED_ENABLED_F),
++			      mad_get_field(data, 0, IB_PORT_LINK_SPEED_EXT_ENABLED_F)))
++			return ERR_BAD_PARAM;	// no link would come up
+ 		newlid = mad_get_field(data, 0, IB_PORT_LID_F);
+ 		if (newlid != p->lid) {
+ 			if (p->lid > 0 && p->lid < maxlinearcap
+@@ -682,6 +690,7 @@
+ 		else
+ 			width = 0;
+ 
++		update_link_rate(p, rp);
+ 		if (speed || espeed || width)
+ 			send_trap(port, TRAP_144);
+ 	}
+--- a/ibsim/sim_net.c
++++ b/ibsim/sim_net.c
+@@ -31,6 +31,8 @@
+  * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
++ *
++ * Changed by the flightpath project: a link has the best rate that both of its ends are set to.
+  */
+ 
+ #include <stdlib.h>
+@@ -1313,6 +1315,27 @@
+ 		p->op_vls = mad_get_field(p->portinfo, 0, IB_PORT_VL_CAP_F);
+ }
+ 
++/* whether a port has something in common with these, of which 0 is no change */
++int can_link(Port * port, int width, int speed, int speedext)
++{
++	return (!width || width & port->linkwidthena) &&
++	    (!speed || speed & port->linkspeedena) &&
++	    (!speedext || !port->linkspeedextena ||
++	     speedext & port->linkspeedextena);
++}
++
++void update_link_rate(Port * lport, Port * rport)
++{
++	lport->linkwidth = rport->linkwidth =
++	    get_active_linkwidth(lport, rport);
++	lport->linkspeed = rport->linkspeed =
++	    get_active_linkspeed(lport, rport);
++	lport->mlnx_linkspeed = rport->mlnx_linkspeed =
++	    get_active_mlnx_linkspeed(lport, rport);
++	lport->linkspeedext = rport->linkspeedext =
++	    get_active_linkspeedext(lport, rport);
++}
++
+ int link_ports(Port * lport, Port * rport)
+ {
+ 	Node *lnode = lport->node;
+@@ -1338,14 +1361,7 @@
+ 	if (rnode->sw)
+ 		rnode->sw->portchange = 1;
+ 
+-	lport->linkwidth = rport->linkwidth =
+-	    get_active_linkwidth(lport, rport);
+-	lport->linkspeed = rport->linkspeed =
+-	    get_active_linkspeed(lport, rport);
+-	lport->mlnx_linkspeed = rport->mlnx_linkspeed =
+-	    get_active_mlnx_linkspeed(lport, rport);
+-	lport->linkspeedext = rport->linkspeedext =
+-	    get_active_linkspeedext(lport, rport);
++	update_link_rate(lport, rport);
+ 
+ 	if (lnode->type == SWITCH_NODE) {
+ 		endport = node_get_port(lnode, 0);

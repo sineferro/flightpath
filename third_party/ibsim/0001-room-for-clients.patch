@@ -1,0 +1,47 @@
+Subject: Have room for 1000 clients, and say so
+
+Each card that a guest has takes a place, as each program does that is at the fabric. The banner says how many places there are,
+so that flightpath can tell this ibsim from one with ten.
+
+Origin: made for flightpath, against github.com/linux-rdma/ibsim at db9c0e46bf23802e92cea5c72b5eea6d9075169a
+License: the OpenIB.org BSD license, by the choice that the files it changes give
+---
+--- a/ibsim/ibsim.c
++++ b/ibsim/ibsim.c
+@@ -30,6 +30,8 @@
+  * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
++ *
++ * Changed by the flightpath project: it says how many clients it has room for.
+  */
+ 
+ #include <unistd.h>
+@@ -538,6 +540,7 @@
+ 	fprintf(simout, "MaxNetPorts    = %d\n", maxnetports);
+ 	fprintf(simout, "MaxLinearCap   = %d\n", maxlinearcap);
+ 	fprintf(simout, "MaxMcastCap    = %d\n", maxmcastcap);
++	fprintf(simout, "MaxClients     = %d\n", IBSIM_MAX_CLIENTS);
+ 	if (console)
+ 		fprintf(simout, "sim%s> ", netstarted ? "" : " (inactive)");
+ 	fflush(simout);
+--- a/include/ibsim.h
++++ b/include/ibsim.h
+@@ -30,6 +30,8 @@
+  * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
++ *
++ * Changed by the flightpath project: room for 1000 clients in place of 10.
+  */
+ 
+ #ifndef _IBSIM_H_
+@@ -53,7 +55,7 @@
+ 	uint8_t state;		/* Port state */
+ };
+ 
+-#define IBSIM_MAX_CLIENTS 10
++#define IBSIM_MAX_CLIENTS 1000	/* each has a socket, and select() takes 1024 */
+ 
+ #define IBSIM_DEFAULT_SERVER_PORT 7070
+ #define SIM_BASENAME	"sim"

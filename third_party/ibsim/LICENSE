@@ -1,0 +1,36 @@
+The patches in this directory change files of ibsim (https://github.com/linux-rdma/ibsim, at the commit
+db9c0e46bf23802e92cea5c72b5eea6d9075169a), and have some of their lines. Each of those files gives a choice of two licenses, the GNU
+General Public License (GPL) Version 2 or the OpenIB.org BSD license. The patches are used and given under the OpenIB.org BSD license,
+which is below, and so is what flightpath adds in them.
+
+The copyright notices of the files that are changed:
+
+Copyright (c) 2004-2008 Voltaire, Inc. All rights reserved.
+Copyright (c) 2006-2008 Voltaire, Inc. All rights reserved.
+Copyright (c) 2009 HNR Consulting. All rights reserved.
+Copyright (c) 2010 Mellanox Technologies LTD. All rights reserved.
+Copyright (c) 2011 Mellanox Technologies LTD. All rights reserved.
+
+The OpenIB.org BSD license:
+
+    Redistribution and use in source and binary forms, with or
+    without modification, are permitted provided that the following
+    conditions are met:
+
+     - Redistributions of source code must retain the above
+       copyright notice, this list of conditions and the following
+       disclaimer.
+
+     - Redistributions in binary form must reproduce the above
+       copyright notice, this list of conditions and the following
+       disclaimer in the documentation and/or other materials
+       provided with the distribution.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

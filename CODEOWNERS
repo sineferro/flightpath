@@ -1,0 +1,12 @@
+# The work of others, the figures that the docs prove, and what decides what a release holds need a code owner's review.
+/third_party/ @cammoraton
+/internal/nmxc/pb/ @cammoraton
+/NOTICE @cammoraton
+/docs/math/ @cammoraton
+/.github/ @cammoraton
+/scripts/ @cammoraton
+/Dockerfile @cammoraton
+/Makefile @cammoraton
+/go.mod @cammoraton
+/go.sum @cammoraton
+/CODEOWNERS @cammoraton

@@ -1,0 +1,939 @@
+{
+  "components": {
+    "schemas": {
+      "Binding": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "description": "The ports, each by a GUID of up to 16 hexadecimal digits, with 0x or without.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "index0": {
+            "description": "Whether the P_Key is the first in the ports' tables, in place of the default one.",
+            "type": "boolean"
+          },
+          "ip_over_ib": {
+            "description": "Whether IP over InfiniBand is on in the partition.",
+            "type": "boolean"
+          },
+          "membership": {
+            "description": "What the ports become. Two limited members do not reach each other.",
+            "enum": [
+              "full",
+              "limited"
+            ],
+            "type": "string"
+          },
+          "pkey": {
+            "description": "The P_Key, from 0x1 to 0x7ffe. Without the 0x it is decimal.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pkey",
+          "ip_over_ib",
+          "membership",
+          "index0",
+          "guids"
+        ],
+        "type": "object"
+      },
+      "Empty": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "Member": {
+        "additionalProperties": false,
+        "properties": {
+          "guid": {
+            "description": "The port's GUID, 16 hexadecimal digits.",
+            "type": "string"
+          },
+          "index0": {
+            "description": "Whether the P_Key is the first in the port's table, in place of the default one.",
+            "type": "boolean"
+          },
+          "membership": {
+            "description": "Two limited members do not reach each other.",
+            "enum": [
+              "full",
+              "limited"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "guid",
+          "index0",
+          "membership"
+        ],
+        "type": "object"
+      },
+      "PartitionShown": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "description": "Only with `guids_data=true`. The default partition has none listed, although every port is in it.",
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "type": "array"
+          },
+          "ip_over_ib": {
+            "description": "Whether IP over InfiniBand is on in it.",
+            "type": "boolean"
+          },
+          "membership": {
+            "description": "Of the default partition alone, with `guids_data=true`: what every port is in it.",
+            "enum": [
+              "full"
+            ],
+            "type": "string"
+          },
+          "partition": {
+            "description": "The name, which is made of the P_Key, or management for the default partition.",
+            "type": "string"
+          },
+          "qos_conf": {
+            "$ref": "#/components/schemas/Qos",
+            "description": "Only with `qos_conf=true`."
+          }
+        },
+        "required": [
+          "partition",
+          "ip_over_ib"
+        ],
+        "type": "object"
+      },
+      "Port": {
+        "additionalProperties": false,
+        "properties": {
+          "dname": {
+            "description": "The port in the site's cables, as hca0.",
+            "type": "string"
+          },
+          "guid": {
+            "description": "The port's GUID, 16 hexadecimal digits.",
+            "type": "string"
+          },
+          "lid": {
+            "description": "The LID that the subnet manager gave, 0 before that.",
+            "type": "integer"
+          },
+          "logical_state": {
+            "description": "The state in the fabric. A port is of use when it is Active.",
+            "enum": [
+              "Down",
+              "Initialize",
+              "Armed",
+              "Active"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The GUID with the port's number behind it, which is 1.",
+            "type": "string"
+          },
+          "physical_state": {
+            "description": "Whether the link is up.",
+            "enum": [
+              "Link Down",
+              "Link Up"
+            ],
+            "type": "string"
+          },
+          "systemID": {
+            "description": "The GUID of the adapter that has the port.",
+            "type": "string"
+          },
+          "system_name": {
+            "description": "The enclosure in the site that has it, as tray-1.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "guid",
+          "name",
+          "systemID",
+          "lid",
+          "dname",
+          "system_name",
+          "physical_state",
+          "logical_state"
+        ],
+        "type": "object"
+      },
+      "Qos": {
+        "additionalProperties": false,
+        "properties": {
+          "mtu_limit": {
+            "description": "The MTU in KiB, 2 or 4.",
+            "type": "integer"
+          },
+          "rate_limit": {
+            "description": "The rate in Gb/s.",
+            "type": "number"
+          },
+          "service_level": {
+            "description": "The service level, from 0 to 15.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mtu_limit",
+          "service_level",
+          "rate_limit"
+        ],
+        "type": "object"
+      },
+      "Refusal": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "What is wrong, for people. It is no fixed text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "Setting": {
+        "additionalProperties": false,
+        "properties": {
+          "mtu_limit": {
+            "description": "The MTU in KiB, 2 or 4.",
+            "type": "integer"
+          },
+          "pkey": {
+            "description": "The P_Key, from 0x1 to 0x7ffe. Without the 0x it is decimal.",
+            "type": "string"
+          },
+          "rate_limit": {
+            "description": "The rate in Gb/s.",
+            "type": "number"
+          },
+          "service_level": {
+            "description": "The service level, from 0 to 15.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pkey",
+          "mtu_limit",
+          "service_level",
+          "rate_limit"
+        ],
+        "type": "object"
+      },
+      "SmConf": {
+        "additionalProperties": false,
+        "properties": {
+          "m_key": {
+            "description": "The key that a manager gives to set a port.",
+            "type": "string"
+          },
+          "m_key_per_port": {
+            "description": "Always false, as OpenSM has no M_Key for each port.",
+            "type": "boolean"
+          },
+          "sa_key": {
+            "description": "The key of the subnet administration's trusted requests.",
+            "type": "string"
+          },
+          "sm_key": {
+            "description": "The key by which subnet managers know each other.",
+            "type": "string"
+          },
+          "subnet_prefix": {
+            "description": "The upper half of the ports' GIDs, in hexadecimal with 0x, as the keys are.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subnet_prefix",
+          "m_key",
+          "sm_key",
+          "sa_key",
+          "m_key_per_port"
+        ],
+        "type": "object"
+      },
+      "Unbinding": {
+        "additionalProperties": false,
+        "properties": {
+          "guids": {
+            "description": "The ports to take out. One that is not in the partition is passed over.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pkey": {
+            "description": "The P_Key, from 0x1 to 0x7ffe. Without the 0x it is decimal.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pkey",
+          "guids"
+        ],
+        "type": "object"
+      },
+      "Version": {
+        "additionalProperties": false,
+        "properties": {
+          "ufm_release_version": {
+            "description": "The version of UFM that `--ufm-version` names. It says nothing of flightpath's own.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ufm_release_version"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "token": {
+        "description": "What follows `Basic` has to be the content of the file of `--ufm-token-file`, as it is. There are no users beside that.",
+        "scheme": "basic",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "This is the part of UFM's REST API by which partitions are managed, as flightpath serves it with\n`--ufm-listen`.\nOthers defined the interface. What is here says what flightpath does, and nothing of what UFM does beyond that.\n\nEvery other path or method is refused with 404. A call that is under way when the enclosure of the subnet manager loses\npower gets no answer.",
+    "license": {
+      "identifier": "Apache-2.0",
+      "name": "Apache-2.0"
+    },
+    "title": "UFM's REST API, the part that flightpath serves",
+    "version": "v3"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/ufmRestV3/actions/remove_guids_from_pkey": {
+      "post": {
+        "description": "The partition goes with its last port. One that is not there is no error.",
+        "operationId": "remove-ports-from-partition",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Unbinding"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Empty"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A parameter, the P_Key or the body is not as said here, or has something that is not known. Nothing is passed over."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The token is not the one of this server."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The body has more than 1 MiB."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The disk does not take the change, or OpenSM is not running although it has power. Nothing is changed."
+          }
+        },
+        "summary": "Take ports out of a partition",
+        "tags": [
+          "partitions"
+        ]
+      }
+    },
+    "/ufmRestV3/app/smconf": {
+      "get": {
+        "description": "The keys and the subnet prefix are those that OpenSM is started with, which are its defaults.",
+        "operationId": "get-subnet-manager-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmConf"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A parameter, the P_Key or the body is not as said here, or has something that is not known. Nothing is passed over."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The token is not the one of this server."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The body has more than 1 MiB."
+          }
+        },
+        "summary": "Show the subnet manager's keys",
+        "tags": [
+          "fabric"
+        ]
+      }
+    },
+    "/ufmRestV3/app/ufm_version": {
+      "get": {
+        "description": "The version is what `--ufm-version` says, for clients that look at it.",
+        "operationId": "get-version",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A parameter, the P_Key or the body is not as said here, or has something that is not known. Nothing is passed over."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The token is not the one of this server."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The body has more than 1 MiB."
+          }
+        },
+        "summary": "Tell the version of UFM",
+        "tags": [
+          "fabric"
+        ]
+      }
+    },
+    "/ufmRestV3/resources/pkeys": {
+      "get": {
+        "description": "The answer has each partition by its P_Key, in hexadecimal with 0x, and the default one, 0x7fff, among them.",
+        "operationId": "list-partitions",
+        "parameters": [
+          {
+            "description": "Whether to give the members too.",
+            "in": "query",
+            "name": "guids_data",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whether to give the QoS too.",
+            "in": "query",
+            "name": "qos_conf",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/PartitionShown"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A parameter, the P_Key or the body is not as said here, or has something that is not known. Nothing is passed over."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The token is not the one of this server."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The body has more than 1 MiB."
+          }
+        },
+        "summary": "List the partitions",
+        "tags": [
+          "partitions"
+        ]
+      },
+      "post": {
+        "description": "A partition that is there gets the ports as more members, and `ip_over_ib` as the body says. A port that is in it already is changed. A new partition needs a port. The answer comes once the file has the change, and the ports' tables follow.",
+        "operationId": "add-ports-to-partition",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Binding"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Empty"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A parameter, the P_Key or the body is not as said here, or has something that is not known. Nothing is passed over."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The token is not the one of this server."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The fabric has no port with one of the GUIDs."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A port has no room for another P_Key."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The body has more than 1 MiB."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The disk does not take the change, or OpenSM is not running although it has power. Nothing is changed."
+          }
+        },
+        "summary": "Make a partition, or add ports to it",
+        "tags": [
+          "partitions"
+        ]
+      }
+    },
+    "/ufmRestV3/resources/pkeys/qos_conf": {
+      "put": {
+        "description": "The QoS is given back when it is asked for, and changes nothing in the fabric. The rate is one of 2.5, 5, 10, 14, 20, 25, 30, 40, 56, 60, 80, 100, 112, 120, 168, 200, 300.",
+        "operationId": "set-partition-qos",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Setting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Empty"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A parameter, the P_Key or the body is not as said here, or has something that is not known. Nothing is passed over."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The token is not the one of this server."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "There is no such partition."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The body has more than 1 MiB."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The disk does not take the change, or OpenSM is not running although it has power. Nothing is changed."
+          }
+        },
+        "summary": "Keep a QoS for a partition",
+        "tags": [
+          "partitions"
+        ]
+      }
+    },
+    "/ufmRestV3/resources/pkeys/{pkey}": {
+      "get": {
+        "description": "A partition that is not there is `{}`, with the status 200. A P_Key without 0x is decimal.",
+        "operationId": "get-partition",
+        "parameters": [
+          {
+            "description": "The partition's P_Key, up to 0x7fff.",
+            "in": "path",
+            "name": "pkey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whether to give the members too.",
+            "in": "query",
+            "name": "guids_data",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whether to give the QoS too.",
+            "in": "query",
+            "name": "qos_conf",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PartitionShown"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Empty"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A parameter, the P_Key or the body is not as said here, or has something that is not known. Nothing is passed over."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The token is not the one of this server."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The body has more than 1 MiB."
+          }
+        },
+        "summary": "Show a partition",
+        "tags": [
+          "partitions"
+        ]
+      }
+    },
+    "/ufmRestV3/resources/ports": {
+      "get": {
+        "description": "Each port has the LID and the state that it has in the fabric at that moment, asked of ibsim. Ports of switches are not listed.",
+        "operationId": "list-ports",
+        "parameters": [
+          {
+            "description": "The one kind that is listed. It is the same without.",
+            "in": "query",
+            "name": "sys_type",
+            "schema": {
+              "enum": [
+                "Computer"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Port"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A parameter, the P_Key or the body is not as said here, or has something that is not known. Nothing is passed over."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The token is not the one of this server."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The body has more than 1 MiB."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The fabric does not answer."
+          }
+        },
+        "summary": "List the adapters' ports",
+        "tags": [
+          "fabric"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "token": []
+    }
+  ],
+  "tags": [
+    {
+      "description": "What the fabric is. These calls change nothing.",
+      "name": "fabric"
+    },
+    {
+      "description": "Which ports may reach each other.",
+      "name": "partitions"
+    }
+  ]
+}

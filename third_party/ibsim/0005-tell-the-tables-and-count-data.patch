@@ -1,0 +1,366 @@
+Subject: Tell of the tables, and count data
+
+ibsim answers management datagrams alone. A program that carries the data asks by SIM_CTL_TABLES with the number that it had last,
+and has its answer once anything has changed: the forwarding tables, the ports and the P_Keys are in the file that IBSIM_TABLES
+names then. What it carried and dropped at a port it says by SIM_CTL_COUNT, and the port's counters have it. A port keeps the two
+bits that have a switch enforce partitions, and how often its clients were asked to register anew. Its MTU is 4096, as that of
+today's cards, and not 2048.
+
+Origin: made for flightpath, against github.com/linux-rdma/ibsim at db9c0e46bf23802e92cea5c72b5eea6d9075169a, after the patches
+ before it
+License: the OpenIB.org BSD license, by the choice that the files it changes give
+---
+--- a/ibsim/ibsim.c
++++ b/ibsim/ibsim.c
+@@ -31,7 +31,8 @@
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
+  *
+- * Changed by the flightpath project: it says how many clients it has room for.
++ * Changed by the flightpath project: it says how many clients it has room for,
++ * tells one that asks when the tables change, and counts data.
+  */
+ 
+ #include <unistd.h>
+@@ -77,6 +78,11 @@
+ static char* socket_basename;
+ static int console = 1;
+ 
++/* who waits for a change of the tables, and what it has */
++static union name_t waiter;
++static socklen_t waiter_len;
++static struct sim_ctl waiting;
++
+ static size_t make_name(union name_t *name, uint32_t addr, unsigned short port,
+ 			const char *fmt, ...)
+ {
+@@ -382,6 +388,23 @@
+ 	return 0;
+ }
+ 
++static void tell_tables(void)
++{
++	uint32_t seen;
++
++	memcpy(&seen, waiting.data, sizeof(seen));
++	if (!waiter_len || seen == changes)
++		return;
++	if (write_tables(getenv("IBSIM_TABLES")) < 0) {
++		IBWARN("cannot write the tables: %m");
++		waiting.type = SIM_CTL_ERROR;
++	}
++	memcpy(waiting.data, &changes, sizeof(changes));
++	if (sendto(simctl, &waiting, sizeof(waiting), 0, (struct sockaddr *)&waiter, waiter_len) != sizeof(waiting))
++		IBWARN("cannot tell of the tables: %m");
++	waiter_len = 0;
++}
++
+ static int sim_ctl(int fd)
+ {
+ 	union name_t from;
+@@ -450,6 +473,17 @@
+ 		sim_ctl_get_pkeys(cl, &ctl);
+ 		break;
+ 
++	case SIM_CTL_TABLES:	/* the answer comes by tell_tables */
++		waiter = from;
++		waiter_len = addrlen;
++		waiting = ctl;
++		return 0;
++
++	case SIM_CTL_COUNT:
++		if (count_data((void *)ctl.data) < 0)
++			ctl.type = SIM_CTL_ERROR;
++		break;
++
+ 	default:
+ 	case SIM_CTL_ERROR:
+ 		IBWARN("bad ctl pkt type %d", ctl.type);
+@@ -600,8 +634,11 @@
+ 			if (clients[i].pid && FD_ISSET(clients[i].fd, &rfds))
+ 				sim_read_pkt(clients[i].fd, i);
+ 
+-		if (FD_ISSET(con_fd, &rfds))
++		if (FD_ISSET(con_fd, &rfds)) {
+ 			sim_run_console(con_fd);
++			changes++;
++		}
++		tell_tables();
+ 	}
+ 
+ 	return 0;
+--- a/ibsim/sim.h
++++ b/ibsim/sim.h
+@@ -32,7 +32,8 @@
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
+  *
+- * Changed by the flightpath project: a link has the best rate that both of its ends are set to.
++ * Changed by the flightpath project: a link has the best rate that both of its ends are set to,
++ * and the tables are told, and data is counted.
+  */
+ 
+ #ifndef __SIM_H__
+@@ -368,6 +369,7 @@
+ 	uint8_t portinfo[64];
+ 	uint8_t extportinfo[64];
+ 	uint8_t op_vls;
++	uint32_t reregisters;	// times that the clients were asked to
+ 
+ 	char remotenodeid[NODEIDLEN];
+ 	char remotealias[ALIASLEN + 1];
+@@ -449,6 +451,7 @@
+ char *expand_name(char *base, char *name, char **portstr);
+ int read_netconf(char *name, FILE * out);
+ int set_default_port(char *nodeid);
++int write_tables(const char *path);
+ int readline(int fd, char *buf, int sz);
+ int alloc_core(void);
+ void free_core(void);
+@@ -459,6 +462,7 @@
+ // sim_mad.c
+ int process_packet(Client * cl, void *p, int size, Client ** dcl);
+ int send_trap(Port * port, unsigned trapnum);
++int count_data(const struct sim_count *c);
+ 
+ extern Port *default_port;
+ extern int simverb;
+@@ -476,4 +480,5 @@
+ extern Port **lids;
+ extern int netnodes, netports, netswitches;
+ extern int parsedebug;
++extern uint32_t changes;	// of anything that write_tables writes
+ #endif				/* __SIM_H__ */
+--- a/ibsim/sim_mad.c
++++ b/ibsim/sim_mad.c
+@@ -33,7 +33,8 @@
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
+  *
+- * Changed by the flightpath project: a link has the best rate that both of its ends are set to.
++ * Changed by the flightpath project: a link has the best rate that both of its ends are set to,
++ * what a manager sets is a change of the tables, and data is counted.
+  */
+ 
+ #include <stdlib.h>
+@@ -562,6 +563,12 @@
+ 		if (val > mad_get_field(data, 0, IB_PORT_VL_CAP_F))
+ 			return ERR_BAD_PARAM;
+ 		p->op_vls = val;
++		if (mad_get_field(data, 0, IB_PORT_CLIENT_REREG_F))
++			p->reregisters++;
++		mad_set_field(p->portinfo, 0, IB_PORT_PART_EN_INB_F,
++			      mad_get_field(data, 0, IB_PORT_PART_EN_INB_F));
++		mad_set_field(p->portinfo, 0, IB_PORT_PART_EN_OUTB_F,
++			      mad_get_field(data, 0, IB_PORT_PART_EN_OUTB_F));
+ 		p->subnet_prefix = mad_get_field64(data, 0, IB_PORT_GID_PREFIX_F);
+ 
+ 		if (!rp && p->remotenode)
+@@ -881,6 +888,37 @@
+ 	return 1;
+ }
+ 
++int count_data(const struct sim_count *c)
++{
++	Node *node = find_node_by_guid(c->guid);
++	Port *port = node && c->port <= node->numports ? node_get_port(node, c->port) : NULL;
++	Portcounters *pc;
++
++	if (!port)
++		return -1;
++	pc = &port->portcounters;
++	pc->flow_xmt_pkts = addval(pc->flow_xmt_pkts, c->xmit_pkts, GS_PERF_XMT_PKTS_LIMIT);
++	pc->flow_rcv_pkts = addval(pc->flow_rcv_pkts, c->rcv_pkts, GS_PERF_RCV_PKTS_LIMIT);
++	pc->flow_xmt_bytes = c->xmit_data > GS_PERF_XMT_BYTES_LIMIT ? GS_PERF_XMT_BYTES_LIMIT :
++	    addval(pc->flow_xmt_bytes, c->xmit_data, GS_PERF_XMT_BYTES_LIMIT);
++	pc->flow_rcv_bytes = c->rcv_data > GS_PERF_RCV_BYTES_LIMIT ? GS_PERF_RCV_BYTES_LIMIT :
++	    addval(pc->flow_rcv_bytes, c->rcv_data, GS_PERF_RCV_BYTES_LIMIT);
++	ADDVAL64(pc->ext_xmit_data, c->xmit_data);
++	ADDVAL64(pc->ext_recv_data, c->rcv_data);
++	ADDVAL64(pc->ext_xmit_pkts, c->xmit_pkts);
++	ADDVAL64(pc->ext_recv_pkts, c->rcv_pkts);
++	ADDVAL64(pc->ext_ucast_xmit, (c->xmit_pkts - c->xmit_mcast));
++	ADDVAL64(pc->ext_ucast_recv, (c->rcv_pkts - c->rcv_mcast));
++	ADDVAL64(pc->ext_mcast_xmit, c->xmit_mcast);
++	ADDVAL64(pc->ext_mcast_recv, c->rcv_mcast);
++	pc->xmitdiscards = addval(pc->xmitdiscards, c->xmit_discards, GS_PERF_XMT_DISCARDS_LIMIT);
++	pc->errs_rcv = addval(pc->errs_rcv, c->rcv_errors, GS_PERF_ERR_RCV_LIMIT);
++	pc->errs_rcvswitchrelay = addval(pc->errs_rcvswitchrelay, c->relay_errors, GS_PERF_ERR_SWITCH_REL_LIMIT);
++	pc->errs_xmtconstraint = addval(pc->errs_xmtconstraint, c->xmit_constraint, GS_PERF_ERR_XMTCONSTR_LIMIT);
++	pc->errs_rcvconstraint = addval(pc->errs_rcvconstraint, c->rcv_constraint, GS_PERF_ERR_RCVCONSTR_LIMIT);
++	return 0;
++}
++
+ static void pc_sum(Portcounters * totals, Portcounters * pc)
+ {
+ 	totals->xmt_wait =
+@@ -1910,6 +1948,8 @@
+ 
+ 	if ((status = fn(port, rpc.method, rpc.attr.mod, data)) < 0)
+ 		goto _dropped;
++	if (rpc.method == IB_MAD_METHOD_SET && rpc.mgtclass != 0x4)
++		changes++;
+ 
+ 	reply_MAD(r->mad, &rpc, &path, status, data);
+ 
+--- a/ibsim/sim_net.c
++++ b/ibsim/sim_net.c
+@@ -32,7 +32,8 @@
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
+  *
+- * Changed by the flightpath project: a link has the best rate that both of its ends are set to.
++ * Changed by the flightpath project: a link has the best rate that both of its ends are set to,
++ * the tables are written to a file, and a port has an MTU of 4096.
+  */
+ 
+ #include <stdlib.h>
+@@ -75,6 +76,7 @@
+ static int inclevel;
+ 
+ Port *default_port;
++uint32_t changes;
+ 
+ static const uint8_t smaport[] = {
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+@@ -92,8 +94,8 @@
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x03, 0x02,
+-	0x12, 0x52, 0x00, 0x11, 0x40, 0x40, 0x00, 0x08,
+-	0x08, 0x04, 0xFF, 0x10, 0x00, 0x00, 0x00, 0x00,
++	0x12, 0x52, 0x00, 0x11, 0x50, 0x40, 0x00, 0x08,
++	0x08, 0x05, 0xFF, 0x10, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  0x01 /* 0x11 */, 0x01,
+ };
+@@ -103,8 +105,8 @@
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x03, 0x01,
+-	0x11, 0x22, 0x00, 0x11, 0x40, 0x40, 0x00, 0x08,
+-	0x08, 0x04, 0xE9, 0x40, 0x00, 0x00, 0x00, 0x00,
++	0x11, 0x22, 0x00, 0x11, 0x50, 0x40, 0x00, 0x08,
++	0x08, 0x05, 0xE9, 0x40, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01 /* 0x11 */, 0x01,
+ };
+@@ -114,8 +116,8 @@
+ 	0xFE, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x02, 0x00, 0x01, 0x00, 0x40, 0xC0, 0x48,
+ 	0x00, 0x00, 0x0F, 0xF9, 0x01, 0x03, 0x03, 0x02,
+-	0x12, 0x52, 0x00, 0x11, 0x40, 0x40, 0x00, 0x08,
+-	0x08, 0x04, 0xFF, 0x10, 0x00, 0x00, 0x00, 0x00,
++	0x12, 0x52, 0x00, 0x11, 0x50, 0x40, 0x00, 0x08,
++	0x08, 0x05, 0xFF, 0x10, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x20, 0x1F, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x04, 0x30, 0x01 /* 0x11 */, 0x01,
+ };
+@@ -125,8 +127,8 @@
+ 	0xFE, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x02, 0x00, 0x01, 0x00, 0x10, 0xC0, 0x48,
+ 	0x00, 0x00, 0x0F, 0xF9, 0x01, 0x03, 0x03, 0x01,
+-	0x11, 0x22, 0x00, 0x11, 0x40, 0x40, 0x00, 0x08,
+-	0x08, 0x04, 0xE9, 0x10, 0x00, 0x00, 0x00, 0x00,
++	0x11, 0x22, 0x00, 0x11, 0x50, 0x40, 0x00, 0x08,
++	0x08, 0x05, 0xE9, 0x10, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x20, 0x1F, 0x00, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x04, 0x30, 0x01 /* 0x11 */, 0x01,
+ };
+@@ -1561,6 +1563,51 @@
+ 	return 0;
+ }
+ 
++/*
++ * The number of nodes, and for each its GUID, type, number of ports, bytes of the
++ * unicast table, and masks of 16 ports that a multicast LID has. Then the two tables,
++ * and for each port the times that its clients were asked to register anew, the
++ * number of its P_Keys, its PortInfo and the P_Keys. What a manager writes is in the
++ * order of the network, and the rest in the host's.
++ */
++int write_tables(const char *path)
++{
++	FILE *f = path ? fopen(path, "w") : NULL;
++	uint32_t n = netnodes;
++	Node *node;
++	Port *p;
++	int i;
++
++	if (!f)
++		return -1;
++	fwrite(&n, sizeof(n), 1, f);
++	for (node = nodes; node < nodes + netnodes; node++) {
++		Switch *sw = node->sw;
++		int ends = sw ? node->numports + 1 : node->numports;
++		int top = sw && sw->linearFDBtop < sw->linearcap ? sw->linearFDBtop + 1 : 0;
++		uint32_t head[] = { node->type, node->numports, top, sw ? sw->numportmask : 0 };
++
++		fwrite(&node->nodeguid, sizeof(node->nodeguid), 1, f);
++		fwrite(head, sizeof(head), 1, f);
++		if (sw) {
++			fwrite(sw->fdb, 1, top, f);
++			fwrite(sw->mfdb, sizeof(uint16_t), maxmcastcap * sw->numportmask, f);
++		}
++		for (i = 0, p = ports + node->portsbase; i < ends; i++, p++) {
++			uint32_t of[] = { p->reregisters, sw && i ?
++				mad_get_field(sw->switchinfo, 0, IB_SW_PARTITION_ENFORCE_CAP_F) :
++				mad_get_field(node->nodeinfo, 0, IB_NODE_PARTITION_CAP_F) };
++
++			update_portinfo(p);
++			fwrite(of, sizeof(of), 1, f);
++			fwrite(p->portinfo, sizeof(p->portinfo), 1, f);
++			fwrite(p->pkey_tbl, sizeof(uint16_t), of[1], f);
++		}
++	}
++	i = ferror(f);
++	return fclose(f) || i ? -1 : 0;
++}
++
+ int alloc_core(void)
+ {
+ 	if (!(nodes = calloc(maxnetnodes, sizeof(*nodes))))
+--- a/include/ibsim.h
++++ b/include/ibsim.h
+@@ -31,7 +31,8 @@
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
+  *
+- * Changed by the flightpath project: room for 1000 clients in place of 10.
++ * Changed by the flightpath project: room for 1000 clients in place of 10, and
++ * two control messages more, for who carries data by the tables.
+  */
+ 
+ #ifndef _IBSIM_H_
+@@ -85,6 +86,8 @@
+ 	SIM_CTL_GET_PORTINFO,
+ 	SIM_CTL_SET_ISSM,
+ 	SIM_CTL_GET_PKEYS,
++	SIM_CTL_TABLES,
++	SIM_CTL_COUNT,
+ 
+ 	SIM_CTL_LAST
+ };
+@@ -104,6 +107,23 @@
+ 	char nodeid[32];
+ };
+ 
++/* what data did at a port since the last of these */
++struct sim_count {
++	uint64_t guid;		/* the node's */
++	uint64_t xmit_data;	/* in words of 4 bytes, as the counters have it */
++	uint64_t rcv_data;
++	uint32_t port;
++	uint32_t xmit_pkts;
++	uint32_t rcv_pkts;
++	uint32_t xmit_mcast;	/* of the packets */
++	uint32_t rcv_mcast;
++	uint16_t xmit_discards;
++	uint16_t rcv_errors;
++	uint16_t relay_errors;
++	uint16_t xmit_constraint;
++	uint16_t rcv_constraint;
++};
++
+ union name_t {
+ 	struct sockaddr name;
+ 	struct sockaddr_un name_u;

@@ -1,0 +1,41 @@
+Subject: Count a link that goes
+
+LinkDownedCounter of both ends counts when a link is taken out, as a port counts a link that failed.
+
+Origin: made for flightpath, against github.com/linux-rdma/ibsim at db9c0e46bf23802e92cea5c72b5eea6d9075169a, after the patches
+ before it
+License: the OpenIB.org BSD license, by the choice that the files it changes give
+---
+--- a/ibsim/sim_cmd.c
++++ b/ibsim/sim_cmd.c
+@@ -31,6 +31,8 @@
+  * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
++ *
++ * Changed by the flightpath project: a link that goes is counted at both of its ends.
+  */
+ 
+ #include <stdlib.h>
+@@ -242,6 +244,12 @@
+ 	return relinked;
+ }
+ 
++static void count_link_downed(Port * port)
++{
++	if (port->portcounters.linkdowned < GS_PERF_LINK_DOWNED_LIMIT)
++		port->portcounters.linkdowned++;
++}
++
+ static void unlink_port(Node * lnode, Port * lport, Node * rnode, int rportnum)
+ {
+ 	Port *rport = node_get_port(rnode, rportnum);
+@@ -258,6 +266,8 @@
+ 	lport->remotenodeid[0] = rport->remotenodeid[0] = 0;
+ 	lport->state = rport->state = 1;	// Down
+ 	lport->physstate = rport->physstate = 2;	// Polling
++	count_link_downed(lport);
++	count_link_downed(rport);
+ 	if (lnode->sw)
+ 		lnode->sw->portchange = 1;
+ 	if (rnode->sw)

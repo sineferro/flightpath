@@ -1,0 +1,36 @@
+Subject: Drop what a program is not registered for
+
+A question of a class that the program has no agent for ended it with a segmentation fault, as the lock of a queue was taken that
+is not there. So an ibping to the port of OpenSM ended OpenSM. The kernel drops such a question.
+
+Origin: made for flightpath, against github.com/linux-rdma/ibsim at db9c0e46bf23802e92cea5c72b5eea6d9075169a, after the patches
+ before it
+License: the OpenIB.org BSD license, by the choice that the files it changes give
+---
+--- a/umad2sim/umad2sim.c
++++ b/umad2sim/umad2sim.c
+@@ -31,6 +31,8 @@
+  * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE.
++ *
++ * Changed by the flightpath project: a question that the program is not registered for is dropped.
+  */
+ 
+ #define _GNU_SOURCE
+@@ -496,9 +498,14 @@
+ 		fd = dev->agent_fds[mgmt_class];
+ 		fd_data = get_fd_data(dev, fd);
+ 		pthread_mutex_unlock(&global_devices_mutex);
++		if (!fd_data) {
++			DEBUG("no agent for class 0x%x\n", mgmt_class);
++			free_umad_buf(buf);
++			continue;
++		}
+ 		pthread_mutex_lock(&fd_data->fd_event.mutex);
+ 		/* find appropriate mqueue and push to it */
+-		if ((fd_data == NULL) || fd_data_enqueue(fd_data, buf) < 0) {
++		if (fd_data_enqueue(fd_data, buf) < 0) {
+ 			ERROR("Empty fd_data or fd_data_enqueue failed for FD %d\n",
+ 			      fd);
+ 			free_umad_buf(buf);

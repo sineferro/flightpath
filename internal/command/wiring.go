@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package command
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/internal/site"
+	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/flightpath/topology/cabling"
+	"github.com/sineferro/flightpath/yamlfile"
+)
+
+// wired is a network of a file.
+type wired struct {
+	file, name, kind string
+	*cabling.Design
+}
+
+// kinds is that of each family.
+var kinds = map[string]string{cabling.Ethernet: site.Ethernet, cabling.InfiniBand: site.InfiniBand, cabling.NVLink: site.NVLink}
+
+// readNetwork reads the file of a network, which has its name from the file.
+func readNetwork(path string) (w wired, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return w, program.Usage.Of(err)
+	}
+	defer f.Close()
+	family := ""
+	if w.Design, err = cabling.Read(f); err == nil {
+		family, err = cabling.Family(w.Technology)
+	}
+	if err != nil {
+		return w, program.Usage.Of(yamlfile.At(path, err))
+	}
+	w.file, w.kind = path, kinds[family]
+	base := filepath.Base(path)
+	if ext := filepath.Ext(base); ext != "" && ext != ".yaml" {
+		return w, usage(fmt.Sprintf("the file of a network ends in .yaml, and what is before that is its name: %s", path))
+	}
+	if w.name = strings.TrimSuffix(base, ".yaml"); !networkName.MatchString(w.name) {
+		return w, usage(fmt.Sprintf(
+			"a network has its name from its file, of lower-case letters, digits and inner hyphens: %s", path))
+	}
+	return w, nil
+}
+
+// hostPorts are what the ports of every host are called.
+func (w wired) hostPorts() (names []string) {
+	name := w.PortNames()
+	for _, h := range w.Hosts[:min(1, len(w.Hosts))] {
+		for p := range w.Adapters {
+			names = append(names, name(cabling.End{Name: h.Name, Port: p + 1}))
+		}
+	}
+	return names
+}
+
+// apart refuses a switch that has the name of another of the files. A host may be in several.
+func apart(all []wired) error {
+	type box struct {
+		file     string
+		isSwitch bool
+	}
+	seen := map[string]box{}
+	for _, w := range all {
+		for _, h := range w.Hosts {
+			if was, is := seen[h.Name]; is && was.isSwitch {
+				return usage(fmt.Sprintf("%s has the switch %s, and %s a host of that name: change one of the two", was.file,
+					h.Name, w.file))
+			}
+			seen[h.Name] = box{w.file, false}
+		}
+		for _, s := range w.Switches {
+			if was, is := seen[s.Name]; is && was.isSwitch {
+				return usage(fmt.Sprintf("%s and %s each have a switch %s: change one of the two", was.file, w.file, s.Name))
+			} else if is {
+				return usage(fmt.Sprintf("%s has the switch %s, and %s a host of that name: change one of the two", w.file,
+					s.Name, was.file))
+			}
+			seen[s.Name] = box{w.file, true}
+		}
+	}
+	return nil
+}
+
+// wire has every cable of the networks, and every port, by the names that they have in the files. A host of one name is one host
+// in all networks.
+func wire(all []wired) (links []fabric.Link, ports map[fabric.End]bool) {
+	ports = map[fabric.End]bool{}
+	for _, w := range all {
+		name := w.PortNames()
+		end := func(e cabling.End) fabric.End { return fabric.End{Enclosure: e.Name, Port: name(e)} }
+		for _, s := range w.Switches {
+			for p := range s.Ports {
+				ports[end(cabling.End{Name: s.Name, Port: p + 1})] = true
+			}
+		}
+		for _, h := range w.Hosts {
+			for p := range w.Adapters {
+				ports[end(cabling.End{Name: h.Name, Port: p + 1})] = true
+			}
+		}
+		for _, c := range w.Cables {
+			links = append(links, fabric.Link{A: end(c.A), B: end(c.B), Up: true})
+		}
+	}
+	return links, ports
+}

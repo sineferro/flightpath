@@ -1,0 +1,32 @@
+# Eight hosts with four adapters, each on a rail of its own, on eight leaves and four spines.
+apiVersion: flightpath/v0
+kind: Network
+technology: NDR
+lanes: 4
+shape: fat-tree
+blocking: "1:1"
+rails: 4
+adapters: # the ports of every host in their order, from hca0 on
+  - {rail: 1, plane: 1}
+  - {rail: 2, plane: 1}
+  - {rail: 3, plane: 1}
+  - {rail: 4, plane: 1}
+hosts:
+  "host-{1..4}": {group: "group-1"}
+  "host-{5..8}": {group: "group-2"}
+switches: # of the ports, from p1 on, the first are for hosts, as many as hosts says
+  "leaf-{1..8}": {level: 1, plane: 1, ports: 8, hosts: 4}
+  "spine-{1..4}": {level: 2, plane: 1, ports: 8, hosts: 0}
+cables:
+  - {a: "host-{1..4}/hca0", b: "leaf-1/p{1..4}"}
+  - {a: "host-{1..4}/hca1", b: "leaf-2/p{1..4}"}
+  - {a: "host-{1..4}/hca2", b: "leaf-3/p{1..4}"}
+  - {a: "host-{1..4}/hca3", b: "leaf-4/p{1..4}"}
+  - {a: "host-{5..8}/hca0", b: "leaf-5/p{1..4}"}
+  - {a: "host-{5..8}/hca1", b: "leaf-6/p{1..4}"}
+  - {a: "host-{5..8}/hca2", b: "leaf-7/p{1..4}"}
+  - {a: "host-{5..8}/hca3", b: "leaf-8/p{1..4}"}
+  - {a: "leaf-{1..8}/p5", b: "spine-1/p{1..8}"}
+  - {a: "leaf-{1..8}/p6", b: "spine-2/p{1..8}"}
+  - {a: "leaf-{1..8}/p7", b: "spine-3/p{1..8}"}
+  - {a: "leaf-{1..8}/p8", b: "spine-4/p{1..8}"}

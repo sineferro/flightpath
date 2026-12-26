@@ -1,0 +1,119 @@
+Subject: Do not wait for one that hangs
+
+Ibsim wrote to a client until it had room, without end. So a client that takes nothing, as a subnet manager that hangs, stopped
+the whole fabric once 512 datagrams waited for it, which a few hundred links that come and go are enough for. Now ibsim waits for
+a second, once. From then on what comes for that client is dropped, until it asks or takes something again.
+
+Origin: made for flightpath, against github.com/linux-rdma/ibsim at db9c0e46bf23802e92cea5c72b5eea6d9075169a, after the patches
+ before it
+License: the OpenIB.org BSD license, by the choice that the files it changes give
+---
+--- a/ibsim/ibsim.c
++++ b/ibsim/ibsim.c
+@@ -32,7 +32,7 @@
+  * SOFTWARE.
+  *
+  * Changed by the flightpath project: it says how many clients it has room for,
+- * tells one that asks when the tables change, and counts data.
++ * tells one that asks when the tables change, counts data, and does not wait for one that takes nothing.
+  */
+ 
+ #include <unistd.h>
+@@ -48,6 +48,7 @@
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <fcntl.h>
++#include <poll.h>
+ #include <sys/time.h>
+ #include <sys/resource.h>
+ #include <netinet/in.h>
+@@ -70,6 +71,7 @@
+ int simverb;
+ 
+ static Client clients[IBSIM_MAX_CLIENTS];
++static char hangs[IBSIM_MAX_CLIENTS];	/* took nothing for a second */
+ static int simctl = -1;
+ static int maxfd;
+ static FILE *simout;
+@@ -511,6 +513,7 @@
+ 	for (;;) {
+ 		if ((size = read(fd, buf, sizeof(buf))) <= 0)
+ 			return size;
++		hangs[client] = 0;
+ 
+ 		if ((size = process_packet(cl, buf, size, &dcl)) < 0) {
+ 			IBWARN("process packet error - discarded");
+@@ -525,9 +528,7 @@
+ 		     size, sizeof(struct sim_request), dcl->id, dcl->fd);
+ 
+ 		// reply
+-		do {
+-			ret = write(dcl->fd, buf, size);
+-		} while ((errno == EAGAIN) && (ret == -1));
++		ret = write_client(dcl, buf, size);
+ 			 
+ 		if (ret == size)
+ 			return 0;
+@@ -680,6 +681,21 @@
+ 	return NULL;
+ }
+ 
++/* A client that is late is waited for, but one that hangs only once: until it asks or takes something again, what comes
++ * for it is dropped, as a port with a full queue does. An answer has to come, as umad2sim has no timeouts. */
++ssize_t write_client(Client * cl, const void *buf, size_t size)
++{
++	struct pollfd room = { .fd = cl->fd, .events = POLLOUT };
++	ssize_t ret = write(cl->fd, buf, size);
++
++	if (ret < 0 && errno == EAGAIN && !hangs[cl - clients]) {
++		poll(&room, 1, 1000);
++		ret = write(cl->fd, buf, size);
++	}
++	hangs[cl - clients] = ret < 0 && errno == EAGAIN;
++	return ret;
++}
++
+ Client *find_client(Port * port, int response, int qp, uint64_t trid)
+ {
+ 	Client *cl, *e;
+--- a/ibsim/sim.h
++++ b/ibsim/sim.h
+@@ -33,7 +33,7 @@
+  * SOFTWARE.
+  *
+  * Changed by the flightpath project: a link has the best rate that both of its ends are set to,
+- * and the tables are told, and data is counted.
++ * and the tables are told, and data is counted, and a client that takes nothing is not waited for.
+  */
+ 
+ #ifndef __SIM_H__
+@@ -433,6 +433,7 @@
+ // ibsim.c
+ int list_connections(FILE * out);
+ Client *find_client(Port * port, int response, int qp, uint64_t trid);
++ssize_t write_client(Client * cl, const void *buf, size_t size);
+ int disconnect_client(int id);
+ 
+ // sim_net.c
+--- a/ibsim/sim_mad.c
++++ b/ibsim/sim_mad.c
+@@ -34,7 +34,7 @@
+  * SOFTWARE.
+  *
+  * Changed by the flightpath project: a link has the best rate that both of its ends are set to,
+- * what a manager sets is a change of the tables, and data is counted.
++ * what a manager sets is a change of the tables, data is counted, and no notice waits for a client that hangs.
+  */
+ 
+ #include <stdlib.h>
+@@ -2071,9 +2071,7 @@
+ 		fflush(stdout);
+ 	}
+ 
+-	do {
+-		ret = write(cl->fd, &req, sizeof(req));
+-	} while ((errno == EAGAIN) && (ret == -1));
++	ret = write_client(cl, &req, sizeof(req));
+ 
+ 	if (ret == sizeof(req))
+ 		return 0;

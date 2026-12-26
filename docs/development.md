@@ -1,0 +1,95 @@
+# Development
+
+How flightpath is laid out and tested, for someone who wants to change it. [Architecture](architecture.md) has the layers. What a
+change has to meet is in [CONTRIBUTING.md](../CONTRIBUTING.md), and [CLAUDE.md](../CLAUDE.md) holds the full list.
+
+You need Go 1.27, `make`, git, and Linux, macOS or a BSD. InfiniBand and the taps of Ethernet are for Linux.
+
+## Packages
+
+`go list -f '{{.ImportPath}}: {{.Doc}}' ./...` prints every package with its purpose. The ones to meet first:
+
+- `internal/command`: the commands and their options. `main.go` only calls it. Most tests that start the whole program are here.
+- `fabric`: the cables and the power, which every network reads.
+- `internal/ethernet`, `internal/infiniband`, `internal/nmxc`, `internal/ufm`: what each network does.
+- `network` and the packages below it: a network inside another program. `examples/embed` is the smallest use.
+- `internal/site`, `internal/api`, `operator`: the cables and the power of a run, and their API.
+- `topology` and the packages below it: the figures. Read [their pages](math/figures.md) beside the code.
+
+For tests alone there are `internal/standin`, which stands in for a BMC and for what a program waits for, and
+`internal/reference`, which holds `docs/reference` to the code.
+
+## Make targets
+
+`make help` lists them. `make build` writes `./flightpath`. `make check` runs what needs nothing else: the build, lint, the
+systems that it is built for, SPDX headers, the generated code, the tests, and the tests under the race detector.
+
+## Tests on real programs
+
+Some tests run real programs. `go test` skips them unless variables name those programs. Each value is a whole path:
+
+| Tests | Variables |
+|---|---|
+| `make infiniband` | `FLIGHTPATH_IBSIM`, `FLIGHTPATH_UMAD2SIM`, `FLIGHTPATH_OPENSM`, `FLIGHTPATH_IBLINKINFO`, `FLIGHTPATH_SMPQUERY`, `FLIGHTPATH_SAQUERY` |
+| `make opensm`, which has `topology/routes` read the tables of new runs of OpenSM | `FLIGHTPATH_IBSIM`, `FLIGHTPATH_UMAD2SIM`, `FLIGHTPATH_OPENSM`, `FLIGHTPATH_IBNETDISCOVER`, `FLIGHTPATH_SAQUERY` |
+| `make test-image` | None. It needs BuildKit, by docker or nerdctl |
+
+`make ibsim` builds ibsim with the patches into `local/ibsim`. The tests of cards and of long answers need that one. The test of a
+tap makes one in a network namespace of its own, and is skipped where the system does not allow that.
+
+## How the figures are tested
+
+A figure can be wrong in a way that looks right, so each is checked by something that was not made from it:
+
+- **An oracle**: a slow and simple calculation of the same, over all cases that are small enough. The files `oracle_test.go` and
+  `exact_test.go` have them.
+- **The theorem**: random networks are held to what the proof claims, in `theorem_test.go`.
+- **Published numbers**, in `examples_test.go`, each with its source.
+- **Real programs**: OpenSM's own tables, kept in `testdata`.
+
+[The table of figures](math/figures.md) names the source and the test of each. `docs_test.go` fails if a page cites a source that
+[the list](math/sources.md) does not have, or if a test that a page names is gone.
+
+## Generated files
+
+A test compares each with the code. Read the difference before you keep it.
+
+| What | Command |
+|---|---|
+| The pages and API documents in `docs/reference`, but for [contract.md](reference/contract.md), [glossary.md](reference/glossary.md) and [network-file.md](reference/network-file.md), which people write | `make reference` |
+| The Go code of the NMX-C protocol | `make generate` |
+| The figures in [what a network is worth](guides/fabric-report.md) and [making a network](guides/cabling.md) | By hand. A test runs every command that these pages show |
+
+## Fuzz targets
+
+`make fuzz` runs each for `FUZZTIME`, 30 seconds unless you say otherwise. The tests run only the seeds.
+
+## CI and releases
+
+CI lints every push. On every pull request and every push to `main` it runs the tests, also on a real OpenSM (`unit.yml`), the
+race detector (`race.yml`), and the build of each system, of the programs of a release and of the image (`build.yml`). On a pull
+request the job `full suite` passes only when all three do.
+
+A release starts with a pushed tag, `vX.Y.Z`. `release.yml` runs no test again, but refuses unless the tagged commit is on `main`
+and all four workflows passed there. It puts the programs, an SBOM and the licences of what they hold, the digest of the image and
+the checksums on a draft release, which somebody then publishes by hand. A run that failed can be run again. A tag such as
+`vX.Y.Z-rc.1` rehearses all of it on a draft that is marked as a pre-release. Push the tag once `main` has passed: Go's module
+proxy keeps a version from the first time that it is asked for.
+
+`scripts/check-release-binary.sh` refuses a program that links a module which `scripts/release-modules.txt` does not list. A new
+dependency gets its line there, after somebody has looked at its licence.
+
+### Before the first release
+
+These are settings of the repository on GitHub, or can only be seen there, so nothing in the code holds them:
+
+- [ ] Private vulnerability reporting is on, as [SECURITY.md](../SECURITY.md) sends people there.
+- [ ] The rules for `main` require the jobs `full suite` and `lint`, as the first does not include the second, and a review by a
+  code owner.
+- [ ] A rule for tags `v*` lets nobody move or delete one.
+- [ ] A rehearsal, `vX.Y.Z-rc.1`, went through all of `release.yml`.
+- [ ] After it `docker pull ghcr.io/sineferro/flightpath:vX.Y.Z-rc.1` works on a computer that is not logged in. If it does not,
+  make the package public in its settings.
+- [ ] `flightpath version` in that image, and in the program for your computer, prints the tag and the commit without `-dirty`.
+- [ ] What a user would check holds: `sha256sum --check --ignore-missing SHA256SUMS`, and `gh attestation verify FILE --repo
+  sineferro/flightpath` for a program.
