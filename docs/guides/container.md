@@ -9,9 +9,10 @@ docker run --rm --volume /run/lab:/run/lab ghcr.io/sineferro/flightpath:vX.Y.Z i
   --ibsim /usr/bin/ibsim --umad2sim /usr/lib/umad2sim/libumad2sim.so --opensm /usr/sbin/opensm
 ```
 
-`vX.Y.Z` is the release. There is no tag `latest`, so always give one. The file
-`IMAGES.txt` of a release has the digest. To build the image yourself, by [the Dockerfile](../../Dockerfile): `docker build --tag
-flightpath .`, or nerdctl.
+`vX.Y.Z` is the release. To try the newest, `latest` in its place is the image of the latest one. That name moves, so in a file
+write a release, or better its digest, which `docker buildx imagetools inspect ghcr.io/sineferro/flightpath:vX.Y.Z` prints.
+`gh attestation verify oci://ghcr.io/sineferro/flightpath:vX.Y.Z --repo sineferro/flightpath` says which workflow made it, and of
+which commit. To build the image yourself, by [the Dockerfile](../../Dockerfile): `docker build --tag flightpath .`, or nerdctl.
 
 - **Rights**: InfiniBand and NVLink need no extra rights and no device.
 - **Files**: map every path that the command line names. Here `/run/lab` has the file of the network and the
@@ -38,8 +39,8 @@ You then have to give more with it:
 `dpkg-query -W -f '${source:Package} ${source:Version}\n'` lists the versions, and
 [snapshot.debian.org](https://snapshot.debian.org) has their source. `scripts/debian-sources.sh` fetches it.
 
-For the image of a release it is beside the image, by the same name with `-source` after the tag, for as long as the image is
-there:
+For the image of a release it is beside the image, by the release's tag with `-source` after it, for as long as the image is
+there. There is no `latest-source`: `docker run --rm ghcr.io/sineferro/flightpath:latest version` prints the release.
 
 ```sh
 docker create --name source ghcr.io/sineferro/flightpath:vX.Y.Z-source none

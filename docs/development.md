@@ -66,15 +66,25 @@ A test compares each with the code. Read the difference before you keep it.
 
 ## CI and releases
 
-CI lints every push. On every pull request and every push to `main` it runs the tests, also on a real OpenSM (`unit.yml`), the
-race detector (`race.yml`), and the build of each system, of the programs of a release and of the image (`build.yml`). On a pull
-request the job `full suite` passes only when all three do.
+CI lints every push, and runs `scripts/test-image-names.sh`. On every pull request and every push to `main` it runs the tests,
+also on a real OpenSM (`unit.yml`), the race detector (`race.yml`), and the build of each system, of the programs of a release and
+of the image (`build.yml`). On a pull request the job `full suite` passes only when all three do.
 
 A release starts with a pushed tag, `vX.Y.Z`. `release.yml` runs no test again, but refuses unless the tagged commit is on `main`
-and all four workflows passed there. It puts the programs, an SBOM and the licences of what they hold, the digest of the image and
-the checksums on a draft release, which somebody then publishes by hand. A run that failed can be run again. A tag such as
-`vX.Y.Z-rc.1` rehearses all of it on a draft that is marked as a pre-release. Push the tag once `main` has passed: Go's module
-proxy keeps a version from the first time that it is asked for.
+and all four workflows passed there. It puts the programs, an SBOM and the licences of what they hold, and the checksums on a
+draft release, which somebody then publishes by hand. It builds the image and fetches its source too and pushes neither, so that
+what can fail in that fails before there is a draft. A run that failed can be run again. A tag such as `vX.Y.Z-rc.1` rehearses it
+on a draft that is marked as a pre-release. Publish that draft too to rehearse the image. Push the tag once `main` has passed:
+Go's module proxy keeps a version from the first time that it is asked for.
+
+When the release is published, `container.yml` builds the image from the tag and the release's own program, checks it, and pushes
+it to `ghcr.io/sineferro/flightpath` under the release's tag, and before it the source of its Debian packages, under the same tag
+with `-source` after it. `scripts/release-image.sh` does that. The workflow then attests the image, which GitHub keeps, and puts
+`latest` on the same digest if GitHub calls that release the latest: so not for a pre-release, nor for a repair of an older line,
+which is published with "Set as the latest release" cleared. The source gets no `latest`. A release's image is pushed once. Run
+the workflow by hand, on `main`, for a release that has none, or whose run failed: an image that is there is left as it is, and
+only what is missing is done. `scripts/image-names.sh` decides that. Nothing else pushes an image, and nothing of ours relies on
+`latest`: files that a program or a lab reads name a release.
 
 `scripts/check-release-binary.sh` refuses a program that links a module which `scripts/release-modules.txt` does not list. A new
 dependency gets its line there, after somebody has looked at its licence.
@@ -87,7 +97,7 @@ These are settings of the repository on GitHub, or can only be seen there, so no
 - [ ] The rules for `main` require the jobs `full suite` and `lint`, as the first does not include the second, and a review by a
   code owner.
 - [ ] A rule for tags `v*` lets nobody move or delete one.
-- [ ] A rehearsal, `vX.Y.Z-rc.1`, went through all of `release.yml`.
+- [ ] A rehearsal, `vX.Y.Z-rc.1`, went through all of `release.yml`, was published, and went through `container.yml`.
 - [ ] After it `docker pull ghcr.io/sineferro/flightpath:vX.Y.Z-rc.1` works on a computer that is not logged in. If it does not,
   make the package public in its settings.
 - [ ] `flightpath version` in that image, and in the program for your computer, prints the tag and the commit without `-dirty`.
