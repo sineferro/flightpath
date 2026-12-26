@@ -141,9 +141,9 @@ all does as if there were no levels: give `Parts.SL` as that.
 - A loop in the tables is a cycle too. A way that ends before its goal counts as far as it goes, so tables with holes may have no
   cycle only because of these: look at `Faults` first.
 
-*Not covered*: multicast; management packets on VL15; packets to the switches themselves; the time in which some switches have new
-tables and others old ones; adaptive routing. Switches may drop a packet that waited too long, which ends a deadlock with a loss;
-that is not counted as freedom from it.
+*Not covered*: multicast; management packets on VL15; packets to the switches themselves; the time in which some switches have
+new tables and others old ones; adaptive routing; Ethernet with pause by priority. Switches may drop a packet that waited too
+long, which ends a deadlock with a loss; that is not counted as freedom from it.
 
 What a loss does is a question to the manager, which makes the new tables. With `route` standing for it:
 

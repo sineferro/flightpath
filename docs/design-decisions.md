@@ -27,6 +27,14 @@ its card could not tell, and the address that flightpath has learned would be lo
 **No simulated network has a speed.** A number measured on one computer would be taken for a forecast. Speed is the subject of the
 figures, which say what they leave out.
 
+**Flightpath is under Apache-2.0** for its grant of patents, and because NVIDIA's definition of NMX-C is under it and is in this
+repository. tyto, roost and parliament are under BSD-3-Clause alone, so code that needs such a source belongs here.
+
+**The ids of GPUs are read from the BMCs by Redfish**, as nothing else that flightpath knows has them. A BMC is a view and may be
+wrong or stale: a node whose Redfish is broken on purpose has wrong ids, or none, in NMX-C too.
+
+**NVIDIA's mock of UFM was no way around a fabric.** It numbers LIDs itself, with nothing behind them.
+
 ## Figures
 
 **Capacities, not forecasts.** What a network reaches in use depends on traffic, congestion control, packet sizes and software. A

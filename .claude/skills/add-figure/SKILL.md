@@ -9,6 +9,8 @@ A wrong figure looks like a right one. So each has a definition, a proof or a so
 measurement could refute it.
 
 1. **Define it** on its page in `docs/math/`, with units, with what is left out, and with what makes it not exist.
+   Name it as the field's papers and tools do. Use a word of our own only where there is none, and say that it is ours. Never
+   give a figure the name of another one.
 2. **Say where it is from.** Open the source and read the passage before you cite it, and put the section or theorem in the
    citation: `[Kim08, 3.1]`. If only the record was seen, cite without a section. Never cite from memory. Add the source to
    `docs/math/sources.md` with what is taken from it.

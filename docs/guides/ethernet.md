@@ -249,6 +249,11 @@ spoke:
 }
 ```
 
+## RDMA between guests
+
+Linux's software RoCE (`rdma_rxe`) can, on a busy computer, report a message as good whose bytes are torn. We saw it in a trial,
+and take it for a fault of the driver's. A test that sends data between guests by it should check the length and all bytes.
+
 ## Limits
 
 A guest that sends more than this loses the rest, and does not stop the others:
