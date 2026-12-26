@@ -89,6 +89,18 @@ only what is missing is done. `scripts/image-names.sh` decides that. Nothing els
 `scripts/check-release-binary.sh` refuses a program that links a module which `scripts/release-modules.txt` does not list. A new
 dependency gets its line there, after somebody has looked at its licence.
 
+### The projects around it
+
+Two workflows try the latest release of a project that uses this one with the change at hand: on every pull request, on every push
+to `main` and by hand. A change may break such a project on purpose, so they are no part of `full suite` and no release waits for
+them. Red says what the next release of that project must change. Each runs a script, to which you can give any source of the
+project, as a clone beside this one:
+
+| Workflow | Script | What it does |
+|---|---|---|
+| `parliament.yml` | `scripts/check-parliament.sh ../parliament` | Builds and vets parliament on this module, by a workspace, and runs the tests of its packages that import it |
+| `cuckoo.yml` | `scripts/check-cuckoo.sh ../cuckoo` | Has cuckoo's card at a cable of `flightpath ethernet`, which is pulled and put back. The datagrams of InfiniBand have to be the same on both sides |
+
 ### Before the first release
 
 These are settings of the repository on GitHub, or can only be seen there, so nothing in the code holds them:
