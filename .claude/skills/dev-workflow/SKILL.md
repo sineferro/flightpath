@@ -30,16 +30,11 @@ description: Use when changing flightpath's Go code, its tests, its generated re
 
 ## With parliament
 
-Flightpath runs without parliament, and parliament has these networks inside. To try a change against it, join the two
-checkouts in a workspace outside both:
+Flightpath runs without parliament, and parliament has these networks inside. To try a change against it:
 
 ```
-mkdir <scratch>/ws && cd <scratch>/ws && go work init <flightpath checkout> <parliament checkout>
-export GOWORK=<scratch>/ws/go.work
-cd <parliament checkout> && go build ./... && go vet ./... && go test ./...
+scripts/check-parliament.sh <parliament checkout>
 ```
-
-Do not commit the `go.work`.
 
 Nothing here may need parliament, neither the code nor a test.
 

@@ -13,7 +13,7 @@ deadlocks](routes.md)). They say nothing about latency, congestion or packet hea
 
 - A *terminal* is one port of an adapter, with one cable to one switch. A host may have several. Terminals pass on no traffic.
 - A *cable* carries its rate in each direction at once. Every figure is for **one direction**, but for the second bisection
-  bandwidth below, whose authors add both.
+  bandwidth below, whose authors add both. A cable that works in one direction only is left out: here one is up or down.
 - A switch carries whatever its ports can. A director switch is a fabric inside, which is not seen.
 - Rates are data rates, after line coding and forward error correction, as whole fractions. [What a cable carries](rates.md) has
   them by technology, with how each comes about and what of that is not known.

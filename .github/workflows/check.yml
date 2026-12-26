@@ -29,5 +29,7 @@ jobs:
             .github/workflows/check.yml
       - run: make lint
       - run: make spdx
+      - name: the script that says where latest goes
+        run: scripts/test-image-names.sh
       - name: the code of the NMX-C protocol is what its definition gives
         run: make generated

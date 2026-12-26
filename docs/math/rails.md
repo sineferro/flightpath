@@ -19,6 +19,9 @@ the first adapter of every host is on one leaf, the second on the next and so on
 ([NVIDIA-NCCL](sources.md#nvidia-nccl)). That is condition 3, and we found no page of theirs that says enough to test a fabric by.
 **The definition below is ours**, made to fit the fabrics that they print.
 
+A host can pass data from one rail to another inside itself, as GPUs do over NVLink. No figure counts on that: a terminal passes
+on no traffic.
+
 A fabric is *rail-aligned* if
 
 1. no switch, and no piece of switches joined by cables, has ports of two planes;
