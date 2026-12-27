@@ -75,6 +75,23 @@ func number(digits string, base, most int) (int, error) {
 	return int(n), nil // #nosec G115 -- 31 bits
 }
 
+// readLID is digits as a LID, and small as a number that fits a byte: each is read at the size that it is kept in.
+func readLID(digits string, base int) (uint16, error) {
+	n, err := strconv.ParseUint(digits, base, 16)
+	if err != nil || n > MaxLID {
+		return 0, ErrRead
+	}
+	return uint16(n), nil
+}
+
+func small(digits string, most uint8) (uint8, error) {
+	n, err := strconv.ParseUint(digits, 10, 8)
+	if err != nil || uint8(n) > most {
+		return 0, ErrRead
+	}
+	return uint8(n), nil
+}
+
 // ReadTopology reads what ibnetdiscover prints. Nodes have its ids for names, S-<GUID> for a switch, and a terminal has the port
 // too: H-<GUID>[1].
 func ReadTopology(r io.Reader) (Parts, error) {
@@ -94,8 +111,8 @@ func ReadTopology(r io.Reader) (Parts, error) {
 		if own == nil {
 			return ErrRead
 		}
-		lid, err := number(own[1], 10, MaxLID)
-		p.Switches = append(p.Switches, Switch{Name: node, Description: about, LID: uint16(lid)}) // #nosec G115 -- MaxLID
+		lid, err := readLID(own[1], 10)
+		p.Switches = append(p.Switches, Switch{Name: node, Description: about, LID: lid})
 		return err
 	}
 	portAt := func(line string) error {
@@ -114,13 +131,13 @@ func ReadTopology(r io.Reader) (Parts, error) {
 			if own == nil {
 				return ErrRead
 			}
-			lid, err := number(own[1], 10, MaxLID)
-			lmc, err2 := number(own[2], 10, maxLMC)
+			lid, err := readLID(own[1], 10)
+			lmc, err2 := small(own[2], maxLMC)
 			if errors.Join(err, err2) != nil {
 				return ErrRead
 			}
 			from = adapter(from)
-			p.Terminals = append(p.Terminals, Terminal{from.Node, about, uint16(lid), uint8(lmc)}) // #nosec G115 -- bounded
+			p.Terminals = append(p.Terminals, Terminal{from.Node, about, lid, lmc})
 		}
 		if !strings.HasPrefix(to.Node, "S-") {
 			to = adapter(to)
@@ -187,16 +204,16 @@ func ReadTables(r io.Reader, p *Parts) error {
 			table = &p.Switches[i].Table
 			*table = []uint8{}
 		} else if m := entryLine.FindStringSubmatch(line); m != nil && table != nil {
-			lid, err := number(m[1], 16, MaxLID)
-			port, err2 := number(m[2], 10, NoPort)
+			lid, err := readLID(m[1], 16)
+			port, err2 := small(m[2], NoPort)
 			if errors.Join(err, err2) != nil {
 				return ErrRead
 			}
-			if lid < len(*table) {
+			if int(lid) < len(*table) {
 				return fmt.Errorf("%w: a LID that does not come after the last", ErrRead)
 			}
-			*table = append(*table, slices.Repeat([]uint8{NoPort}, lid-len(*table))...)
-			*table = append(*table, uint8(port)) // #nosec G115 -- NoPort
+			*table = append(*table, slices.Repeat([]uint8{NoPort}, int(lid)-len(*table))...)
+			*table = append(*table, port)
 		} else if tableEnd.MatchString(line) && table != nil {
 			table = nil
 		} else if table == nil || !strings.HasPrefix(line, " ") {
@@ -220,9 +237,9 @@ var (
 // terminals are passed over: a cable from a terminal is in no cycle. Where lanes are set, levels matter, so Deadlock has no
 // answer until ReadPaths or the caller has given them.
 func ReadLanes(r io.Reader, p *Parts) error {
-	at := map[int]int{}
+	at := map[uint16]int{}
 	for i, s := range p.Switches {
-		at[int(s.LID)] = i
+		at[s.LID] = i
 		p.Switches[i].Lanes = nil
 	}
 	if p.SL == nil {
@@ -231,7 +248,7 @@ func ReadLanes(r io.Reader, p *Parts) error {
 	var lanes map[[2]uint8][16]uint8
 	return lines(r, "lanes", maxInput, func(line string) error {
 		if m := lanesLine.FindStringSubmatch(line); m != nil {
-			lid, err := number(m[2], 10, MaxLID)
+			lid, err := readLID(m[2], 10)
 			if lanes = nil; m[1] != "Switch" || err != nil {
 				return err
 			}
@@ -242,18 +259,18 @@ func ReadLanes(r io.Reader, p *Parts) error {
 			lanes = map[[2]uint8][16]uint8{}
 			p.Switches[i].Lanes = lanes
 		} else if m := lanesRow.FindStringSubmatch(line); m != nil {
-			in, err := number(m[1], 10, maxPort)
-			out, err2 := number(m[2], 10, maxPort)
+			in, err := small(m[1], maxPort)
+			out, err2 := small(m[2], maxPort)
 			var row [16]uint8
 			for sl, digits := range strings.Fields(m[3]) {
-				vl, err := number(digits, 10, management)
+				vl, err := small(digits, management)
 				if err != nil {
 					return err
 				}
-				row[sl] = uint8(vl) // #nosec G115 -- management
+				row[sl] = vl
 			}
 			if lanes != nil {
-				lanes[[2]uint8{uint8(in), uint8(out)}] = row // #nosec G115 -- maxPort
+				lanes[[2]uint8{in, out}] = row
 			}
 			return errors.Join(err, err2)
 		} else if line != "" && line[0] != '#' {
