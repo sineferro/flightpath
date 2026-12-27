@@ -371,7 +371,7 @@ func closeAll(members []site.Member) (err error) {
 var capital = regexp.MustCompile(`([a-z])([A-Z])`)
 
 // singular has the option of a setting that is a list, where its name is of several. One of --sockets is of two sockets.
-var singular = map[string]string{"taps": "tap", "data.ports": "data-port"}
+var singular = map[string]string{"taps": "tap", "data.ports": "data-port", "data.limits": "cable-limit"}
 
 // optionOf is the option for a setting of a network: with a dash for each dot, and one before each capital.
 func optionOf(setting string) string {
@@ -465,7 +465,7 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		if err != nil {
 			return m, program.Usage.Of(err)
 		}
-		m.Network, m.Settle = n.Network, n.Settle
+		m.Network, m.Settle, m.Period = n.Network, n.Settle, n.Period
 		m.At = func() site.At { return site.At{Environment: n.Environment(), UFM: n.UFM(), GUIDs: n.GUIDs()} }
 	default:
 		if err := cmp.Or(c.refuseOpen("nmxc-key", c.nvlink.NMXC.Key), c.refuseOpen("bmcs", c.nvlink.bmcs)); err != nil {

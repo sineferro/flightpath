@@ -11,8 +11,8 @@ Flightpath runs the networks between simulated machines, and works out what a ne
 
 serve runs networks from their files, with an API that pulls cables, switches power and makes faults. ethernet, infiniband and
 nvlink do the same for one network of that kind, with the options of that kind alone. ethernet-ports carries the Ethernet of
-hosts on another computer to it. make writes the file of a network, and report says what one is worth and what is cabled
-wrong.
+hosts on another computer to it. measure-limit finds how much cables may carry here at most. make writes the file of a network,
+and report says what one is worth and what is cabled wrong.
 
 Usage:
   flightpath [flags]
@@ -24,6 +24,7 @@ Available Commands:
   ethernet-ports Carry hosts' ports on this computer to a flightpath ethernet elsewhere, until SIGINT, SIGTERM or SIGHUP
   infiniband     Run the InfiniBand fabric of a file, with an API that drives it
   make           Make a network with every cable from a few parameters
+  measure-limit  Find a limit for cables that this computer holds
   nvlink         Run the NVLink domain of a file, with an API that drives it
   report         Report what a network is worth, and what is cabled wrong
   serve          Run networks from their files, with an API that drives them
@@ -215,6 +216,7 @@ Usage:
   flightpath infiniband FILE [flags]
 
 Flags:
+      --cable-limit stringArray       RATE, as 30MB/s: how much of the cards' data every cable carries at most, in each direction. And ENCLOSURE/PORT=RATE for the cable of one port. It is to compare runs, and flightpath measure-limit finds a rate that this computer holds (default as much as the computer can)
       --cert string                   the file of the certificate of the operator API, PEM, with those that lead to its root
       --client-ca string              the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
       --data-listen string            HOST:PORT: the address, UDP over IPv4, that the cards of --data-port send to
@@ -279,6 +281,30 @@ Flags:
       --roost string        the roost to write to
       --shape string        fat-tree, dragonfly, or dragonfly+ with leaves and spines in its groups (default "fat-tree")
       --technology string   that of a lane, as HDR, NDR, XDR, NVLink or "Ethernet 100" (default "NDR")
+```
+
+## `flightpath measure-limit`
+
+```text
+Send data over a small InfiniBand fabric in this process, with every cable full in both directions, at limits from
+10MB/s to 500MB/s, and print the highest one that flightpath kept to in three runs of a second each, as --cable-limit takes it. It
+stops at the first run that does not count, and stderr has why. So it takes from about a second to half a minute, and needs
+neither ibsim nor OpenSM. Linux only.
+
+What a computer holds depends on what else it does. So run this while the guests of your lab run and are as busy as they will be,
+or it says too much. It says nothing about a real network.
+
+Exit codes:
+  0   done
+  1   it holds not even the lowest limit
+  2   usage error: a bad flag or argument
+  5   internal error
+
+Usage:
+  flightpath measure-limit [flags]
+
+Flags:
+  -h, --help[=true|false]   help for measure-limit
 ```
 
 ## `flightpath nvlink`
@@ -377,6 +403,7 @@ Usage:
 
 Flags:
       --bmcs string                   the file of the BMCs that tell the GPUs' ids, which nobody else can read. Without it they have none, their health is unknown, and no partition can have them
+      --cable-limit stringArray       RATE, as 30MB/s: how much of the cards' data every cable carries at most, in each direction. And ENCLOSURE/PORT=RATE for the cable of one port. It is to compare runs, and flightpath measure-limit finds a rate that this computer holds (default as much as the computer can)
       --cert string                   the file of the certificate of the operator API, PEM, with those that lead to its root
       --client-ca string              the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
       --data-listen string            HOST:PORT: the address, UDP over IPv4, that the cards of --data-port send to

@@ -34,14 +34,15 @@ func commands() *cobra.Command {
 
 serve runs networks from their files, with an API that pulls cables, switches power and makes faults. ethernet, infiniband and
 nvlink do the same for one network of that kind, with the options of that kind alone. ethernet-ports carries the Ethernet of
-hosts on another computer to it. make writes the file of a network, and report says what one is worth and what is cabled
-wrong.`,
+hosts on another computer to it. measure-limit finds how much cables may carry here at most. make writes the file of a network,
+and report says what one is worth and what is cabled wrong.`,
 		program.Exits(ethernetCommand(), append(whileServing, aNetwork)...),
 		program.Exits(infinibandCommand(), append(whileServing, aNetwork)...),
 		program.Exits(nvlinkCommand(), append(whileServing, aNetwork)...),
 		program.Exits(ethernetPortsCommand(), whileServing[0], aNetwork),
 		program.Exits(makeCommand(), program.Exit{Code: program.Usage, Text: "usage error: a bad flag, or no such network"},
 			program.Exit{Code: program.Refused, Text: "refused: the roost has a network of the name"}),
+		program.Exits(measureLimitCommand(), program.Exit{Code: program.Findings, Text: "it holds not even the lowest limit"}),
 		program.Exits(reportCommand(),
 			program.Exit{Code: program.Done,
 				Text: "the network is as intended, within its tolerance, or somebody has accepted it"},

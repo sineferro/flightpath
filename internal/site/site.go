@@ -26,6 +26,8 @@ type Member struct {
 	*network.Network
 	// Settle waits until the network has the cables and the power as they are now. It is nil where there is nothing to wait for.
 	Settle func(context.Context) error
+	// Period ends one and begins the next. It is nil for a network whose cables can have no limit.
+	Period func(context.Context) (fabric.Period, error)
 	At     func() At
 }
 
@@ -533,11 +535,34 @@ func (s *Site) Start(name string) error {
 	return n.StartAndWait(s.ctx)
 }
 
+// Period ends the period of a network whose cables have a limit, and begins the next.
+func (s *Site) Period(name string) (p Period, err error) {
+	n, err := s.member(name)
+	if err != nil {
+		return p, err
+	}
+	if n.Period == nil {
+		return p, fabric.ErrNoLimit
+	}
+	of, err := n.Period(s.ctx)
+	if err != nil {
+		return p, err
+	}
+	p = Period{Seconds: of.Seconds, Verdict: of.Verdict, Spoiled: of.Spoiled, Because: of.Because, Cables: []Carried{}}
+	for _, e := range of.CannotWait {
+		p.CannotWait = append(p.CannotWait, text(e))
+	}
+	for _, c := range of.Cables {
+		p.Cables = append(p.Cables, Carried{text(c.From), text(c.To), c.Limit, c.Bytes, c.Packets, c.Share, c.Waited, c.Lost})
+	}
+	return p, nil
+}
+
 // reasons is the fixed word for each error, as a refusal and an event have it.
 var reasons = map[error]string{
 	ErrUnknown: "invalid", ErrNoEntry: "no-entry", ErrOver: "not-pending", ErrNoAnswer: "no-answer",
 	fabric.ErrTaken: "conflict", fabric.ErrQuality: "bad-body", ErrNoFault: "bad-body", ErrAct: "bad-body",
-	fabric.ErrKind:      "no-fault",
+	fabric.ErrKind: "no-fault", fabric.ErrNoLimit: "no-limit",
 	fabric.ErrNoManager: "no-manager", fabric.ErrNoPartition: "no-partition", fabric.ErrNoSwitch: "no-switch",
 	fabric.ErrNoAPI: "no-api", network.ErrDown: "network-down", network.ErrEnding: "not-ended",
 	network.ErrFailed: "not-started",

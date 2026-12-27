@@ -5,6 +5,7 @@ package command
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -26,6 +27,24 @@ func TestReference(t *testing.T) {
 	for file, text := range pages {
 		reference.Is(t, file, text)
 	}
+}
+
+// The text of a raw string goes to the terminal as it stands in the source.
+func TestHelpIsInPlainLines(t *testing.T) {
+	const widest = 130
+	var look func(*cobra.Command)
+	look = func(cmd *cobra.Command) {
+		for line := range strings.Lines(cmd.Short + "\n" + cmd.Long + "\n" + cmd.Example) {
+			if line = strings.TrimSuffix(line, "\n"); strings.ContainsRune(line, '\t') || strings.TrimRight(line, " ") != line ||
+				len(line) > widest {
+				t.Errorf("the help of %s has the line %q", cmd.CommandPath(), line)
+			}
+		}
+		for _, sub := range cmd.Commands() {
+			look(sub)
+		}
+	}
+	look(commands())
 }
 
 // settings is the names of those that a struct has.

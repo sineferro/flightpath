@@ -156,6 +156,20 @@ func (s *server) calls() []operator.Call {
 			}),
 		},
 		{
+			Method: "POST", Path: "/v0/networks/period", ID: "networks-period", Group: groupRun,
+			Summary: "What cables with a limit did",
+			Text: "Ends the period since the last call, or since the network is up, and begins the next. So call it when what " +
+				"you want to compare begins, and again when it ends: the second answer is of the time between. It has what " +
+				"each cable carried of the cards' data and whether the limits were kept. [The guide](" + pages +
+				"guides/infiniband.md#compare-two-runs) says how to compare two runs. `no-limit` is a network whose cables " +
+				"have none. There is one period for all who ask.",
+			Example: `{"network": "compute"}`,
+			Refuses: refusals("bad-body", "invalid", "network-down", "no-limit", "stopping"),
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[networkBody]) (site.Period, error) {
+				return s.Site.Period(in.Body.Network)
+			}),
+		},
+		{
 			Method: "POST", Path: "/v0/facts/path", ID: "facts-path", Group: groupFacts, Summary: "Pull a cable, or put it back",
 			Text: "Pulls the cable of a path, or puts it back in. Every cable is a path of its own, by the name of its " +
 				"link." + anAct,

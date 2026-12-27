@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/internal/infiniband"
 	"github.com/sineferro/flightpath/internal/partition"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/network"
@@ -346,7 +348,7 @@ func TestTheGUIDsOfCards(t *testing.T) {
 	for _, ports := range [][]DataPort{nil, {{At: fabric.End{Enclosure: "tray-2", Port: "hca0"}}},
 		{{fabric.End{Enclosure: "tray-2", Port: "hca0"}, given}}} {
 		if c.Dir = t.TempDir(); ports != nil {
-			c.Data = Data{"127.0.0.1:0", ports}
+			c.Data = Data{Listen: "127.0.0.1:0", Ports: ports}
 		}
 		n, err := Open(t.Context(), site, c)
 		if err != nil {
@@ -360,6 +362,35 @@ func TestTheGUIDsOfCards(t *testing.T) {
 			(all["tray-2/hca0"] == given) != (ports[0].GUID == given)):
 			t.Error("the cards are", all)
 		}
+	}
+}
+
+func TestLimitsOfCables(t *testing.T) {
+	l := newLab(t)
+	if _, err := l.net.Period(t.Context()); err != fabric.ErrNoLimit {
+		t.Error("without one the period is", err)
+	}
+	c, _ := config(t)
+	c.Data = Data{"127.0.0.1:0", []DataPort{{At: fabric.End{Enclosure: "tray-2", Port: "hca0"}}},
+		Limits{1_000_000, map[fabric.End]int64{{Enclosure: "leaf", Port: "p1"}: 2_000_000}}}
+	n, err := Open(t.Context(), network.Site{Source: fabric.NewBoard(cabled(true, true))}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close(t.Context())
+	if got := n.e.fabric.Limits; !reflect.DeepEqual(got, infiniband.Limits(c.Data.Limits)) {
+		t.Errorf("the limits are %v", got)
+	}
+	if _, err := n.Period(t.Context()); err != network.ErrDown {
+		t.Error("it is down, and its period is", err)
+	}
+	c.Dir, c.QoS = t.TempDir(), true
+	if _, err := Open(t.Context(), network.Site{Source: fabric.NewBoard(cabled(true, true))}, c); err == nil {
+		t.Error("there are lanes with a limit")
+	}
+	c.Dir, c.QoS, c.Data.Limits.Of = t.TempDir(), false, map[fabric.End]int64{{Enclosure: "leaf", Port: "p9"}: 2_000_000}
+	if _, err := Open(t.Context(), network.Site{Source: fabric.NewBoard(cabled(true, true))}, c); err == nil {
+		t.Error("there is a limit without a cable")
 	}
 }
 

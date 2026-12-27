@@ -87,7 +87,8 @@ and restores a snapshot.
   [predictions that a measurement can refute](docs/math/predictions.md), [sources](docs/math/sources.md).
 - References: [commands](docs/reference/cli.md), [the file of a network](docs/reference/network-file.md),
   [exit codes](docs/reference/exit-codes.md), [NMX-C](docs/reference/nmxc.md),
-  [what a driver of the API can rely on](docs/reference/contract.md), [glossary](docs/reference/glossary.md).
+  [what a driver of the API can rely on](docs/reference/contract.md),
+  [how a card keeps to a limit](docs/reference/credits.md), [glossary](docs/reference/glossary.md).
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [how it is laid out and tested](docs/development.md).
 
 ## License

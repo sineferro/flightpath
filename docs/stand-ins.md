@@ -36,6 +36,11 @@ flightpath assumes something. This page lists these assumptions.
 | A guest with cards that is reset or hangs, or whose QEMU ends | Nothing changes on the fabric. The links stay active until the host has no power or the cable is out. On a real fabric the card itself answers for its port, so a guest that hangs changes nothing there either. A reset is thought to take the link down until the card has started again, but that is not shown |
 | `LinkDownedCounter` | With ibsim's patches, both ends count 1 for each cable that goes out and each loss of power. A cable that is out when flightpath starts counts 1 too, as ibsim begins with all links up. A card that was without power keeps its counters. A real one is thought to begin at 0 |
 | A plug that is moved to another port of the same network | The link is down until the plug is back, and the log says so once |
+| Speed of a cable | There is none, unless `--cable-limit` sets one. That has nothing to do with the rate that the file and the ports have |
+| The buffers of a cable with a limit | 128 KiB for each direction and one lane, shared by all ports that send to it. Real switches have a buffer for each lane, of a size that few makers publish |
+| Who goes next on a cable with a limit | The ports in take turns, packet by packet. Real switches weigh lanes and have more ways |
+| A card that cannot be told to wait | Its packets are lost at random where its cable is full. A real card always waits. To lose the last to come would shut out some senders for good |
+| Packets that wait in a circle | Those at one port of it are given up within about 0.5 s, and that is said. A real switch drops what has waited longer than a set time |
 | A lower width or speed | It is so at once, and the link stays up. A real link is thought to need a new training first, for example by `ibportstate LID PORT reset` |
 | Lanes of a cable | Four on each, whatever `lanes` in a network's file says |
 | A P_Key where a switch checks what comes in | A packet of a limited member passes a port that has the P_Key as limited or as full. OpenSM gives the switch's port the member's own P_Key, so a stricter rule would cut limited members off. Whether real switches have this rule is not shown |

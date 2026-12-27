@@ -76,6 +76,15 @@ safety rule, 5 an internal error. Codes from 10 are each command's own. A comman
 | 4 | refused: the roost has a network of the name |
 | 5 | internal error |
 
+## `flightpath measure-limit`
+
+| Code | Meaning |
+| ---- | ------- |
+| 0 | done |
+| 1 | it holds not even the lowest limit |
+| 2 | usage error: a bad flag or argument |
+| 5 | internal error |
+
 ## `flightpath nvlink`
 
 | Code | Meaning |

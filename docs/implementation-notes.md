@@ -73,6 +73,29 @@ form, and the names of partitions are left out.
 **Trap.** Leaving it at `FALSE` looks simpler. But then OpenSM takes a port whose table did not change for one without P_Keys,
 and refuses it paths and groups. The count may be too high, which costs a restart, and never too low, which would lose a P_Key.
 
+## Cables with a limit go by their own time
+
+**Guarantee.** That flightpath handles a packet late changes nothing by itself in how packets share a cable.
+
+**How.** `internal/infiniband/limit.go` has no clock. `run` does all that is due by an instant, in order, and each event at
+the instant that it was worked out for. So a cable is busy for as long as its bytes take, also if flightpath wakes up late and
+does ten events at once. The reader, the writer and a timer all call it, under the hub's lock.
+
+**What stays.** Cards feel a late wake-up, as they get packets late and so answer late. `internal/infiniband/witness.go` measures
+that. What it cannot measure it takes from how long programs waited for a processor. Linux says that in `/proc/schedstat`, and
+some kernels count minutes of it in a second for an idle processor. So the time for which the processor ran and
+`/proc/pressure/cpu` bound it. It judges windows of about a second, as the sum of an hour would hide a bad half of it, and keeps
+only their time and the worst of each kind.
+
+**Trap.** Each way by which something may leave a queue sets the alarm, as all else may wait for that. New tables or cables come
+after what was due by the old ones.
+
+**Trap.** Without a limit nothing of this may cost anything. `cross` takes what a limit needs as a parameter: in the journey
+itself it would go to the heap for each packet.
+
+**Trap.** Whether packets wait in a circle is found exactly, by asking which ports can still move, and not by a time without
+movement: a slow cable is no circle.
+
 ## A frame is copied once
 
 **Guarantee.** Ethernet cables may make loops, and no frame goes round in one.

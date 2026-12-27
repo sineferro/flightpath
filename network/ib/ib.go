@@ -40,6 +40,14 @@ type Config struct {
 type Data struct {
 	Listen string // host:port, UDP over IPv4
 	Ports  []DataPort
+	Limits Limits
+}
+
+// Limits is how much of the cards' data each cable carries at most, in bytes a second and in each direction. The zero is for no
+// limit. With one Network.Period tells what the cables did.
+type Limits struct {
+	Each int64
+	Of   map[fabric.End]int64 // those of other cables, by either end
 }
 
 // DataPort is an adapter's port that a card is at.
@@ -75,8 +83,9 @@ type engine struct {
 func (c Config) engine(e *engine) infiniband.Config {
 	return infiniband.Config{Ibsim: c.Ibsim, Umad2sim: c.Umad2sim, OpenSM: c.OpenSM, Dir: c.Dir, Speed: c.Speed,
 		Manager: c.Manager, Adapter: c.Adapter, SwitchPort: c.SwitchPort, Data: c.Data.engine(), RoutingEngine: c.RoutingEngine,
-		QoS: c.QoS, Routes: c.Routes, SAQuery: c.SAQuery, Trouble: func(err error) { e.report.Trouble(err) },
-		Faulty: func(all []fabric.Fault) { e.report.Faults("opensm", all) }}
+		QoS: c.QoS, Limits: infiniband.Limits(c.Data.Limits), Routes: c.Routes, SAQuery: c.SAQuery,
+		Trouble: func(err error) { e.report.Trouble(err) },
+		Faulty:  func(all []fabric.Fault) { e.report.Faults("opensm", all) }}
 }
 
 func (d Data) engine() infiniband.Data {
@@ -144,6 +153,16 @@ func (n *Network) UFM() string { return n.e.address }
 // Settle waits until ibsim's links are as the source has them at the call, or later, and OpenSM runs where its enclosure has
 // power. The routes follow in OpenSM's own time, and nothing here says when. A network that is down gives network.ErrDown.
 func (n *Network) Settle(ctx context.Context) error { return n.e.report.Do(ctx, n.e.fabric.Settle) }
+
+// Period ends the period since the last call, or since the network is up, and begins the next. It gives fabric.ErrNoLimit where
+// cables have none, and network.ErrDown for a network that is down.
+func (n *Network) Period(ctx context.Context) (p fabric.Period, err error) {
+	if n.e.fabric.Limits.Each == 0 {
+		return p, fabric.ErrNoLimit
+	}
+	err = n.e.report.Do(ctx, func(ctx context.Context) (err error) { p, err = n.e.fabric.Period(ctx); return err })
+	return p, err
+}
 
 func (e *engine) Run(ctx context.Context) error {
 	group, ctx := held.New(ctx)

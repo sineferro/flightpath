@@ -41,6 +41,7 @@ type Config struct {
 	RoutingEngine string // OpenSM's option routing_engine, "" for minhop
 	QoS           bool   // OpenSM's option qos
 	Routes        bool   // whether to write what tells of the routes, into the directory routes in Dir
+	Limits        Limits // of the cables, for the data of cards
 	SAQuery       string // the program saquery, by which Routes has the service levels. "" for none
 
 	Trouble func(error)          // is told why OpenSM ended by itself, and nil once it runs again. It may be nil
@@ -54,6 +55,7 @@ type Fabric struct {
 	managerCable cable
 	socket       string
 	after        func(time.Duration) <-chan time.Time
+	clock        func() int64                // of cables with a limit, nil for that of the computer
 	missing      atomic.Bool                 // OpenSM ended by itself or by a fault, and does not work again yet
 	asked        chan func(*restarter) error // as only Serve talks to ibsim and to OpenSM
 	group        *held.Group
@@ -131,14 +133,14 @@ func New(c Config, links []fabric.Link) (*Fabric, error) {
 	if c.SwitchPort == nil {
 		c.SwitchPort = cabledSwitchPort
 	}
-	if err := cmp.Or(c.Data.CheckListen(), c.Data.CheckPorts()); err != nil {
+	if err := cmp.Or(c.Data.CheckListen(), c.Data.CheckPorts(), c.Limits.Check(c.Data, c.QoS)); err != nil {
 		return nil, err
 	}
 	t, err := newTopology(links, c.Adapter, c.SwitchPort)
 	if err != nil {
 		return nil, err
 	}
-	if err := t.give(c.Data.Ports); err != nil {
+	if err := cmp.Or(t.give(c.Data.Ports), c.Limits.checkCables(t, links)); err != nil {
 		return nil, err
 	}
 	if c.Manager == (fabric.End{}) {
@@ -301,6 +303,7 @@ func (f *Fabric) Serve(ctx context.Context, src fabric.Source, partitions *parti
 				return err
 			}
 			defer leave()
+			k.hub = h
 			if h != nil {
 				h.follow(nil, state.Links)
 			}
