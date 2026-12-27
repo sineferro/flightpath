@@ -3,6 +3,8 @@
 package command
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/program"
 )
@@ -38,6 +41,13 @@ func TestInfinibandExitCodes(t *testing.T) {
 		{with("--data-listen", "", "--data-port", "host-1/hca0"), program.Usage, "--data-listen: there are ports"},
 		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--data-port", "host-1"), program.Usage,
 			`--data-port: "host-1" is not`},
+		{with("--cable-limit", "30MB/s"), program.Usage, "--cable-limit: a limit of cables is for the data of cards"},
+		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--cable-limit", "30"), program.Usage,
+			`--cable-limit: "30" is no limit`},
+		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--cable-limit", "30MB/s", "--qos"), program.Usage,
+			"one lane"},
+		{[]string{"serve", networkFile(t, "eth.yaml", threeHosts("eth", "Ethernet 25", 1)), "--dir", t.TempDir(), "--cable-limit",
+			"30MB/s"}, program.Usage, "--cable-limit is for a network of infiniband, and no file has one"},
 	}
 	if runtime.GOOS == "linux" {
 		taken, err := net.Listen("tcp", "127.0.0.1:0")
@@ -65,7 +75,9 @@ func TestInfinibandExitCodes(t *testing.T) {
 			refused{with("--ibsim", ibsim, "--opensm", ends), stopped, `which says "no such port"`},
 			refused{good, stopped, "/nowhere/ibsim"},
 			refused{with("--manager", "host-1/hca1"), program.Usage, "host-1/hca1"},
-			refused{with("--data-listen", ":1", "--data-port", "host-1/hca1"), program.Usage, "port host-1/hca1, for a card"})
+			refused{with("--data-listen", ":1", "--data-port", "host-1/hca1"), program.Usage, "port host-1/hca1, for a card"},
+			refused{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--cable-limit", "30MB/s", "--cable-limit",
+				"host-1/eth0=10MB/s"), program.Usage, "no cable of InfiniBand is meant for the port host-1/eth0"})
 	} else {
 		cases = append(cases, refused{good, program.Usage, "Linux only"})
 	}
@@ -74,6 +86,27 @@ func TestInfinibandExitCodes(t *testing.T) {
 		code := run(standin.Context(t), c.args, io.Discard, &stderr)
 		if code != c.code || !strings.Contains(stderr.String(), c.says) {
 			t.Errorf("%v: %d, %q", c.args, code, stderr.String())
+		}
+	}
+}
+
+func TestMeasureLimit(t *testing.T) {
+	for _, c := range []struct {
+		best   int64
+		err    error
+		code   program.Code
+		stdout string
+	}{{30_000_000, nil, program.Done, "30MB/s\n"}, {0, nil, program.Findings, ""}, {0, errors.New("no"), program.Internal, ""}} {
+		var stdout, stderr strings.Builder
+		cmd := measuring(func(_ context.Context, tell func(int64, fabric.Period)) (int64, error) {
+			tell(50_000_000, fabric.Period{Verdict: fabric.NotKept, Because: []string{"late", "lost"}})
+			return c.best, c.err
+		})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		code := program.Run(t.Context(), cmd, []string{}, &stdout, &stderr)
+		if code != c.code || stdout.String() != c.stdout || !strings.HasPrefix(stderr.String(),
+			"50MB/s: not-kept: late: lost\n") {
+			t.Errorf("%d, %v: it ends with %d, %q, %q", c.best, c.err, code, stdout.String(), stderr.String())
 		}
 	}
 }

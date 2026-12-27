@@ -24,8 +24,11 @@ between it and flightpath that would have to be told, also when flightpath itsel
 port for an instant, since a tap that is missing should be found then and not when the cable is put in. A port on UDP stays open:
 its card could not tell, and the address that flightpath has learned would be lost.
 
-**No simulated network has a speed.** A number measured on one computer would be taken for a forecast. Speed is the subject of the
-figures, which say what they leave out.
+**A simulated network has a speed only where somebody asks for one.** Without that a cable is as fast as the computer, and a
+number measured on it says nothing. A limit is an optional level of fidelity, for comparing two runs of one job on one network,
+such as with a cable and without it. It holds only below what the computer that runs flightpath can carry, so flightpath tells
+when it could not keep to a limit, and that run does not count. What it gives are ratios. A rate would be taken for a forecast,
+and forecasts are the subject of the figures, which say what they leave out.
 
 **Flightpath is under Apache-2.0** for its grant of patents, and because NVIDIA's definition of NMX-C is under it and is in this
 repository. tyto, roost and parliament are under BSD-3-Clause alone, so code that needs such a source belongs here.

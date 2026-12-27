@@ -56,7 +56,7 @@ A test compares each with the code. Read the difference before you keep it.
 
 | What | Command |
 |---|---|
-| The pages and API documents in `docs/reference`, but for [contract.md](reference/contract.md), [glossary.md](reference/glossary.md) and [network-file.md](reference/network-file.md), which people write | `make reference` |
+| The pages and API documents in `docs/reference`, but for [contract.md](reference/contract.md), [credits.md](reference/credits.md), [glossary.md](reference/glossary.md) and [network-file.md](reference/network-file.md), which people write | `make reference` |
 | The Go code of the NMX-C protocol | `make generate` |
 | The figures in [what a network is worth](guides/fabric-report.md) and [making a network](guides/cabling.md) | By hand. A test runs every command that these pages show |
 

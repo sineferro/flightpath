@@ -46,7 +46,7 @@ func TestParse(t *testing.T) {
 		{"a part of the transport's header", datagram(24, 4, 0, 2), 0, 0},
 		{"no ICRC", datagram(28, 5, 0, 2), 0, 0},
 		{"no command", datagram(20, 3, 0, 0), 0, 0},
-		{"a command that is none", binary.BigEndian.AppendUint64(append(datagram(12, 3, 0, 0)[:8], 0, 0, 0, 6), guid), 0, 0},
+		{"a command that is none", binary.BigEndian.AppendUint64(append(datagram(12, 3, 0, 0)[:8], 0, 0, 0, 8), guid), 0, 0},
 		{"a command that goes on",
 			binary.BigEndian.AppendUint64(append(datagram(12, 4, 0, 0)[:8], 0, 0, 0, 1, 0, 0, 0, 0), guid), 0, 0},
 	} {
@@ -114,6 +114,9 @@ func TestDatagramsThatBothSidesHave(t *testing.T) {
 			got = "another version"
 		case err != nil:
 			got = "none"
+		case p.Command >= Waits:
+			got = fmt.Sprintf("command %x bytes %016x guid %016x", uint32(p.Command), p.Bytes, p.Port)
+			again = Count(p.Command, p.Bytes, p.Port)
 		case p.Command != 0:
 			got = fmt.Sprintf("command %x guid %016x", uint32(p.Command), p.Port)
 			again = Link(p.Command, p.Port)
@@ -130,7 +133,7 @@ func TestDatagramsThatBothSidesHave(t *testing.T) {
 			t.Errorf("%s: it is written as\n%x, want\n%x", name, again, b)
 		}
 	}
-	if want := map[string]int{"command": 5, "packet": 5, "another": 2, "none": 5}; !maps.Equal(kinds, want) {
+	if want := map[string]int{"command": 8, "packet": 5, "another": 2, "none": 8}; !maps.Equal(kinds, want) {
 		t.Errorf("the file has %v, want %v", kinds, want)
 	}
 }
@@ -175,6 +178,7 @@ func TestManagement(t *testing.T) {
 
 func FuzzParse(f *testing.F) {
 	f.Add(Link(Connect, guid))
+	f.Add(Count(Credit, NoLimit, guid))
 	f.Add(Management(1, 2, 1, make([]byte, MADSize), guid))
 	f.Add(datagram(128, 30, 0, 3))
 	f.Add(datagram(56, 12, 0, 3))
@@ -185,6 +189,9 @@ func FuzzParse(f *testing.F) {
 		}
 		if 4*p.Words+footer != len(b) || len(p.Payload) > len(b) || (p.Command != 0) != (p.Payload == nil) {
 			t.Errorf("%x is %+v", b, p)
+		}
+		if p.Command >= Waits && !bytes.Equal(Count(p.Command, p.Bytes, p.Port)[lrh:], b[lrh:]) {
+			t.Errorf("%x is %+v, which is written as something else", b, p)
 		}
 		if mad, _ := p.MAD(); mad != nil && len(mad) != MADSize {
 			t.Errorf("a management datagram has %d bytes", len(mad))

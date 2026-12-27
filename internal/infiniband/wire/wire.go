@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 )
 
 const (
@@ -51,14 +52,20 @@ const (
 // Command is a command of the link.
 type Command uint32
 
-// The commands. A card connects and disconnects, and the rest is the switch's.
+// The commands. A card connects, disconnects and waits, and the rest is the switch's. docs/reference/credits.md has the last two,
+// which an older reader drops.
 const (
 	Connect Command = 1 + iota
 	ConnectAck
 	Disconnect
 	DisconnectAck
 	Shutdown
+	Waits  // a card keeps to Credit, and has sent so many bytes
+	Credit // a card may have sent so many bytes
 )
+
+// NoLimit is the Bytes of a Credit where nothing is held back.
+const NoLimit = math.MaxUint64
 
 var (
 	// ErrPacket is of a datagram that is no packet.
@@ -70,7 +77,8 @@ var (
 // Packet is what a switch needs of one.
 type Packet struct {
 	Port       uint64  // the GUID of the card's port that sent it
-	Command    Command // and nothing more, or 0
+	Command    Command // and Bytes at most, or 0
+	Bytes      uint64  // of Waits and Credit
 	DLID, SLID uint16
 	Words      int // of 4 bytes, as counters have them
 	Key        uint16
@@ -97,8 +105,15 @@ func Parse(b []byte) (Packet, error) {
 	switch b[3] & 3 {
 	case noTransport:
 		p.Command = Command(binary.BigEndian.Uint32(b[lrh:]))
-		if len(b) != lrh+4 || p.Command < Connect || p.Command > Shutdown {
+		size := lrh + 4
+		if p.Command == Waits || p.Command == Credit {
+			size += 8
+		}
+		if len(b) != size || p.Command < Connect || p.Command > Credit {
 			return Packet{}, ErrPacket
+		}
+		if size > lrh+4 {
+			p.Bytes = binary.BigEndian.Uint64(b[lrh+4:])
 		}
 		return p, nil
 	case local:
@@ -137,6 +152,23 @@ func begin(size int, next byte, dlid, slid uint16, guid uint64) []byte {
 func Link(c Command, guid uint64) []byte {
 	b := begin(linkSize, noTransport, Permissive, Permissive, guid)
 	binary.BigEndian.PutUint32(b[lrh:], uint32(c))
+	return b
+}
+
+// Count is Waits or Credit, from a port.
+func Count(c Command, bytes, guid uint64) []byte {
+	b := begin(linkSize+8, noTransport, Permissive, Permissive, guid)
+	binary.BigEndian.PutUint32(b[lrh:], uint32(c))
+	binary.BigEndian.PutUint64(b[lrh+4:], bytes)
+	return b
+}
+
+// Data is a packet with so many bytes of zeros for a queue pair that is no manager's. Its size is a multiple of 4.
+func Data(dlid, slid uint16, pair uint32, size int, guid uint64) []byte {
+	b := begin(lrh+bth+size+icrc+footer, local, dlid, slid, guid)
+	b[lrh] = sendOnly
+	binary.BigEndian.PutUint16(b[lrh+2:], everybody)
+	binary.BigEndian.PutUint32(b[lrh+4:], pair)
 	return b
 }
 

@@ -31,7 +31,8 @@ subnet manager that hangs. [The guide for programs](guides/embed.md#faults) list
 Flightpath does two things that share only the cables:
 
 1. **It runs networks.** Frames and packets go from host to host, and the tools that manage such networks get their answers. That
-   shows whether software *works* when a cable is out. It says nothing about speed: a cable here is as fast as the computer.
+   shows whether software *works* when a cable is out. It says nothing about speed: a cable here is as fast as the computer,
+   unless InfiniBand's cables get [a limit](guides/infiniband.md#limit-the-cables), and then it gives ratios of two runs.
 2. **It works out what a network is worth.** This half starts nothing. It takes the cables, and for some figures the routes, and
    calculates what the network can carry. That is mathematics about a model, and [its pages](math/figures.md) have the model, each
    proof, and what is taken from whom.

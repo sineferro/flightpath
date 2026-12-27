@@ -3,10 +3,18 @@
 package command
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
 	"github.com/spf13/cobra"
 
+	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/internal/infiniband"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network/ib"
+	"github.com/sineferro/flightpath/program"
 )
 
 func infinibandCommand() *cobra.Command {
@@ -42,6 +50,9 @@ func infinibandOptions(c *ib.Settings, cmd *cobra.Command, needs string) {
 	fl.StringVar(&c.Data.Listen, "data-listen", "",
 		"HOST:PORT: the address, UDP over IPv4, that the cards of --data-port send to")
 	cmd.MarkFlagsRequiredTogether("data-port", "data-listen")
+	fl.StringArrayVar(&c.Data.Limits, "cable-limit", nil, "RATE, as 30MB/s: how much of the cards' data every cable carries at "+
+		"most, in each direction. And ENCLOSURE/PORT=RATE for the cable of one port. It is to compare runs, and flightpath "+
+		"measure-limit finds a rate that this computer holds (default as much as the computer can)")
 	fl.StringVar(&c.UFM.Listen, "ufm-listen", "", "the address of UFM's API for partitions, IP:PORT, none for no API. "+
 		"It is of loopback where there is no certificate, as it is in plain text then")
 	fl.StringVar(&c.UFM.TokenFile, "ufm-token-file", "", "the file of the token that a client of UFM's API gives")
@@ -50,4 +61,37 @@ func infinibandOptions(c *ib.Settings, cmd *cobra.Command, needs string) {
 	fl.StringVar(&c.UFM.Version, "ufm-version", ib.DefaultUFMVersion, "the version of UFM that its API gives as its own")
 	cmd.MarkFlagsRequiredTogether("ufm-listen", "ufm-token-file")
 	cmd.MarkFlagsRequiredTogether("ufm-cert", "ufm-key")
+}
+
+func measureLimitCommand() *cobra.Command {
+	return measuring(infiniband.Measure)
+}
+
+// measuring is the command with what measures.
+func measuring(measure func(context.Context, func(int64, fabric.Period)) (int64, error)) *cobra.Command {
+	cmd := &cobra.Command{Use: "measure-limit", Short: "Find a limit for cables that this computer holds", Args: cobra.NoArgs,
+		Long: `Send data over a small InfiniBand fabric in this process, with every cable full in both directions,
+			at limits from 10MB/s
+to 500MB/s, and print the highest one that flightpath kept to in three runs of a second each, as --cable-limit takes it. It stops
+at the first run that does not count, and stderr has why. It takes half a minute at most,
+	and needs neither ibsim nor OpenSM. Linux only.
+
+What a computer holds depends on what else it does. So run this while the guests of your lab run and are as busy as they will be,
+or it says too much. It says nothing about a real network.`}
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		rate := func(limit int64) string { return fmt.Sprintf("%dMB/s", limit/1_000_000) }
+		best, err := measure(cmd.Context(), func(limit int64, p fabric.Period) {
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s\n", rate(limit), strings.Join(append([]string{string(p.Verdict)},
+				p.Because...), ": "))
+		})
+		if err != nil {
+			return err
+		}
+		if best == 0 {
+			return program.Findings.Of(errors.New("this computer does not hold even the lowest limit as it is now"))
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), rate(best))
+		return err
+	}
+	return cmd
 }

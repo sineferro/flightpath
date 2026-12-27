@@ -28,7 +28,8 @@ func TestSettings(t *testing.T) {
 		return Settings{Ibsim: "bin/ibsim", Umad2sim: "libumad2sim.so", OpenSM: "opensm", UFM: &UFMSettings{TokenFile: "token"}}
 	}
 	s := good()
-	s.Data = DataSettings{Listen: "h:1", Ports: []string{"host-1/hca0", "host-2/hca0/x=02:00:00:00:00:00:71:01"}}
+	s.Data = DataSettings{Listen: "h:1", Ports: []string{"host-1/hca0", "host-2/hca0/x=02:00:00:00:00:00:71:01"},
+		Limits: []string{"leaf-1/p3=2MB/s", "30MB/s"}}
 	s.SAQuery = "/bin/saquery"
 	c, err := s.Config(dir)
 	if err != nil {
@@ -39,7 +40,9 @@ func TestSettings(t *testing.T) {
 		t.Errorf("the files are %+v", c)
 	}
 	if want := (Data{"h:1", []DataPort{{At: fabric.End{Enclosure: "host-1", Port: "hca0"}},
-		{fabric.End{Enclosure: "host-2", Port: "hca0/x"}, "02:00:00:00:00:00:71:01"}}}); !reflect.DeepEqual(c.Data, want) {
+		{fabric.End{Enclosure: "host-2", Port: "hca0/x"}, "02:00:00:00:00:00:71:01"}},
+		Limits{30_000_000, map[fabric.End]int64{{Enclosure: "leaf-1", Port: "p3"}: 2_000_000}}}); !reflect.DeepEqual(c.Data,
+		want) {
 		t.Errorf("the ports are %+v", c.Data)
 	}
 	if c.Manager != (fabric.End{}) || c.RoutingEngine != "minhop" || c.UFM.Address != "127.0.0.1:0" || c.UFM.Token != "a-token" ||
@@ -77,9 +80,13 @@ func TestSettings(t *testing.T) {
 		{"routingEngine", func(s *Settings) { s.RoutingEngine = "updn\nqos TRUE" }, nil, false},
 		{"data.listen", func(s *Settings) { s.Data.Ports = []string{"a/b"} }, nil, false},
 		{"data.listen", func(s *Settings) { s.Data.Listen = ":1" }, nil, false},
-		{"data.listen", func(s *Settings) { s.Data = DataSettings{"localhost", []string{"a/b"}} }, nil, false},
-		{"data.ports", func(s *Settings) { s.Data = DataSettings{":1", []string{"a"}} }, nil, false},
-		{"data.ports", func(s *Settings) { s.Data = DataSettings{":1", []string{"a/b", "a/b"}} }, nil, false},
+		{"data.listen", func(s *Settings) { s.Data = DataSettings{"localhost", []string{"a/b"}, nil} }, nil, false},
+		{"data.ports", func(s *Settings) { s.Data = DataSettings{":1", []string{"a"}, nil} }, nil, false},
+		{"data.ports", func(s *Settings) { s.Data = DataSettings{":1", []string{"a/b", "a/b"}, nil} }, nil, false},
+		{"data.limits", func(s *Settings) { s.Data = DataSettings{":1", []string{"a/b"}, []string{"30"}} }, nil, false},
+		{"data.limits", func(s *Settings) { s.Data.Limits = []string{"30MB/s"} }, nil, false},
+		{"data.limits", func(s *Settings) { s.QoS, s.Data = true, DataSettings{":1", []string{"a/b"}, []string{"30MB/s"}} }, nil,
+			false},
 		{"ufm.tokenFile", func(s *Settings) { s.UFM.TokenFile = "" }, nil, false},
 		{"ufm.tokenFile", func(s *Settings) { s.UFM.TokenFile = "empty" }, nil, true},
 		{"ufm.tokenFile", func(s *Settings) { s.UFM.TokenFile = "open" }, network.ErrExposed, true},

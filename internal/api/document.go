@@ -79,6 +79,7 @@ var words = map[string][]string{
 	"Network.kind":     {site.Ethernet, site.InfiniBand, site.NVLink},
 	"Network.reason":   texts(network.Reasons),
 	"FaultAct.kind":    texts(fabric.Kinds),
+	"Period.verdict":   texts(fabric.Verdicts),
 	"Fault.kind":       texts(fabric.Kinds),
 }
 
@@ -94,6 +95,12 @@ var mend = map[string]func(*huma.Schema){
 		s.Properties["kind"].Description += text
 	},
 	"LinkAct": oneChange,
+	"Period": func(s *huma.Schema) {
+		s.Properties["verdict"].Description += "\n" +
+			"\n- `kept`: the cables were as fast as their limits, as far as flightpath can see." +
+			"\n- `not-kept`: flightpath or the computer was too slow, or packets waited in a circle." +
+			"\n- `cannot-tell`: nothing was sent, the period is under a second, or the computer does not say how busy it is."
+	},
 }
 
 func describeFault(s *huma.Schema) {

@@ -672,3 +672,32 @@ func TestKindsHaveTexts(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestPeriod(t *testing.T) {
+	try(t, func(l *lab) {
+		if _, err := l.Period("m"); err != ErrUnknown {
+			t.Error("of no network it is", err)
+		}
+		if _, err := l.Period("n"); err != fabric.ErrNoLimit {
+			t.Error("of one without limits it is", err)
+		}
+		of, down := fabric.Period{Seconds: 2, Verdict: fabric.NotKept, Because: []string{"late"},
+			CannotWait: []fabric.End{end("a/1")},
+			Cables: []fabric.Carried{{From: end("a/1"), To: end("s/1"), Limit: 1, Bytes: 2, Packets: 3, Share: .4, Waited: .5,
+				Lost: 6}}}, false
+		l.Networks[0].Period = func(context.Context) (fabric.Period, error) {
+			if down {
+				return of, network.ErrDown
+			}
+			return of, nil
+		}
+		want := Period{2, fabric.NotKept, []string{"late"}, []string{"a/1"}, []Carried{{"a/1", "s/1", 1, 2, 3, .4, .5, 6}}}
+		if got, err := l.Period("n"); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("it is %+v, %v", got, err)
+		}
+		down = true
+		if got, err := l.Period("n"); err != network.ErrDown || got.Seconds != 0 {
+			t.Errorf("of one that is down it is %+v, %v", got, err)
+		}
+	})
+}

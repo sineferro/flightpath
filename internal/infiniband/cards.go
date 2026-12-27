@@ -72,7 +72,14 @@ type hub struct {
 	links   []fabric.Link
 	plan    plan
 	tallies map[port]*tally
-	unread  uint64 // datagrams that the system dropped, as nobody took them in time
+	limits  *limiter     // nil where cables have no limit
+	alarm   *alarm       // with limits, for what is due next
+	set     int64        // what that is set to, or 0
+	clock   func() int64 // the time of the limiter
+	witness witness
+	sending [burst]parcel // now, with limits
+	past    uint64        // datagrams that were lost before the log last said so
+	unread  uint64        // datagrams that the system dropped, as nobody took them in time
 
 	joined chan struct{} // where the cards are is another, and not in the file yet
 }
@@ -98,6 +105,10 @@ type member struct {
 	open          uint32 // the attributes that it was asked for, by bits, and did not say to be as wanted
 	silent        int    // looks since anything came from it
 
+	waits     bool   // it says what it has sent, and keeps to its credits
+	sent, may uint64 // what it has, and what it may have, both in bytes since it began
+	lossy     bool   // it was said that it loses, as it does not wait
+
 	before map[netip.AddrPort]bool // where it was, and whether it was said that somebody is still there
 }
 
@@ -113,10 +124,17 @@ func (f *Fabric) openHub(log *slog.Logger) (*hub, error) {
 	conn.SetReadBuffer(readBuffer)  //nolint:errcheck // it gets what there is
 	conn.SetWriteBuffer(readBuffer) //nolint:errcheck // as above
 	countLost(conn)
-	return &hub{fabric: f, conn: conn, packets: ipv4.NewPacketConn(conn), log: log,
+	h := &hub{fabric: f, conn: conn, packets: ipv4.NewPacketConn(conn), log: log,
 		out: outbox{ready: make(chan struct{}, 1)}, cards: map[uint64]*member{}, at: map[*node]*member{},
 		refused: map[uint64]bool{}, foreign: map[netip.AddrPort]bool{}, tallies: map[port]*tally{},
-		joined: make(chan struct{}, 1)}, nil
+		joined: make(chan struct{}, 1)}
+	if f.Limits.Each > 0 {
+		if err := h.limit(f.Limits); err != nil {
+			conn.Close()
+			return nil, err
+		}
+	}
+	return h, nil
 }
 
 // serve runs until ctx ends. The cards have their places by then.
@@ -125,6 +143,9 @@ func (h *hub) serve(ctx context.Context, tables, counts *client, group *held.Gro
 	group.Go(func() { h.count(ctx, counts) })
 	group.Go(func() { h.read(ctx) })
 	group.Go(func() { h.write(ctx) })
+	if h.limits != nil {
+		group.Go(h.goOn)
+	}
 	group.Go(func() {
 		for {
 			select {
@@ -193,8 +214,12 @@ func (h *hub) lookAround(all bool) {
 	defer h.mu.Unlock()
 	if unsent := h.unsent.Load(); all && h.unread+h.out.full+unsent > 0 {
 		h.log.Warn("packets are lost at flightpath", "unread", h.unread, "noroom", h.out.full, "unsent", unsent)
+		h.past = h.lost()
 		h.unread, h.out.full = 0, 0
 		h.unsent.Add(-unsent)
+	}
+	if all && h.limits != nil {
+		h.lookAtLimits()
 	}
 	for _, m := range h.cards {
 		if !all && (m.open == 0 || m.differs || m.silent >= soonLooks) {
@@ -219,6 +244,9 @@ func (h *hub) leave() {
 		}
 	}
 	h.conn.Close()
+	if h.alarm != nil {
+		h.alarm.close()
+	}
 }
 
 // follow takes new tables, or new cables. Either is nil if it is as before.
@@ -235,6 +263,9 @@ func (h *hub) follow(tables map[uint64]*nodeTables, links []fabric.Link) {
 		return
 	}
 	h.plan = h.fabric.topology.newPlan(h.tables, h.links, h.tallies)
+	if h.limits != nil {
+		h.refit()
+	}
 	for _, m := range h.cards {
 		if want := h.want(m); want.info != m.wanted.info || want.reregisters != m.wanted.reregisters ||
 			!bytes.Equal(want.keys, m.wanted.keys) {
@@ -276,6 +307,10 @@ func (h *hub) read(ctx context.Context) {
 func (h *hub) takeAll(messages []ipv4.Message, lost uint32) uint32 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.limits != nil {
+		h.advance()
+		defer h.setAlarm()
+	}
 	for i := range messages {
 		m := &messages[i]
 		from, ok := m.Addr.(*net.UDPAddr)
@@ -303,6 +338,13 @@ func (h *hub) buffer() []byte {
 	b := h.spare[last]
 	h.spare = h.spare[:last]
 	return b
+}
+
+// spend gives a buffer back.
+func (h *hub) spend(b []byte) {
+	if cap(b) == wire.MaxSize+1 && len(h.spare) < maxSpare {
+		h.spare = append(h.spare, b[:cap(b)])
+	}
 }
 
 // take acts on what a card sent, and says whether it keeps the buffer.
@@ -340,6 +382,7 @@ func (h *hub) take(b []byte, from *net.UDPAddr) (kept bool) {
 		}
 		m.silent = 0
 		if p.Command == wire.Connect {
+			m.waits = false // it is another life of it, or another card
 			h.look(m)
 		}
 	case old && m.addr.IsValid() && m.silent < silentLooks:
@@ -354,6 +397,9 @@ func (h *hub) take(b []byte, from *net.UDPAddr) (kept bool) {
 		h.look(m)
 	}
 	if p.Command != 0 {
+		if p.Command == wire.Waits {
+			h.waits(m, p.Bytes)
+		}
 		return false
 	}
 	if p.Pair <= 1 {
@@ -366,7 +412,11 @@ func (h *hub) take(b []byte, from *net.UDPAddr) (kept bool) {
 		}
 		return false
 	}
-	if e := h.plan[m.port]; e != nil {
+	m.sent += uint64(4 * p.Words) //nolint:gosec // it has 11 bits
+	if e := h.plan[m.port]; e != nil && e.line != nil {
+		h.limits.send(e, p, b)
+		return true
+	} else if e != nil {
 		e.send(p, func(at *end, delay time.Duration) bool {
 			to := h.at[at.node]
 			if to == nil || !to.addr.IsValid() {
@@ -416,12 +466,22 @@ func (h *hub) write(ctx context.Context) {
 // fill has the messages, of which some were sent, be the next ones, and says how many there are. Where there is none the timer
 // goes off when one is due.
 func (h *hub) fill(messages []ipv4.Message, sent int, timer *time.Timer) (n int) {
+	at := int64(0)
+	if h.limits != nil {
+		at = h.clock() // before the lock, as what was sent is not late by the wait for that
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, m := range messages[:sent] {
-		if b := m.Buffers[0]; cap(b) == wire.MaxSize+1 && len(h.spare) < maxSpare {
-			h.spare = append(h.spare, b[:cap(b)])
-		}
+		h.spend(m.Buffers[0])
+	}
+	if h.limits != nil {
+		h.wrote(at, sent)
+		defer func() {
+			if n == 0 {
+				h.witness.rest(h.clock(), true)
+			}
+		}()
 	}
 	for now := time.Now(); n < burst; n++ {
 		d, ok := h.out.next(now)
@@ -429,6 +489,9 @@ func (h *hub) fill(messages []ipv4.Message, sent int, timer *time.Timer) (n int)
 			break
 		}
 		messages[n].Buffers[0], messages[n].Addr = d.b, d.to
+		if h.limits != nil {
+			h.sending[n] = d
+		}
 	}
 	if n == 0 && len(h.out.late) > 0 {
 		timer.Reset(time.Until(h.out.late[0].due))
@@ -638,7 +701,7 @@ func (h *hub) moved(m *member, to netip.AddrPort) {
 	} else {
 		clear(m.before)
 	}
-	m.addr, m.to, m.open, m.silent = to, net.UDPAddrFromAddrPort(to), 0, 0
+	m.addr, m.to, m.open, m.silent, m.waits, m.lossy = to, net.UDPAddrFromAddrPort(to), 0, 0, false, false
 	if to.IsValid() {
 		h.log.Info("a card is joined to the fabric", "card", m.name, "from", to)
 	} else {

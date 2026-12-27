@@ -46,6 +46,9 @@ type aCard struct {
 	deaf       int  // questions that it does not hear
 	stubborn   bool // it answers, and does nothing
 	sets       int
+	waits      bool   // it keeps to credits
+	may        uint64 // the last of them
+	credits    int
 }
 
 func newCard(t *testing.T, guid uint64, hub string) *aCard {
@@ -79,7 +82,7 @@ func (c *aCard) read() {
 		}
 		c.mu.Lock()
 		if mad, _ := p.MAD(); p.Command != 0 {
-			c.command(p.Command)
+			c.command(p.Command, p.Bytes)
 		} else if mad != nil && mad[1] == classDirected && mad[3]&isResponse == 0 {
 			if c.deaf--; c.deaf < 0 {
 				c.manage(mad)
@@ -93,7 +96,13 @@ func (c *aCard) read() {
 	}
 }
 
-func (c *aCard) command(command wire.Command) {
+func (c *aCard) command(command wire.Command, bytes uint64) {
+	if command == wire.Credit {
+		if c.may, c.credits = bytes, c.credits+1; !c.waits {
+			c.Error("a card that never said that it waits is told of credits")
+		}
+		return
+	}
 	switch up := command == wire.ConnectAck; {
 	case up && !c.up:
 		c.up, c.info[32] = true, stateInit
@@ -981,7 +990,7 @@ func TestCardsComeBack(t *testing.T) {
 
 	// It was killed, and the cards heard nothing.
 	for _, c := range []*aCard{a, b} {
-		c.command(wire.ConnectAck)
+		c.command(wire.ConnectAck, 0)
 	}
 	if err := os.WriteFile(l.hub.file(), kept, 0o600); err != nil {
 		t.Fatal(err)

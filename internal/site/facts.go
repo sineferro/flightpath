@@ -94,6 +94,28 @@ type At struct {
 	GUIDs       map[string]string `json:"guids,omitempty" doc:"The GUID of each port of a card."`
 }
 
+// Period is what cables with a limit did in a length of time.
+type Period struct {
+	Seconds float64        `json:"seconds" doc:"How long it was."`
+	Verdict fabric.Verdict `json:"verdict" doc:"Whether it can be compared with another period: only if both are 'kept'."`
+	Because []string       `json:"because,omitempty" doc:"Why it is not 'kept', for people. They are no fixed texts."`
+	// The rest is there whatever the verdict is.
+	CannotWait []string  `json:"cannotWait,omitempty" doc:"The cards that lost packets, as they cannot be told to wait."`
+	Cables     []Carried `json:"cables" doc:"Each direction of a cable that carried or lost something."`
+}
+
+// Carried is one direction of a cable in a Period.
+type Carried struct {
+	From    string  `json:"from" doc:"The port that sent, as 'enclosure/port'."`
+	To      string  `json:"to" doc:"The port at the other end."`
+	Limit   int64   `json:"limit" doc:"The limit, in bytes a second."`
+	Bytes   int64   `json:"bytes" doc:"The bytes of the packets, with InfiniBand's headers."`
+	Packets int64   `json:"packets" doc:"The packets."`
+	Share   float64 `json:"share" doc:"The bytes, as a part of what the limit lets through in that time."`
+	Waited  float64 `json:"waited" doc:"The part of the time in which packets waited here for room at the other end."`
+	Lost    int64   `json:"lost,omitzero" doc:"The packets that had no room, or that waited in a circle."`
+}
+
 func text(e fabric.End) string { return e.Enclosure + "/" + e.Port }
 
 func end(text string) fabric.End {

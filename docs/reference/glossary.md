@@ -11,6 +11,7 @@ Words as flightpath uses them. A word that has a definition with numbers in it h
 | Bracket | A figure between a lower and an upper bound, each with its reason. It is exact where they are equal |
 | Cable, link | What joins two ports. A link is up if the cable is in and both ends have power |
 | Channel | One direction of a cable |
+| Credit | What a card or a port may still send without a loss, as the other end has room for it. [How a card is told](credits.md) |
 | Dragonfly, Dragonfly+ | Groups of switches in which each two groups are joined. [Its page](../math/dragonfly.md) has the shape |
 | Enclosure | A device with power and ports, such as a server or a switch |
 | Fat-tree | Leaves and one or more levels of switches above. [How one is recognised](../math/topology.md#is-it-a-fat-tree) |

@@ -38,10 +38,12 @@ type Settings struct {
 	UFM           *UFMSettings `yaml:"ufm"` // nil for no API
 }
 
-// DataSettings is the part of Settings on the cards of guests, which send data. Both are there or neither.
+// DataSettings is the part of Settings on the cards of guests, which send data. Listen and Ports are both there or
+// neither, and Limits only with them.
 type DataSettings struct {
 	Listen string   `yaml:"listen"` // host:port, UDP over IPv4
 	Ports  []string `yaml:"ports"`  // each ENCLOSURE/PORT, or ENCLOSURE/PORT=GUID with the port's
+	Limits []string `yaml:"limits"` // of all cables, as 30MB/s, and of single ones, as leaf-1/p3=10MB/s. None for no limit
 }
 
 // UFMSettings is the part of Settings on UFM's API.
@@ -80,7 +82,7 @@ func (s Settings) Check() error {
 	if s.RoutingEngine != "" && !engines.MatchString(s.RoutingEngine) {
 		return wrong("routingEngine", errors.New("it is the name of an engine of OpenSM's, or several with commas between"))
 	}
-	if _, err := s.Data.config(); err != nil {
+	if _, err := s.Data.config(s.QoS); err != nil {
 		return err
 	}
 	if s.UFM == nil {
@@ -114,7 +116,7 @@ func (s Settings) Config(dir string) (c Config, err error) {
 		Umad2sim: network.Path(dir, s.Umad2sim), RoutingEngine: cmp.Or(s.RoutingEngine, DefaultRoutingEngine),
 		QoS: s.QoS, Routes: s.Routes}
 	c.Manager.Enclosure, c.Manager.Port, _ = strings.Cut(s.Manager, "/")
-	if c.Data, err = s.Data.config(); err != nil {
+	if c.Data, err = s.Data.config(s.QoS); err != nil {
 		return Config{}, err
 	}
 	if s.UFM != nil {
@@ -125,7 +127,7 @@ func (s Settings) Config(dir string) (c Config, err error) {
 	return c, nil
 }
 
-func (s DataSettings) config() (Data, error) {
+func (s DataSettings) config(qos bool) (Data, error) {
 	wrong := func(setting string, err error) (Data, error) {
 		return Data{}, &network.SettingError{Setting: "data." + setting, Err: err}
 	}
@@ -143,6 +145,11 @@ func (s DataSettings) config() (Data, error) {
 	if err := d.engine().CheckPorts(); err != nil {
 		return wrong("ports", err)
 	}
+	limits, err := infiniband.ParseLimits(s.Limits)
+	if err := cmp.Or(err, limits.Check(d.engine(), qos)); err != nil {
+		return wrong("limits", err)
+	}
+	d.Limits = Limits(limits)
 	return d, nil
 }
 

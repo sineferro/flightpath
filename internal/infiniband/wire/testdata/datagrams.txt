@@ -4,6 +4,7 @@
 #
 # A datagram has a "name", an "is" and its bytes in one or more lines "hex". It is one of these, with all numbers in hex:
 #   command NUMBER guid SENDER
+#   command NUMBER bytes TOTAL guid SENDER
 #   packet to LID from LID key P_KEY pair QUEUE_PAIR guid SENDER
 #   another version    which is dropped, and may be told of
 #   none               which is dropped
@@ -29,6 +30,18 @@ hex: ffff0000ffff00030000000402abcdfffe000101
 name: shutdown
 is: command 5 guid 02abcdfffe000101
 hex: ffff0000ffff00030000000502abcdfffe000101
+
+name: a card that waits says what it has sent
+is: command 6 bytes 0000000123456788 guid 02abcdfffe000101
+hex: ffff0000ffff000500000006000000012345678802abcdfffe000101
+
+name: what a card may have sent
+is: command 7 bytes 0000000123476788 guid 02abcdfffe000101
+hex: ffff0000ffff000500000007000000012347678802abcdfffe000101
+
+name: a card may send without a limit
+is: command 7 bytes ffffffffffffffff guid 02abcdfffe000101
+hex: ffff0000ffff000500000007ffffffffffffffff02abcdfffe000101
 
 name: data
 is: packet to 000b from 000a key 8001 pair 000012 guid 02abcdfffe000101
@@ -85,7 +98,19 @@ hex: 000b0001000a00080400800100000012000000077061796c6f61642e0000000002abcdfffe0
 
 name: a command that there is not
 is: none
+hex: ffff0000ffff00030000000802abcdfffe000101
+
+name: a command without its bytes
+is: none
 hex: ffff0000ffff00030000000602abcdfffe000101
+
+name: half of a command's bytes
+is: none
+hex: ffff0000ffff0004000000070000000102abcdfffe000101
+
+name: bytes behind a command that has none
+is: none
+hex: ffff0000ffff000500000001000000012345678802abcdfffe000101
 
 name: less than a command
 is: none

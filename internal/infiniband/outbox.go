@@ -36,6 +36,8 @@ type parcel struct {
 	from   *flow
 	due    time.Time
 	number uint64
+	last   *line // that it came by, where cables have a limit
+	left   int64 // that, by the time of the limiter
 }
 
 func (o *outbox) wake() {

@@ -32,6 +32,9 @@ type end struct {
 	delay           time.Duration
 	keysIn, keysOut []byte // that a switch lets in and out, nil for any
 	*tally
+	link  int   // of the site, by its number
+	first bool  // whether it is at the link's A
+	line  *line // of a cable with a limit, nil without one
 }
 
 // tally is what stays of a port when the tables change.
@@ -78,11 +81,18 @@ func (t *topology) newPlan(tables map[uint64]*nodeTables, links []fabric.Link, t
 	for _, c := range t.cables {
 		a, b, l := p[c.a], p[c.b], links[c.link]
 		a.other, b.other = b, a
+		a.link, b.link, a.first = c.link, c.link, true
 		a.live = l.Up && !l.Moved() && a.active() && b.active()
 		a.loss, a.delay = l.Loss, l.Delay
 		b.live, b.loss, b.delay = a.live, a.loss, a.delay
 	}
 	return p
+}
+
+// own says whether a LID is that of an adapter's port.
+func (e *end) own(lid uint16) bool {
+	info := &e.tables.ports[e.number].info
+	return lid >= info.lid() && lid-info.lid() < info.lids()
 }
 
 func (e *end) active() bool {
@@ -102,21 +112,31 @@ func (e *end) send(p wire.Packet, arrive func(at *end, delay time.Duration) bool
 	if !e.active() {
 		return
 	}
-	if info := &e.tables.ports[e.number].info; p.DLID >= info.lid() && p.DLID-info.lid() < info.lids() {
+	if e.own(p.DLID) {
 		if e.live {
 			arrive(e, 0) // an adapter sends itself nothing over the cable
 		}
 		return
 	}
-	j.cross(e, 0)
+	j.cross(e, 0, nil)
 }
 
-func (j *journey) cross(e *end, delay time.Duration) {
+// cross has the packet go over the cable of a port. One with a load waits for it there. That is no part of a journey, or each
+// journey would be on the heap.
+func (j *journey) cross(e *end, delay time.Duration, l *load) {
 	if !e.live || j.hops > maxHops {
 		e.discards = more(e.discards)
 		return
 	}
-	delay += e.delay
+	if l != nil {
+		e.line.enter(l)
+		return
+	}
+	j.pass(e, delay+e.delay, nil)
+}
+
+// pass has the packet be at the other end.
+func (j *journey) pass(e *end, delay time.Duration, l *load) {
 	at, lost, group := e.other, e.loses(), uint32(0)
 	if !lost && !at.isSwitch && !j.arrive(at, delay) {
 		e.discards = more(e.discards)
@@ -143,7 +163,7 @@ func (j *journey) cross(e *end, delay time.Duration) {
 	if group == 1 {
 		for _, out := range at.ends[1:] {
 			if out != at && at.tables.group(j.DLID, out.number) {
-				j.leave(out, delay)
+				j.leave(out, delay, l)
 			}
 		}
 		return
@@ -157,16 +177,16 @@ func (j *journey) cross(e *end, delay time.Duration) {
 	case to >= len(at.ends) || to == at.number:
 		at.relayErrors = more(at.relayErrors)
 	default:
-		j.leave(at.ends[to], delay)
+		j.leave(at.ends[to], delay, l)
 	}
 }
 
-func (j *journey) leave(e *end, delay time.Duration) {
+func (j *journey) leave(e *end, delay time.Duration, l *load) {
 	if !holds(e.keysOut, j.Key) {
 		e.sentConstraints = more(e.sentConstraints)
 		return
 	}
-	j.cross(e, delay)
+	j.cross(e, delay, l)
 }
 
 func more(n uint16) uint16 { return max(n, n+1) }
@@ -189,11 +209,15 @@ func (e *end) loses() bool {
 		return false
 	}
 	e.crossed++
-	// SplitMix64, which makes a random number of a count.
-	x := e.guid + uint64(e.number) + e.crossed*0x9e3779b97f4a7c15 //nolint:gosec // it is a port's
+	return float64(random(e.guid+uint64(e.number), e.crossed)>>11)/(1<<53) < e.loss //nolint:gosec // it is a port's
+}
+
+// random is the nth number of a row that seed begins, by SplitMix64.
+func random(seed, n uint64) uint64 {
+	x := seed + n*0x9e3779b97f4a7c15
 	x = (x ^ x>>30) * 0xbf58476d1ce4e5b9
 	x = (x ^ x>>27) * 0x94d049bb133111eb
-	return float64((x^x>>31)>>11)/(1<<53) < e.loss
+	return x ^ x>>31
 }
 
 // message is a count as ibsim takes it.

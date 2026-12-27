@@ -68,6 +68,9 @@ figure is given as two bounds, or is an error that says it is too large.
 | An answer of ibsim | 16 MiB and 10 s | `infiniband.maxAnswer`, `answerIn` | The network fails |
 | The path records of one port, by saquery | 1 min | `infiniband.pathsIn` | The routes have no service levels then, and the log says so |
 | Packets that a delay holds | 65536 and 64 MiB | `infiniband.maxLate`, `infiniband.maxHeld` | The same |
+| The limit of a cable | 1000000 to 100000000000 bytes a second | `infiniband.minLimit`, `infiniband.maxLimit` | Refused |
+| Bytes that wait at an end of a cable with a limit | 128 KiB | `infiniband.room` | The sender waits. What comes from a card that does not is lost at random |
+| Packets that wait at cables with a limit, all together | 32768 | `infiniband.maxWaiting` | More are lost, and the period is `not-kept` |
 | A log of ibsim or OpenSM | 16 MiB | `infiniband.maxLog` | It is cut there |
 | Partitions of a port | 63 | `infiniband.maxKeys` | The change is refused |
 

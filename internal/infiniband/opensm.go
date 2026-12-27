@@ -118,6 +118,7 @@ func pauseAfter(last, ran time.Duration) time.Duration {
 type restarter struct {
 	*Fabric
 	sim   *simulator
+	hub   *hub // nil without cards, and before the fabric is up
 	out   *log
 	log   *slog.Logger
 	sm    *manager         // nil for none

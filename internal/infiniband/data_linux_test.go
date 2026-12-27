@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/standin"
 )
 
@@ -187,6 +188,7 @@ func TestServeJoinsTheCards(t *testing.T) {
 	m := newManaged(t, triedCables...)
 	tr.with = func(served *Fabric) {
 		served.socket, served.Data = f.socket, Data{Listen: at, Ports: dataPorts(t, "b/hca0")}
+		served.Limits = Limits{Each: aLimit}
 		if err := os.MkdirAll(served.Dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -201,6 +203,9 @@ func TestServeJoinsTheCards(t *testing.T) {
 	card := newCard(t, uint64(tr.f.GUIDs()["b/hca0"]), at)
 	card.connect()
 	card.isActive(lidNamed("b/hca0"))
+	if p, err := tr.f.Period(t.Context()); err != nil || p.Verdict != fabric.CannotTell || p.Seconds <= 0 {
+		t.Errorf("the first period is %+v, %v", p, err)
+	}
 	// OpenSM is killed for want of power, and the card keeps its place.
 	tr.clients.Store("5", firstClient)
 	tr.src.set(triedCables, "a")

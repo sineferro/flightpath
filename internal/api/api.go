@@ -108,6 +108,7 @@ var reasons = map[string]operator.Reason{
 	"not-pending":   {Status: http.StatusConflict, Text: "The act is under way, or was done, refused or taken back."},
 	"other-run":     {Status: http.StatusConflict, Text: "The status that is accepted is of an earlier run."},
 	"conflict":      {Status: http.StatusConflict, Text: "The port has another plug."},
+	"no-limit":      {Status: http.StatusConflict, Text: "The network's cables have no limit."},
 	"no-fault":      {Status: http.StatusConflict, Text: "The network has no fault of this kind."},
 	"no-manager":    {Status: http.StatusConflict, Text: "The subnet manager is not running."},
 	"no-partition":  {Status: http.StatusConflict, Text: "The network has no partition of this P_Key."},

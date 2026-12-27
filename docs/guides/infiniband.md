@@ -192,9 +192,9 @@ If a port has another GUID in the next run with the same `--dir`, it is a new po
 
 ### Speed and loss
 
-**A measurement on it says nothing about a real fabric.** One process passes every packet, at about 1 GB/s at best. There are no
-credits, no virtual lanes, no congestion control and no rate, so a cable of HDR is as fast as one of NDR. Flightpath does not
-check the MTU on the way.
+**A measurement on it says nothing about a real fabric.** One process passes every packet, at about 1 GB/s at best. There are
+no virtual lanes and no congestion control, and without [a limit](#limit-the-cables) no rate and no credits, so a cable of HDR
+is as fast as one of NDR. Flightpath does not check the MTU on the way.
 
 If a receiver is too slow, packets are lost, because nothing waits. Reliable connections send them again. The log says up to twice
 a second what was lost:
@@ -214,6 +214,82 @@ For more speed set `net.core.rmem_max` and `net.core.wmem_max` to 32 MiB, and us
 [internal/infiniband/wire](../../internal/infiniband/wire) has the format of the datagrams, for a program that is another kind of
 card. Such a card says that it is there by its GUID, answers a manager's datagrams for its port, and sends its packets.
 [datagrams.txt](../../internal/infiniband/wire/testdata/datagrams.txt) has examples, for a test on the card's side.
+
+### Limit the cables
+
+With a limit you can compare two runs of one job: how much longer does it take without this cable? `--cable-limit` is for all
+cables, and again for single ones, by either end:
+
+```
+  --cable-limit 30MB/s --cable-limit leaf-1/p3=10MB/s
+```
+
+It is in whole `MB/s` or `GB/s`, of 10^6 or 10^9 bytes, from 1MB/s to 100GB/s, for **each direction** by itself. The bytes are
+those of the cards' packets with InfiniBand's headers. Management has no limit and is not counted. A limit needs [cards that
+send data](#cards-that-send-data). It is refused with `--qos`, as a cable with a limit has one lane, and for Ethernet and
+NVLink.
+
+- **Packets wait** at each cable for their turn, and for room at its other end, where there are 128 KiB. So a full cable holds
+  up those before it, back to the card.
+- **A card that can be told waits too**, and nothing is lost. [credits.md](../reference/credits.md) is how it is told.
+- **A card that cannot be told loses packets**, at random, where its own cable is full. Flightpath names it in the log and in
+  `cannotWait`. What a job then does depends on how it sends again, so its times are no ratio of the network.
+- **Packets can wait in a circle**, each for room that the next one has, if the routes have a loop, as `minhop` may on a ring
+  or a torus. Flightpath looks twice a second, gives up the packets at one port of the circle and logs `packets waited in a
+  circle`. Take `--routing-engine updn`, which has none. [`flightpath report`](fabric-report.md) finds such loops beforehand.
+
+#### Find a limit that holds
+
+The limit has to be below what the computer can carry, and that depends on what else it does. Start the guests, have them as
+busy as they will be, and run `flightpath measure-limit`. It takes 15 to 30 s and prints the highest limit that held three
+times, such as `30MB/s`. If it prints none and ends with code 1, the computer is too busy now.
+
+#### Compare two runs
+
+1. Start flightpath with the limit, and the guests.
+2. When the job begins, end the period before it, and do not look at the answer:
+
+   ```
+   curl -H "Authorization: Bearer $(cat run/token)" -d '{"network": "compute"}' http://127.0.0.1:8440/v0/networks/period
+   ```
+3. When the job ends, do the same again. This answer is of the job.
+4. Pull the cable, with `/v0/facts/path`, wait for the routes, and do 2 and 3 again.
+5. If **both** verdicts are `kept`, compare the times of the job, or the `bytes` of a cable over the same time. The ratio is the
+   result, and no rate is.
+
+| `verdict` | What it means |
+|---|---|
+| `kept` | The cables were as fast as their limits, as far as flightpath can see |
+| `not-kept` | They were not: do not use this run. `because` says why |
+| `cannot-tell` | No card sent anything, the period is under a second, or the computer does not say how busy it is, as on a system other than Linux |
+
+`because` is one or more of these: flightpath lost datagrams, sent packets late, left a full cable without anything to carry, had
+no time to spare, or gave up packets in a circle; or programs on this computer waited long for a processor. If they did, a guest
+may have been too slow to send, and the job was held up by the computer and not by a cable. Try again with a lower limit or with
+less beside it.
+
+`cables` has each direction that carried something: `bytes`, `packets`, `share` of the limit, `waited`, the part of the time in
+which packets had to wait for room at the other end, and `lost`. A cable with a `share` near 1 is what holds up the job. One with
+a high `waited` is held up by a cable behind it.
+
+**What it cannot see**: a guest or a computer elsewhere that is too slow, and a guest whose own program is. Then no cable has
+a share near 1, though the verdict may be `kept`.
+
+#### How good the verdict is
+
+These numbers are from **one computer**, with 32 processors, on which other programs ran the whole time. They say how the verdict
+errs and not what your computer can carry. Four cards of a test sent to each other over two leaves and two spines, at limits from
+30MB/s to 300MB/s, for about a second each. In two of three runs the programs of the cards alone lacked processors. A run is
+spoiled if the shares are off what the limits give by more than 3 % in all, or 5 % for one flow.
+
+| Other programs | Runs | Spoiled, and `kept` | Good, and `kept` |
+|---|---|---|---|
+| Load average 11 to 16 | 168 | 0 of 95 | 25 of 73 |
+| Load average 43 to 64 | 168 | 0 of 132 | 0 of 36 |
+
+So the verdict errs to one side: it refuses **most** good runs where other programs are busy, and all where they are very busy.
+Then `measure-limit` finds no limit either. From inside, such a run cannot be told from one in which a guest was slow: in 28 of
+the 95 only the look at the whole computer told. Have the computer do nothing else.
 
 ## ibsim with patches
 
