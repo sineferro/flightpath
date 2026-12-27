@@ -194,6 +194,45 @@ func TestTheAlarmHasPacketsGoOn(t *testing.T) {
 	standin.Wait(t, "the end", over)
 }
 
+// Whoever measures hears of a slow computer at once, and once in each period.
+func TestASlowComputerIsSaid(t *testing.T) {
+	n, log := newLimited(t, Limits{Each: aLimit}, twoSpines...), &strings.Builder{}
+	a, err := newAlarm()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	now := int64(0)
+	h := &hub{limits: n.limiter, plan: n.plan, links: n.links, alarm: a, clock: func() int64 { return now }, log: textLog(log),
+		waited: func() strain { return strain{} }}
+	window := func(sent, tardy int64, warnings int) {
+		t.Helper()
+		now += int64(minPeriod)
+		h.witness.rest(now, true) // it had nothing to do all the time
+		h.witness.sent, h.witness.tardy = sent, tardy
+		h.lookAtLimits(strain{})
+		if got := strings.Count(log.String(), "level=WARN msg=\"this computer does not keep up"); got != warnings {
+			t.Errorf("after %v it has warned %d times, not %d: %s", time.Duration(now), got, warnings, log)
+		}
+	}
+	h.witness.rest(0, true)
+	window(100, 0, 0)
+	window(100, 90, 1)
+	window(100, 90, 1)
+	if !strings.Contains(log.String(), "90.0% of the packets later") {
+		t.Errorf("the log has no reason: %s", log)
+	}
+	h.period()
+	window(100, 90, 2)
+	h.period()
+	h.witness.rest(now, false) // a computer that is busy while nobody sends
+	now += int64(minPeriod)
+	h.lookAtLimits(strain{})
+	if h.witness.spoiled == 0 || strings.Count(log.String(), "does not keep up") != 2 {
+		t.Errorf("with nothing sent %d are spoiled, and the log has %s", h.witness.spoiled, log)
+	}
+}
+
 func TestACircleIsSaid(t *testing.T) {
 	n := newRing(t)
 	n.sending(1000, "ad", "ba", "cb", "dc")

@@ -38,6 +38,7 @@ type witness struct {
 	spoiled int64  // nanoseconds, in the windows that do not count
 	blind   bool   // the computer did not say in one of them how long programs waited
 	reasons [4]reason
+	warned  bool // of this period
 
 	restsSince int64
 	rests      bool
@@ -137,17 +138,18 @@ func (w *witness) wrote(now int64, d parcel) int64 {
 // empties is how long a full buffer takes to.
 func (l *line) empties() int64 { return room * int64(time.Second) / l.rate }
 
-// look judges the window that is open, and begins the next.
-func (w *witness) look(now int64, waited strain, lines iter.Seq[*line]) {
+// look judges the window that is open, and begins the next. It gives the first reason why the window does not count, "" if it
+// does.
+func (w *witness) look(now int64, waited strain, lines iter.Seq[*line]) (why string) {
 	w.rest(now, w.rests)
-	took, bad := now-w.since, false
+	took := now - w.since
 	of := func(part int64) float64 { return float64(part) / float64(max(took, 1)) }
 	no := func(kind int, bads float64, format string, v ...any) {
-		r := &w.reasons[kind]
+		r, text := &w.reasons[kind], fmt.Sprintf(format, v...)
 		if r.spoiled += took; bads > r.worst {
-			r.worst, r.text = bads, fmt.Sprintf(format, v...)
+			r.worst, r.text = bads, text
 		}
-		bad = true
+		why = cmp.Or(why, text)
 	}
 	if part := float64(w.tardy) / float64(max(w.sent, 1)); part > maxTardy {
 		no(0, part, "flightpath sent %.1f%% of the packets later than a full buffer takes to empty, and one %v late", 100*part,
@@ -176,10 +178,11 @@ func (w *witness) look(now int64, waited strain, lines iter.Seq[*line]) {
 		no(3, part, "programs on this computer waited for processor %d for %.0f%% of the time, and a guest may be one", worst,
 			100*part)
 	}
-	if bad {
+	if why != "" {
 		w.spoiled += took
 	}
 	w.window = window{since: now, strain: waited}
+	return why
 }
 
 // judge says why the period does not count, or why nobody can tell. All its windows were looked at.

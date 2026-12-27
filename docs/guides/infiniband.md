@@ -280,6 +280,10 @@ in order. The period is `not-kept` if that is more than 0.01: a job stands still
 hundredth of the time makes it about 1 % longer. One bad window is too much for a job of a minute, and not for one of three
 minutes. Try again with a lower limit or with less beside it.
 
+**The log warns while it happens**, so that you need not wait for the end: `this computer does not keep up with the limits of the
+cables`, with the reason. It says so once in each period, at the first bad window in which packets were sent. A long period
+may still be `kept` after that, if the bad part stays below a hundredth.
+
 `cables` has each direction that carried something: `bytes`, `packets`, `share` of the limit, `waited`, the part of the time in
 which packets had to wait for room at the other end, and `lost`. A cable with a `share` near 1 is what holds up the job. One with
 a high `waited` is held up by a cable behind it.

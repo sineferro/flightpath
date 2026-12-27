@@ -116,7 +116,11 @@ func (h *hub) credit(m *member, asks bool) {
 func (h *hub) lookAtLimits(waited strain) {
 	h.advance()
 	if now := h.limits.now; now-h.witness.since >= int64(minPeriod) {
-		h.witness.look(now, waited, maps.Values(h.limits.lines))
+		used := h.witness.sent > 0
+		if why := h.witness.look(now, waited, maps.Values(h.limits.lines)); why != "" && used && !h.witness.warned {
+			h.witness.warned = true
+			h.log.Warn("this computer does not keep up with the limits of the cables, so this period may not count", "why", why)
+		}
 	}
 	for _, l := range h.limits.loosen() {
 		h.log.Warn("packets waited in a circle, each for room that another one had, and those at one port are given up",
