@@ -28,6 +28,7 @@ const (
 	maxStrain  = .5 // of the time, that programs waited for one processor
 	minPeriod  = time.Second
 	maxSpoiled = .01 // of the time
+	calm       = 60  // windows in order, after which a bad one is news again
 )
 
 // witness sees whether flightpath kept to the limits. The hub's lock is its too.
@@ -38,7 +39,8 @@ type witness struct {
 	spoiled int64  // nanoseconds, in the windows that do not count
 	blind   bool   // the computer did not say in one of them how long programs waited
 	reasons [4]reason
-	warned  bool // of this period
+	warned  bool // of what goes on, or did within calm windows
+	good    int  // windows in a row
 
 	restsSince int64
 	rests      bool
@@ -178,9 +180,10 @@ func (w *witness) look(now int64, waited strain, lines iter.Seq[*line]) (why str
 		no(3, part, "programs on this computer waited for processor %d for %.0f%% of the time, and a guest may be one", worst,
 			100*part)
 	}
-	if why != "" {
-		w.spoiled += took
+	if w.good++; why != "" {
+		w.spoiled, w.good = w.spoiled+took, 0
 	}
+	w.warned = w.warned && w.good < calm
 	w.window = window{since: now, strain: waited}
 	return why
 }

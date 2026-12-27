@@ -224,11 +224,19 @@ func TestASlowComputerIsSaid(t *testing.T) {
 	}
 	h.period()
 	window(100, 90, 2)
+	for range calm - 1 {
+		window(100, 0, 2)
+	}
+	window(100, 90, 2)
+	for range calm {
+		window(100, 0, 2)
+	}
+	window(100, 90, 3)
 	h.period()
 	h.witness.rest(now, false) // a computer that is busy while nobody sends
 	now += int64(minPeriod)
 	h.lookAtLimits(strain{})
-	if h.witness.spoiled == 0 || strings.Count(log.String(), "does not keep up") != 2 {
+	if h.witness.spoiled == 0 || strings.Count(log.String(), "does not keep up") != 3 {
 		t.Errorf("with nothing sent %d are spoiled, and the log has %s", h.witness.spoiled, log)
 	}
 }
