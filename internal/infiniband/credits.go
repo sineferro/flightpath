@@ -17,7 +17,7 @@ func (h *hub) limit(of Limits) (err error) {
 	if h.alarm, err = newAlarm(); err != nil {
 		return err
 	}
-	if h.clock, h.waited = h.fabric.clock, strain; h.clock == nil {
+	if h.clock, h.waited = h.fabric.clock, readStrain; h.clock == nil {
 		began := time.Now()
 		h.clock = func() int64 { return int64(time.Since(began)) }
 	}
@@ -113,7 +113,7 @@ func (h *hub) credit(m *member, asks bool) {
 
 // lookAtLimits says what goes wrong for as long as it does, and ends it where nothing else would. It is told how long programs
 // have waited for each processor.
-func (h *hub) lookAtLimits(waited []time.Duration) {
+func (h *hub) lookAtLimits(waited strain) {
 	h.advance()
 	if now := h.limits.now; now-h.witness.since >= int64(minPeriod) {
 		h.witness.look(now, waited, maps.Values(h.limits.lines))

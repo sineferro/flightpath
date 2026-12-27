@@ -289,20 +289,20 @@ a share near 1, though the verdict may be `kept`.
 
 #### How good the verdict is
 
-These numbers are from **one computer**, with 32 processors, on which other programs ran the whole time, at a load average of 11
-to 16. They say how the verdict errs and not what your computer can carry. Four cards of a test sent to each other over two leaves
+These numbers are from **one computer**, with 32 processors, on which other programs ran the whole time, at a load average of 4
+to 6. They say how the verdict errs and not what your computer can carry. Four cards of a test sent to each other over two leaves
 and two spines, at limits from 30MB/s to 300MB/s, for about a second each, all at once or two or three of them to one. All could
 be told to wait. In the second and third row there were programs without end on the 4 processors of the cards. A run is spoiled if
 the shares are off what the limits give by more than 3 % in all, or 5 % for one flow.
 
 | Beside the cards | Runs | Spoiled, and `kept` | Good, and `kept` |
 |---|---|---|---|
-| Nothing of the test | 60 | 0 of 2 | 39 of 58 |
-| 4 programs | 36 | 0 of 21 | 7 of 15 |
-| 8 programs | 72 | 0 of 58 | 0 of 14 |
+| Nothing of the test | 60 | none was | 60 of 60 |
+| 4 programs | 36 | 0 of 22 | 7 of 14 |
+| 8 programs | 72 | 0 of 59 | 0 of 13 |
 
-So the verdict errs to one side: it refuses good runs where other programs are busy, and all where they are very busy. Then
-`measure-limit` finds no limit either. From inside, such a run cannot be told from one in which a guest was slow: in 70 of the 81
+So the verdict errs to one side: it refuses good runs where programs fight for one processor, and all where many do. Then
+`measure-limit` finds no limit either. From inside, such a run cannot be told from one in which a guest was slow: in 72 of the 81
 only the look at the whole computer told. A card whose cable is never idle is no sign that all is well, as one of its programs may
 be slow while another fills the cable. **A long period is refused more often than a short one**, as it has more seconds in which
 something may be busy. Have the computer do nothing else.

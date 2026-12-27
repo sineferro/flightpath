@@ -72,11 +72,11 @@ type hub struct {
 	links   []fabric.Link
 	plan    plan
 	tallies map[port]*tally
-	limits  *limiter               // nil where cables have no limit
-	alarm   *alarm                 // with limits, for what is due next
-	set     int64                  // what that is set to, or 0
-	clock   func() int64           // the time of the limiter
-	waited  func() []time.Duration // is strain
+	limits  *limiter      // nil where cables have no limit
+	alarm   *alarm        // with limits, for what is due next
+	set     int64         // what that is set to, or 0
+	clock   func() int64  // the time of the limiter
+	waited  func() strain // is readStrain
 	witness witness
 	sending [burst]parcel // now, with limits
 	past    uint64        // datagrams that were lost before the log last said so
@@ -211,7 +211,7 @@ func (h *hub) mirror(ctx context.Context, tables *client) {
 
 // lookAround looks at all cards, or at those alone that have just been asked and may not have heard it.
 func (h *hub) lookAround(all bool) {
-	var waited []time.Duration
+	var waited strain
 	if all && h.limits != nil {
 		waited = h.waited() // not under the lock, as it is a file
 	}

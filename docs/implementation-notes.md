@@ -82,8 +82,10 @@ the instant that it was worked out for. So a cable is busy for as long as its by
 does ten events at once. The reader, the writer and a timer all call it, under the hub's lock.
 
 **What stays.** Cards feel a late wake-up, as they get packets late and so answer late. `internal/infiniband/witness.go` measures
-that. What it cannot measure it takes from how long programs waited for a processor. It judges windows of about a second, as the
-sum of an hour would hide a bad half of it, and keeps only their time and the worst of each kind.
+that. What it cannot measure it takes from how long programs waited for a processor. Linux says that in `/proc/schedstat`, and
+some kernels count minutes of it in a second for an idle processor. So the time for which the processor ran and
+`/proc/pressure/cpu` bound it. It judges windows of about a second, as the sum of an hour would hide a bad half of it, and keeps
+only their time and the worst of each kind.
 
 **Trap.** Each way by which something may leave a queue sets the alarm, as all else may wait for that. New tables or cables come
 after what was due by the old ones.

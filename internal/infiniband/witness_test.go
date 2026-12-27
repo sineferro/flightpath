@@ -23,7 +23,7 @@ func TestWitness(t *testing.T) {
 		full, waits *line
 		now         int64
 		lost        uint64
-		waited      []time.Duration
+		waited      strain
 	}
 	part := func(of float64) int64 { return int64(of * float64(took)) }
 	for _, c := range []struct {
@@ -51,23 +51,46 @@ func TestWitness(t *testing.T) {
 		{"nothing to carry on two", func(s *state) { s.full.starved, s.waits.starved = part(.02), part(.03) }, fabric.NotKept,
 			"a/hca0 had nothing to carry for 3.0%", true},
 		{"no rest", func(s *state) { s.rested = part(.09) }, fabric.NotKept, "only 9.0% of the time to spare", true},
-		{"guests that lack a processor", func(s *state) { s.waited[1] += 5100 * time.Millisecond }, fabric.NotKept,
-			"processor 1 for 51%", true},
-		{"guests that wait a little", func(s *state) { s.waited[1] += 4900 * time.Millisecond }, fabric.Kept, "", false},
+		{"guests that lack a processor", func(s *state) {
+			s.waited.each[1] = usage{time.Hour + 9*time.Second, time.Hour + 5100*time.Millisecond}
+		}, fabric.NotKept, "processor 1 for 51%", true},
+		{"guests that wait by the dozen", func(s *state) {
+			s.waited.each[1] = usage{time.Hour + 6*time.Second, time.Hour + time.Minute}
+		}, fabric.NotKept, "processor 1 for 60%", true},
+		{"a wait that cannot be, as the processor was idle", func(s *state) {
+			s.waited.each[1] = usage{time.Hour + 200*time.Millisecond, 2 * time.Hour}
+		}, fabric.Kept, "", false},
+		{"a wait that the pressure has too", func(s *state) {
+			s.waited.each[1] = usage{time.Hour + 9*time.Second, time.Hour + 9*time.Second}
+			s.strain.presses, s.waited.presses, s.waited.pressed = true, true, 2800*time.Millisecond
+		}, fabric.NotKept, "processor 1 for 90%", true},
+		{"a wait that the pressure has not", func(s *state) {
+			s.waited.each[1] = usage{time.Hour + 9*time.Second, time.Hour + 9*time.Second}
+			s.strain.presses, s.waited.presses, s.waited.pressed = true, true, 2700*time.Millisecond
+		}, fabric.Kept, "", false},
+		{"a pressure that was not said when it began", func(s *state) {
+			s.waited.each[1] = usage{time.Hour + 9*time.Second, time.Hour + 9*time.Second}
+			s.waited.presses = true
+		}, fabric.NotKept, "processor 1 for 90%", true},
+		{"guests that wait a little", func(s *state) {
+			s.waited.each[1] = usage{time.Hour + 9*time.Second, time.Hour + 4900*time.Millisecond}
+		}, fabric.Kept, "", false},
 		{"a circle", func(s *state) { s.waits.given = 3 }, fabric.NotKept, "3 packets were given up at a/hca0", false},
 		{"cards that cannot wait", func(s *state) { s.waits.lost, s.full.lost = 1, 3 }, fabric.NotKept,
 			"4 packets of cards were lost where their cable was full, most of them at leaf-1/3", false},
 		{"nothing sent", func(s *state) { s.full.packets, s.waits.packets = 0, 0 }, fabric.CannotTell, "no card sent", false},
 		{"short, and a computer that is busy", func(s *state) { s.began, s.since = took-aSecond+1, took-aSecond+1; s.rested = 0 },
 			fabric.CannotTell, "too short", true},
-		{"a computer that does not say", func(s *state) { s.waited = nil }, fabric.CannotTell, "does not say", false},
-		{"one that did not when it began", func(s *state) { s.strain = nil }, fabric.CannotTell, "does not say", false},
-		{"one that does not say, and is late", func(s *state) { s.waited = nil; s.tardy = 500 }, fabric.NotKept, "50.0%", true},
+		{"a computer that does not say", func(s *state) { s.waited = strain{} }, fabric.CannotTell, "does not say", false},
+		{"one that did not when it began", func(s *state) { s.strain = strain{} }, fabric.CannotTell, "does not say", false},
+		{"one that does not say, and is late", func(s *state) { s.waited = strain{}; s.tardy = 500 }, fabric.NotKept,
+			"50.0%", true},
 	} {
 		n := newLimited(t, Limits{Each: aLimit}, twoSpines...)
-		s := &state{full: n.at("leaf-1", 3), waits: n.at("a", 1), now: took, lost: 7, waited: []time.Duration{time.Hour,
-			time.Hour}, witness: &witness{lost: 7, window: window{strain: []time.Duration{time.Hour, time.Hour}, sent: 1000,
-			rested: part(.5)}}}
+		s := &state{full: n.at("leaf-1", 3), waits: n.at("a", 1), now: took, lost: 7,
+			waited: strain{each: []usage{{time.Hour, time.Hour}, {time.Hour, time.Hour}}}, witness: &witness{lost: 7,
+				window: window{strain: strain{each: []usage{{time.Hour, time.Hour}, {time.Hour, time.Hour}}}, sent: 1000,
+					rested: part(.5)}}}
 		s.full.carried = carried{packets: 100, bytes: aLimit * 10}
 		s.waits.carried = carried{packets: 25, bytes: aLimit * 10 / 4, stopped: part(.75)}
 		c.change(s)
@@ -101,7 +124,7 @@ func TestWitnessOfALongPeriod(t *testing.T) {
 				"and this is the worst: programs on this computer waited for processor 0 for 70%"}},
 	} {
 		n := newLimited(t, Limits{Each: aLimit}, twoSpines...)
-		l, w, waited, spoiled := n.at("a", 1), witness{rests: true}, []time.Duration{1}, 0
+		l, w, waited, spoiled := n.at("a", 1), witness{rests: true}, strain{each: []usage{{1, 1}}}, 0
 		w.begin(0, 0, waited)
 		for i := range c.windows {
 			w.sent, l.packets, l.bytes = 100, l.packets+100, l.bytes+aLimit
@@ -109,9 +132,10 @@ func TestWitnessOfALongPeriod(t *testing.T) {
 				w.tardy = int64(90 - i%2)
 				spoiled++
 			}
-			waited = []time.Duration{waited[0]}
+			waited.each = slices.Clone(waited.each)
 			if c.stuck != nil && c.stuck(i) {
-				waited[0] += time.Duration(6+i) * time.Second / 10
+				stuck := time.Duration(6+i) * time.Second / 10
+				waited.each[0] = usage{waited.each[0].ran + stuck, waited.each[0].waited + stuck}
 				l.starved += aSecond / 50
 			}
 			w.look(int64(i+1)*aSecond, waited, slices.Values([]*line{l}))
@@ -133,7 +157,7 @@ func TestWitnessOfTheWriter(t *testing.T) {
 	n := newLimited(t, Limits{Each: aLimit}, twoSpines...)
 	l := n.at("c", 1)
 	w := witness{}
-	w.begin(100, 0, nil)
+	w.begin(100, 0, strain{})
 	if late := w.wrote(l.empties()+50, parcel{last: l, left: 50}); late != l.empties() || w.tardy != 0 || w.sent != 1 {
 		t.Errorf("one is %d late, and %d are said to be", late, w.tardy)
 	}
@@ -148,7 +172,7 @@ func TestWitnessOfTheWriter(t *testing.T) {
 	if w.rested != 150 {
 		t.Errorf("it rested for %d", w.rested)
 	}
-	if w.begin(500, 0, nil); w.rested != 0 || !w.rests || w.sent != 0 {
+	if w.begin(500, 0, strain{}); w.rested != 0 || !w.rests || w.sent != 0 {
 		t.Errorf("a new period has %+v", w)
 	}
 }

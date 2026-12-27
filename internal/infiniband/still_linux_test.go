@@ -44,7 +44,7 @@ func newStill(t *testing.T) *still {
 	}
 	s.now = h.clock()
 	h.clock = func() int64 { return s.now }
-	h.waited = func() []time.Duration { return []time.Duration{0} }
+	h.waited = func() strain { return strain{each: []usage{{}}} }
 	for card := range 4 {
 		s.reads(1000+card, wire.Link(wire.Connect, s.guid(card)))
 	}
@@ -263,7 +263,7 @@ func TestAPeriodOfAHub(t *testing.T) {
 func TestWindowsOfAHub(t *testing.T) {
 	s := newStill(t)
 	waited := time.Duration(0)
-	s.waited = func() []time.Duration { return []time.Duration{waited} }
+	s.waited = func() strain { return strain{each: []usage{{waited, waited}}} }
 	s.sends(0, 2, 1)
 	for look := range 20 {
 		if look == 7 {

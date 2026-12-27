@@ -208,8 +208,8 @@ func TestACircleIsSaid(t *testing.T) {
 	}
 	defer a.close()
 	h := &hub{limits: n.limiter, plan: n.plan, links: n.links, alarm: a, clock: func() int64 { return n.now }, log: textLog(log),
-		waited: strain}
-	h.lookAtLimits(nil)
+		waited: readStrain}
+	h.lookAtLimits(strain{})
 	if h.set == 0 {
 		t.Error("nothing has those go on that found room")
 	}

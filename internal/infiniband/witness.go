@@ -46,7 +46,7 @@ type witness struct {
 // window is a part of a period.
 type window struct {
 	since       int64
-	strain      []time.Duration // when it began
+	strain      strain // when it began
 	sent, tardy int64
 	most        int64 // that one was late
 	rested      int64
@@ -59,22 +59,56 @@ type reason struct {
 	text    string
 }
 
-// strain is how long programs have waited for each processor of this computer, all together.
-// It is nil where that is not said.
-func strain() (all []time.Duration) {
+// usage is how long programs ran on a processor, and how long they have waited for it, all together.
+type usage struct{ ran, waited time.Duration }
+
+// strain is how busy this computer has been.
+type strain struct {
+	each    []usage       // of its processors, nil where that is not said
+	pressed time.Duration // in which a program waited for a processor, by the share of those in use on which one did
+	presses bool          // whether that is said
+}
+
+func readStrain() (s strain) {
+	pressure, _ := os.ReadFile("/proc/pressure/cpu") //nolint:errcheck // it is empty then
+	if _, total, is := strings.Cut(strings.SplitN(string(pressure), "\n", 2)[0], "total="); is {
+		us, err := strconv.ParseInt(total, 10, 64)
+		s.pressed, s.presses = time.Duration(us)*time.Microsecond, err == nil
+	}
 	text, _ := os.ReadFile("/proc/schedstat") //nolint:errcheck // it is empty then
 	for line := range strings.Lines(string(text)) {
-		const waited = 8
+		const ran, waited = 7, 8
 		if words := strings.Fields(line); len(words) > waited && strings.HasPrefix(words[0], "cpu") {
-			n, _ := strconv.ParseInt(words[waited], 10, 64) //nolint:errcheck // the kernel writes it
-			all = append(all, time.Duration(n))
+			r, _ := strconv.ParseInt(words[ran], 10, 64)    //nolint:errcheck // the kernel writes it
+			w, _ := strconv.ParseInt(words[waited], 10, 64) //nolint:errcheck // as above
+			s.each = append(s.each, usage{time.Duration(r), time.Duration(w)})
 		}
 	}
-	return all
+	return s
+}
+
+// since is how much of the time programs waited for the processor that they waited for the longest, and which that is. Some
+// kernels count minutes of waiting in a second for a processor that is idle, so two other figures bound it. Nobody waits for a
+// processor but while another program runs on it. And one that was waited for all the time w counts in pressed by w times its
+// part of all that ran, so at maxStrain that comes to its square.
+func (s strain) since(was strain, took time.Duration) (part float64, worst int) {
+	of := func(d time.Duration) float64 { return float64(d) / float64(took) }
+	ran := time.Duration(0)
+	for i, now := range s.each {
+		busy, waited := now.ran-was.each[i].ran, now.waited-was.each[i].waited
+		ran += busy
+		if of(min(waited, busy)) > part {
+			part, worst = of(min(waited, busy)), i
+		}
+	}
+	if s.presses && was.presses && of(s.pressed-was.pressed)*of(ran) < maxStrain*maxStrain {
+		return 0, 0
+	}
+	return part, worst
 }
 
 // begin is that of a period.
-func (w *witness) begin(now int64, lost uint64, waited []time.Duration) {
+func (w *witness) begin(now int64, lost uint64, waited strain) {
 	*w = witness{began: now, lost: lost, window: window{since: now, strain: waited}, rests: w.rests, restsSince: now}
 }
 
@@ -104,7 +138,7 @@ func (w *witness) wrote(now int64, d parcel) int64 {
 func (l *line) empties() int64 { return room * int64(time.Second) / l.rate }
 
 // look judges the window that is open, and begins the next.
-func (w *witness) look(now int64, waited []time.Duration, lines iter.Seq[*line]) {
+func (w *witness) look(now int64, waited strain, lines iter.Seq[*line]) {
 	w.rest(now, w.rests)
 	took, bad := now-w.since, false
 	of := func(part int64) float64 { return float64(part) / float64(max(took, 1)) }
@@ -136,19 +170,11 @@ func (w *witness) look(now int64, waited []time.Duration, lines iter.Seq[*line])
 	if part := max(of(w.rested), 0); part < minRest {
 		no(2, 1-part, "flightpath had only %.1f%% of the time to spare", 100*part)
 	}
-	if len(waited) == 0 || len(waited) != len(w.strain) {
+	if len(waited.each) == 0 || len(waited.each) != len(w.strain.each) {
 		w.blind = true
-	} else {
-		most, worst := time.Duration(0), 0
-		for i, all := range waited {
-			if part := all - w.strain[i]; part > most {
-				most, worst = part, i
-			}
-		}
-		if part := of(int64(most)); part > maxStrain {
-			no(3, part, "programs on this computer waited for processor %d for %.0f%% of the time, all together, and a guest "+
-				"may be one", worst, 100*part)
-		}
+	} else if part, worst := waited.since(w.strain, time.Duration(max(took, 1))); part > maxStrain {
+		no(3, part, "programs on this computer waited for processor %d for %.0f%% of the time, and a guest may be one", worst,
+			100*part)
 	}
 	if bad {
 		w.spoiled += took
