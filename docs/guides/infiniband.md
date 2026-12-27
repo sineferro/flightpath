@@ -233,7 +233,10 @@ NVLink.
   up those before it, back to the card.
 - **A card that can be told waits too**, and nothing is lost. [credits.md](../reference/credits.md) is how it is told.
 - **A card that cannot be told loses packets**, at random, where its own cable is full. Flightpath names it in the log and in
-  `cannotWait`. What a job then does depends on how it sends again, so its times are no ratio of the network.
+  `cannotWait`. What a job then does depends on how it sends again, so its times are no ratio of the network, and the period is
+  `not-kept`.
+- **A cable with a delay** carries at most 128 KiB in each delay, whatever its limit is, as the room at the other end is taken
+  while packets are on their way. With 10 ms that is 13 MB/s. A real long cable needs larger buffers for the same reason.
 - **Packets can wait in a circle**, each for room that the next one has, if the routes have a loop, as `minhop` may on a ring
   or a torus. Flightpath looks twice a second, gives up the packets at one port of the circle and logs `packets waited in a
   circle`. Take `--routing-engine updn`, which has none. [`flightpath report`](fabric-report.md) finds such loops beforehand.
@@ -241,8 +244,9 @@ NVLink.
 #### Find a limit that holds
 
 The limit has to be below what the computer can carry, and that depends on what else it does. Start the guests, have them as
-busy as they will be, and run `flightpath measure-limit`. It takes 15 to 30 s and prints the highest limit that held three
-times, such as `30MB/s`. If it prints none and ends with code 1, the computer is too busy now.
+busy as they will be, and run `flightpath measure-limit`. It takes three runs of a second for each limit, from the lowest up, and
+ends at the first that does not hold: after about a second, or half a minute if all hold. It prints the highest limit that held
+three times, such as `30MB/s`. If it prints none and ends with code 1, the computer is too busy now.
 
 #### Compare two runs
 
@@ -263,10 +267,18 @@ times, such as `30MB/s`. If it prints none and ends with code 1, the computer is
 | `not-kept` | They were not: do not use this run. `because` says why |
 | `cannot-tell` | No card sent anything, the period is under a second, or the computer does not say how busy it is, as on a system other than Linux |
 
-`because` is one or more of these: flightpath lost datagrams, sent packets late, left a full cable without anything to carry, had
-no time to spare, or gave up packets in a circle; or programs on this computer waited long for a processor. If they did, a guest
-may have been too slow to send, and the job was held up by the computer and not by a cable. Try again with a lower limit or with
-less beside it.
+`because` is one or more of these:
+
+- **Packets were lost**: by flightpath itself, at the full cable of a card, or as they waited in a circle. One is enough, as
+  nobody knows how long a program waits before it sends again.
+- **Flightpath was too slow**: it sent packets late, left a full cable without anything to carry, or had no time to spare.
+- **Programs on this computer waited long for a processor.** A guest may have been one, and too slow to send. Then the job was
+  held up by the computer and not by a cable.
+
+For the last two flightpath looks at windows of about a second. `spoiled` is the part of the period in the windows that were not
+in order. The period is `not-kept` if that is more than 0.01: a job stands still at worst while flightpath is too slow, so a
+hundredth of the time makes it about 1 % longer. One bad window is too much for a job of a minute, and not for one of three
+minutes. Try again with a lower limit or with less beside it.
 
 `cables` has each direction that carried something: `bytes`, `packets`, `share` of the limit, `waited`, the part of the time in
 which packets had to wait for room at the other end, and `lost`. A cable with a `share` near 1 is what holds up the job. One with
@@ -277,19 +289,23 @@ a share near 1, though the verdict may be `kept`.
 
 #### How good the verdict is
 
-These numbers are from **one computer**, with 32 processors, on which other programs ran the whole time. They say how the verdict
-errs and not what your computer can carry. Four cards of a test sent to each other over two leaves and two spines, at limits from
-30MB/s to 300MB/s, for about a second each. In two of three runs the programs of the cards alone lacked processors. A run is
-spoiled if the shares are off what the limits give by more than 3 % in all, or 5 % for one flow.
+These numbers are from **one computer**, with 32 processors, on which other programs ran the whole time, at a load average of 11
+to 16. They say how the verdict errs and not what your computer can carry. Four cards of a test sent to each other over two leaves
+and two spines, at limits from 30MB/s to 300MB/s, for about a second each, all at once or two or three of them to one. All could
+be told to wait. In the second and third row there were programs without end on the 4 processors of the cards. A run is spoiled if
+the shares are off what the limits give by more than 3 % in all, or 5 % for one flow.
 
-| Other programs | Runs | Spoiled, and `kept` | Good, and `kept` |
+| Beside the cards | Runs | Spoiled, and `kept` | Good, and `kept` |
 |---|---|---|---|
-| Load average 11 to 16 | 168 | 0 of 95 | 25 of 73 |
-| Load average 43 to 64 | 168 | 0 of 132 | 0 of 36 |
+| Nothing of the test | 60 | 0 of 2 | 39 of 58 |
+| 4 programs | 36 | 0 of 21 | 7 of 15 |
+| 8 programs | 72 | 0 of 58 | 0 of 14 |
 
-So the verdict errs to one side: it refuses **most** good runs where other programs are busy, and all where they are very busy.
-Then `measure-limit` finds no limit either. From inside, such a run cannot be told from one in which a guest was slow: in 28 of
-the 95 only the look at the whole computer told. Have the computer do nothing else.
+So the verdict errs to one side: it refuses good runs where other programs are busy, and all where they are very busy. Then
+`measure-limit` finds no limit either. From inside, such a run cannot be told from one in which a guest was slow: in 70 of the 81
+only the look at the whole computer told. A card whose cable is never idle is no sign that all is well, as one of its programs may
+be slow while another fills the cable. **A long period is refused more often than a short one**, as it has more seconds in which
+something may be busy. Have the computer do nothing else.
 
 ## ibsim with patches
 

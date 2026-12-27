@@ -3,6 +3,7 @@
 package infiniband
 
 import (
+	"maps"
 	"time"
 
 	"github.com/sineferro/flightpath/internal/infiniband/wire"
@@ -16,12 +17,12 @@ func (h *hub) limit(of Limits) (err error) {
 	if h.alarm, err = newAlarm(); err != nil {
 		return err
 	}
-	if h.clock, h.witness.read = h.fabric.clock, strain; h.clock == nil {
+	if h.clock, h.waited = h.fabric.clock, strain; h.clock == nil {
 		began := time.Now()
 		h.clock = func() int64 { return int64(time.Since(began)) }
 	}
 	h.limits = &limiter{limits: of, lines: map[port]*line{}, full: &h.out.full, arrive: h.arrive, spent: h.spend}
-	h.witness.begin(0, 0)
+	h.witness.begin(0, 0, h.waited())
 	return nil
 }
 
@@ -55,7 +56,6 @@ func (h *hub) setAlarm() {
 
 // refit takes a new plan, and has the lines of the cards tell these what they may send.
 func (h *hub) refit() {
-	h.advance()
 	h.limits.fit(h.plan, h.links)
 	for _, m := range h.cards {
 		h.plan[m.port].line.left = func() { h.credit(m, false) }
@@ -70,7 +70,7 @@ func (h *hub) arrive(at *end, l *load) (room bool) {
 		h.spend(l.datagram)
 		return true
 	}
-	return h.out.push(parcel{b: l.datagram, to: to.to, from: &h.cards[l.Port].data, last: l.last, left: l.left})
+	return h.out.push(parcel{b: l.datagram, to: to.to, from: &h.cards[l.Port].data, last: l.last, left: h.limits.now})
 }
 
 // wrote is told when the last batch was sent, and how many datagrams that was.
@@ -83,8 +83,7 @@ func (h *hub) wrote(now int64, sent int) {
 	if sent > 0 {
 		h.limits.late = worst
 	}
-	h.advance()
-	h.setAlarm()
+	h.advance() // the alarm stays as it is, as nothing new is due before what it is set to
 }
 
 // waits is of a card that keeps to its credits, and says what it has sent, so that what was lost on the way is no loss of them.
@@ -112,9 +111,13 @@ func (h *hub) credit(m *member, asks bool) {
 	h.tell(m, wire.Count(wire.Credit, may, m.guid))
 }
 
-// lookAtLimits says what goes wrong for as long as it does, and ends it where nothing else would.
-func (h *hub) lookAtLimits() {
+// lookAtLimits says what goes wrong for as long as it does, and ends it where nothing else would. It is told how long programs
+// have waited for each processor.
+func (h *hub) lookAtLimits(waited []time.Duration) {
 	h.advance()
+	if now := h.limits.now; now-h.witness.since >= int64(minPeriod) {
+		h.witness.look(now, waited, maps.Values(h.limits.lines))
+	}
 	for _, l := range h.limits.loosen() {
 		h.log.Warn("packets waited in a circle, each for room that another one had, and those at one port are given up",
 			"port", l.name())

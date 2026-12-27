@@ -20,11 +20,12 @@ import (
 )
 
 const (
-	aLimit   = 100_000_000
-	words    = 1030 // of a packet with 4096 bytes of data
-	aSecond  = int64(time.Second)
-	aPacket  = 4 * words * aSecond / aLimit // how long it takes over a cable
-	spineOut = 4                            // of twoSpines, leaf-1 to spine-1
+	aLimit      = 100_000_000
+	words       = 1030 // of a packet with 4096 bytes of data
+	aPacketSize = 4 * words
+	aSecond     = int64(time.Second)
+	aPacket     = 4 * words * aSecond / aLimit // how long it takes over a cable
+	spineOut    = 4                            // of twoSpines, leaf-1 to spine-1
 )
 
 var twoSpines = []string{"a/hca0 leaf-1/p1", "b/hca0 leaf-1/p2", "c/hca0 leaf-2/p1", "d/hca0 leaf-2/p2",
@@ -330,10 +331,55 @@ func TestAGroupWithALimit(t *testing.T) {
 
 func TestNoRoomForMorePackets(t *testing.T) {
 	n := newLimited(t, Limits{Each: aLimit}, twoSpines...)
-	n.waiting = maxWaiting
+	n.waiting = maxWaiting - aPacketSize + 1
 	n.sends("ab", words)
-	if n.waiting != maxWaiting || n.lost != 1 || n.spent != 1 || n.at("a", 1).lost != 0 || len(n.due) != 0 {
+	if n.waiting != maxWaiting-aPacketSize+1 || n.lost != 1 || n.spent != 1 || n.at("a", 1).lost != 0 || len(n.due) != 0 {
 		t.Errorf("%d wait, and %d are counted as lost", n.waiting, n.lost)
+	}
+}
+
+// Only flightpath's own lateness counts, and that as long as nothing was there to send.
+func TestNothingToSend(t *testing.T) {
+	n := newLimited(t, Limits{Each: aLimit}, twoSpines...).bySpine(false)
+	l := n.at("a", 1)
+	n.late = 1000
+	for _, c := range []struct{ idle, want int64 }{{700, 700}, {5000, 1700}} {
+		n.sends("ac", words)
+		n.run(n.now + aPacket + c.idle)
+		n.sends("ac", words)
+		if l.starved != c.want {
+			t.Errorf("after %d it had nothing for %d, want %d", c.idle, l.starved, c.want)
+		}
+		n.drain()
+		l.since = n.now // the next pair begins without a pause
+	}
+}
+
+// Three cards keep to their credits with the smallest packets.
+func TestSmallPacketsHaveRoom(t *testing.T) {
+	const small = 7 // words
+	n := newLimited(t, Limits{Each: aLimit}, twoSpines...).bySpine(false)
+	most, filling := 0, false
+	for _, way := range []string{"ac", "bc", "dc"} {
+		l := n.at(way[:1], 1)
+		l.left = func() {
+			for !filling && l.queued+4*small <= room {
+				filling = true
+				n.sends(way, small)
+				filling = false
+			}
+			most = max(most, n.waiting/(4*small))
+		}
+		l.left()
+	}
+	n.run(aSecond / 20)
+	if most < 1<<15 || n.lost != 0 {
+		t.Errorf("of %d packets %d were lost", most, n.lost)
+	}
+	for _, l := range n.lines {
+		if l.lost != 0 {
+			t.Errorf("%d were lost at %s", l.lost, l.name())
+		}
 	}
 }
 

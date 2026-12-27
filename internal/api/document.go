@@ -96,9 +96,12 @@ var mend = map[string]func(*huma.Schema){
 	},
 	"LinkAct": oneChange,
 	"Period": func(s *huma.Schema) {
+		s.Properties["spoiled"].Description += " Flightpath looks at windows of about a second, and counts all of one that was " +
+			"not in order. With 0.01 or less the verdict may still be `kept`."
 		s.Properties["verdict"].Description += "\n" +
 			"\n- `kept`: the cables were as fast as their limits, as far as flightpath can see." +
-			"\n- `not-kept`: flightpath or the computer was too slow, or packets waited in a circle." +
+			"\n- `not-kept`: flightpath or the computer was too slow for more than a hundredth of the time, or lost packets, or" +
+			" packets of cards were lost where their cable was full, or waited in a circle." +
 			"\n- `cannot-tell`: nothing was sent, the period is under a second, or the computer does not say how busy it is."
 	},
 }

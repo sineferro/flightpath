@@ -681,7 +681,7 @@ func TestPeriod(t *testing.T) {
 		if _, err := l.Period("n"); err != fabric.ErrNoLimit {
 			t.Error("of one without limits it is", err)
 		}
-		of, down := fabric.Period{Seconds: 2, Verdict: fabric.NotKept, Because: []string{"late"},
+		of, down := fabric.Period{Seconds: 2, Spoiled: .3, Verdict: fabric.NotKept, Because: []string{"late"},
 			CannotWait: []fabric.End{end("a/1")},
 			Cables: []fabric.Carried{{From: end("a/1"), To: end("s/1"), Limit: 1, Bytes: 2, Packets: 3, Share: .4, Waited: .5,
 				Lost: 6}}}, false
@@ -691,7 +691,7 @@ func TestPeriod(t *testing.T) {
 			}
 			return of, nil
 		}
-		want := Period{2, fabric.NotKept, []string{"late"}, []string{"a/1"}, []Carried{{"a/1", "s/1", 1, 2, 3, .4, .5, 6}}}
+		want := Period{2, fabric.NotKept, .3, []string{"late"}, []string{"a/1"}, []Carried{{"a/1", "s/1", 1, 2, 3, .4, .5, 6}}}
 		if got, err := l.Period("n"); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("it is %+v, %v", got, err)
 		}

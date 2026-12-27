@@ -819,8 +819,12 @@
             "description": "How long it was.",
             "type": "number"
           },
+          "spoiled": {
+            "description": "The part of the time in which flightpath or the computer was too slow. Flightpath looks at windows of about a second, and counts all of one that was not in order. With 0.01 or less the verdict may still be `kept`.",
+            "type": "number"
+          },
           "verdict": {
-            "description": "Whether it can be compared with another period: only if both are `kept`.\n\n- `kept`: the cables were as fast as their limits, as far as flightpath can see.\n- `not-kept`: flightpath or the computer was too slow, or packets waited in a circle.\n- `cannot-tell`: nothing was sent, the period is under a second, or the computer does not say how busy it is.",
+            "description": "Whether it can be compared with another period: only if both are `kept`.\n\n- `kept`: the cables were as fast as their limits, as far as flightpath can see.\n- `not-kept`: flightpath or the computer was too slow for more than a hundredth of the time, or lost packets, or packets of cards were lost where their cable was full, or waited in a circle.\n- `cannot-tell`: nothing was sent, the period is under a second, or the computer does not say how busy it is.",
             "enum": [
               "cannot-tell",
               "kept",
@@ -832,6 +836,7 @@
         "required": [
           "seconds",
           "verdict",
+          "spoiled",
           "cables"
         ],
         "type": "object"

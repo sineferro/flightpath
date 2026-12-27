@@ -115,8 +115,8 @@ func TestACardThatCannotWaitIsNamed(t *testing.T) {
 	}
 	l.goOn(now, 2*time.Second)
 	p := l.hub.period()
-	if want := []fabric.End{{Enclosure: "a", Port: "hca0"}}; !slices.Equal(p.CannotWait, want) {
-		t.Errorf("%v cannot wait", p.CannotWait)
+	if want := []fabric.End{{Enclosure: "a", Port: "hca0"}}; !slices.Equal(p.CannotWait, want) || p.Verdict != fabric.NotKept {
+		t.Errorf("%v cannot wait, and the period is %s", p.CannotWait, p.Verdict)
 	}
 	const waiting = room/sentText + 1
 	i := slices.IndexFunc(p.Cables, func(c fabric.Carried) bool { return c.From.Enclosure == "a" })
@@ -207,11 +207,19 @@ func TestACircleIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.close()
-	h := &hub{limits: n.limiter, plan: n.plan, links: n.links, alarm: a, clock: func() int64 { return n.now }, log: textLog(log)}
-	h.witness.read = strain
-	h.lookAtLimits()
+	h := &hub{limits: n.limiter, plan: n.plan, links: n.links, alarm: a, clock: func() int64 { return n.now }, log: textLog(log),
+		waited: strain}
+	h.lookAtLimits(nil)
+	if h.set == 0 {
+		t.Error("nothing has those go on that found room")
+	}
 	if !strings.Contains(log.String(), "waited in a circle") || !strings.Contains(log.String(), "port=s") {
 		t.Errorf("the log has %q", log)
+	}
+	n.links[4].Up, h.set = false, 0
+	h.refit()
+	if h.set == 0 {
+		t.Error("nothing has those go on that found room when a cable was pulled")
 	}
 	if p := h.period(); p.Verdict != fabric.NotKept || !strings.Contains(strings.Join(p.Because, " "), "waited in a circle") {
 		t.Errorf("the period is %s, %q", p.Verdict, p.Because)

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"iter"
 	"os"
 	"slices"
 	"strconv"
@@ -15,8 +16,10 @@ import (
 	"github.com/sineferro/flightpath/fabric"
 )
 
-// What a period may have and still count. These were set on runs of one computer, whose sums were then compared with what the
-// queues give by themselves. The guide has the numbers.
+// What a window may have and still count, and how much of a period may be in windows that do not. The first five were set on runs
+// of a second on one computer, whose sums were then compared with what the queues give by themselves. The guide has the numbers.
+// A window is no longer than that needs, or an hour would hide that half of it was lost. While flightpath is too slow, a job
+// stands still at worst, so a hundredth of the time makes it a hundredth longer. That is well below what these find.
 const (
 	maxTardy   = .01  // of the datagrams, that were sent later than a full buffer takes to empty
 	maxStarved = .012 // of the time, that a cable that was else in use had nothing because of flightpath
@@ -24,24 +27,42 @@ const (
 	minRest    = .1 // of the time, that whoever sends had nothing to do
 	maxStrain  = .5 // of the time, that programs waited for one processor
 	minPeriod  = time.Second
+	maxSpoiled = .01 // of the time
 )
 
 // witness sees whether flightpath kept to the limits. The hub's lock is its too.
 type witness struct {
-	read        func() ([]time.Duration, error)
-	began       int64
+	began   int64
+	lost    uint64 // when it began
+	window         // that is open
+	spoiled int64  // nanoseconds, in the windows that do not count
+	blind   bool   // the computer did not say in one of them how long programs waited
+	reasons [4]reason
+
+	restsSince int64
+	rests      bool
+}
+
+// window is a part of a period.
+type window struct {
+	since       int64
 	strain      []time.Duration // when it began
-	lost        uint64
 	sent, tardy int64
 	most        int64 // that one was late
 	rested      int64
-	restsSince  int64
-	rests       bool
+}
+
+// reason is why windows do not count, by the worst of them.
+type reason struct {
+	spoiled int64 // as in witness
+	worst   float64
+	text    string
 }
 
 // strain is how long programs have waited for each processor of this computer, all together.
-func strain() (all []time.Duration, err error) {
-	text, err := os.ReadFile("/proc/schedstat")
+// It is nil where that is not said.
+func strain() (all []time.Duration) {
+	text, _ := os.ReadFile("/proc/schedstat") //nolint:errcheck // it is empty then
 	for line := range strings.Lines(string(text)) {
 		const waited = 8
 		if words := strings.Fields(line); len(words) > waited && strings.HasPrefix(words[0], "cpu") {
@@ -49,16 +70,12 @@ func strain() (all []time.Duration, err error) {
 			all = append(all, time.Duration(n))
 		}
 	}
-	if err == nil && len(all) == 0 {
-		err = fmt.Errorf("/proc/schedstat has no processor")
-	}
-	return all, err
+	return all
 }
 
 // begin is that of a period.
-func (w *witness) begin(now int64, lost uint64) {
-	all, _ := w.read() //nolint:errcheck // without it, the end tells so
-	*w = witness{read: w.read, began: now, strain: all, lost: lost, rests: w.rests, restsSince: now}
+func (w *witness) begin(now int64, lost uint64, waited []time.Duration) {
+	*w = witness{began: now, lost: lost, window: window{since: now, strain: waited}, rests: w.rests, restsSince: now}
 }
 
 // rest is told whether there is nothing to send now.
@@ -86,56 +103,102 @@ func (w *witness) wrote(now int64, d parcel) int64 {
 // empties is how long a full buffer takes to.
 func (l *line) empties() int64 { return room * int64(time.Second) / l.rate }
 
-// judge says why the period does not count, or why nobody can tell.
+// look judges the window that is open, and begins the next.
+func (w *witness) look(now int64, waited []time.Duration, lines iter.Seq[*line]) {
+	w.rest(now, w.rests)
+	took, bad := now-w.since, false
+	of := func(part int64) float64 { return float64(part) / float64(max(took, 1)) }
+	no := func(kind int, bads float64, format string, v ...any) {
+		r := &w.reasons[kind]
+		if r.spoiled += took; bads > r.worst {
+			r.worst, r.text = bads, fmt.Sprintf(format, v...)
+		}
+		bad = true
+	}
+	if part := float64(w.tardy) / float64(max(w.sent, 1)); part > maxTardy {
+		no(0, part, "flightpath sent %.1f%% of the packets later than a full buffer takes to empty, and one %v late", 100*part,
+			time.Duration(w.most).Round(time.Microsecond))
+	}
+	starved, at := 0., (*line)(nil)
+	for l := range lines {
+		l.settle()
+		busy, idle := float64(l.bytes-l.before.bytes)*float64(time.Second)/float64(l.rate), of(l.starved-l.before.starved)
+		stopped := of(l.stopped - l.before.stopped)
+		l.before = l.carried
+		if idle > max(maxStarved, starved) && busy/float64(took)+stopped+idle > inUse {
+			starved, at = idle, l
+		}
+	}
+	if at != nil {
+		no(1, starved, "the cable at %s had nothing to carry for %.1f%% of the time because flightpath was late", at.name(),
+			100*starved)
+	}
+	if part := max(of(w.rested), 0); part < minRest {
+		no(2, 1-part, "flightpath had only %.1f%% of the time to spare", 100*part)
+	}
+	if len(waited) == 0 || len(waited) != len(w.strain) {
+		w.blind = true
+	} else {
+		most, worst := time.Duration(0), 0
+		for i, all := range waited {
+			if part := all - w.strain[i]; part > most {
+				most, worst = part, i
+			}
+		}
+		if part := of(int64(most)); part > maxStrain {
+			no(3, part, "programs on this computer waited for processor %d for %.0f%% of the time, all together, and a guest "+
+				"may be one", worst, 100*part)
+		}
+	}
+	if bad {
+		w.spoiled += took
+	}
+	w.window = window{since: now, strain: waited}
+}
+
+// judge says why the period does not count, or why nobody can tell. All its windows were looked at.
 func (w *witness) judge(now int64, lost uint64, lines []*line) (verdict fabric.Verdict, why []string) {
 	took := now - w.began
-	of := func(part int64) float64 { return float64(part) / float64(max(took, 1)) }
 	no := func(format string, v ...any) { why = append(why, fmt.Sprintf(format, v...)) }
-	if took < int64(minPeriod) && !slices.ContainsFunc(lines, func(l *line) bool { return l.given > 0 }) {
-		no("a period of less than %v is too short to tell", minPeriod)
-		return fabric.CannotTell, why
-	}
+	// One lost packet can have a job wait for a time that its programs choose, so no number of them is a small one.
 	if n := lost - w.lost; n > 0 {
 		no("flightpath itself lost %d datagrams, as it could not take or send them in time", n)
 	}
-	if part := float64(w.tardy) / float64(max(w.sent, 1)); part > maxTardy {
-		no("flightpath sent %.1f%% of the packets later than a full buffer takes to empty, and one %v late", 100*part,
-			time.Duration(w.most).Round(time.Microsecond))
-	}
+	sent, noRoom, most := false, int64(0), (*line)(nil)
 	for _, l := range lines {
-		busy := l.bytes * int64(time.Second) / l.rate
-		if of(l.starved) > maxStarved && of(busy+l.starved+l.stopped) > inUse {
-			no("the cable at %s had nothing to carry for %.1f%% of the time because flightpath was late", l.name(),
-				100*of(l.starved))
+		sent = sent || l.packets > 0
+		if noRoom += l.lost; l.lost > 0 && (most == nil || l.lost > most.lost) {
+			most = l
 		}
 		if l.given > 0 {
 			no("%d packets were given up at %s, as they waited in a circle in which each had the room that another one needed: "+
 				"another routing engine may have no such circle", l.given, l.name())
 		}
 	}
-	if part := of(w.rested); part < minRest {
-		no("flightpath had only %.1f%% of the time to spare", 100*max(part, 0))
+	if noRoom > 0 {
+		no("%d packets of cards were lost where their cable was full, most of them at %s: a card that cannot be told to wait "+
+			"sends on, and what its programs do then depends on how they send again", noRoom, most.name())
 	}
-	all, err := w.read()
-	if err == nil && len(all) == len(w.strain) {
-		worst := 0
-		for i := range all {
-			if all[i]-w.strain[i] > all[worst]-w.strain[worst] {
-				worst = i
+	short := took < int64(minPeriod)
+	if part := float64(w.spoiled) / float64(max(took, 1)); part > maxSpoiled && !short {
+		for _, r := range w.reasons {
+			switch {
+			case r.spoiled == took:
+				no("%s", r.text)
+			case r.spoiled > 0:
+				no("in %.1f s of %.1f s, and this is the worst: %s", time.Duration(r.spoiled).Seconds(),
+					time.Duration(took).Seconds(), r.text)
 			}
 		}
-		if part := of(int64(all[worst] - w.strain[worst])); part > maxStrain {
-			no("programs on this computer waited for processor %d for %.0f%% of the time, all together, and a guest may be one",
-				worst,
-				100*part)
-		}
 	}
-	switch sent := slices.ContainsFunc(lines, func(l *line) bool { return l.packets > 0 }); {
+	switch {
 	case len(why) > 0:
 		return fabric.NotKept, why
+	case short:
+		no("a period of less than %v is too short to tell", minPeriod)
 	case !sent:
 		no("no card sent anything")
-	case err != nil || len(all) != len(w.strain):
+	case w.blind:
 		no("this computer does not say how long programs waited for a processor, so guests may have lacked one")
 	default:
 		return fabric.Kept, nil
@@ -152,6 +215,7 @@ func (l *line) name() string {
 
 // period ends one, and begins the next.
 func (h *hub) period() fabric.Period {
+	waited := h.waited()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.advance()
@@ -163,15 +227,13 @@ func (h *hub) period() fabric.Period {
 			}
 		}
 	}, func(a, b *line) int { return cmp.Or(a.end.link-b.end.link, compareEnds(a.at(h.links), b.at(h.links))) })
-	for _, l := range lines {
-		l.settle()
-	}
-	h.witness.rest(now, h.witness.rests)
-	p := fabric.Period{Seconds: float64(now-h.witness.began) / float64(time.Second), Cables: []fabric.Carried{}}
+	h.witness.look(now, waited, slices.Values(lines))
+	took := float64(max(now-h.witness.began, 1))
+	p := fabric.Period{Seconds: float64(now-h.witness.began) / float64(time.Second), Spoiled: float64(h.witness.spoiled) / took,
+		Cables: []fabric.Carried{}}
 	p.Verdict, p.Because = h.witness.judge(now, h.lost(), lines)
 	for _, l := range lines {
 		if c := l.carried; c.packets+c.lost+c.stopped > 0 {
-			took := float64(max(now-h.witness.began, 1))
 			p.Cables = append(p.Cables, fabric.Carried{From: l.at(h.links), To: l.end.other.line.at(h.links), Limit: l.rate,
 				Bytes: c.bytes, Packets: c.packets, Share: float64(c.bytes) * float64(time.Second) / float64(l.rate) / took,
 				Waited: float64(c.stopped) / took, Lost: c.lost + c.given})
@@ -184,9 +246,9 @@ func (h *hub) period() fabric.Period {
 	}
 	slices.SortFunc(p.CannotWait, compareEnds)
 	for _, l := range lines {
-		l.carried = carried{}
+		l.carried, l.before = carried{}, carried{}
 	}
-	h.witness.begin(now, h.lost())
+	h.witness.begin(now, h.lost(), waited)
 	return p
 }
 

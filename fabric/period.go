@@ -8,11 +8,12 @@ import "errors"
 // gives ratios, and no rate of a real network.
 type Period struct {
 	Seconds float64
+	Spoiled float64 // the part of it in which the computer or flightpath was too slow, by windows of about a second
 	Verdict Verdict
 	Because []string  // for people, where the verdict is not Kept
 	Cables  []Carried // each direction that carried or lost something
-	// CannotWait is the cards that lost packets because they cannot be told to wait. With these, what a program gets out of
-	// it depends on how it sends again, and the limit is a part of that.
+	// CannotWait is the cards that lost packets because they cannot be told to wait. What a program gets out of it then depends
+	// on how it sends again, so the period is NotKept.
 	CannotWait []End
 }
 
@@ -22,7 +23,7 @@ type Verdict string
 // The verdicts.
 const (
 	Kept       Verdict = "kept"        // the cables were as fast as their limits, as far as anybody can see
-	NotKept    Verdict = "not-kept"    // the computer or flightpath was too slow, or packets waited in a circle
+	NotKept    Verdict = "not-kept"    // the computer or flightpath was too slow, or packets were lost or waited in a circle
 	CannotTell Verdict = "cannot-tell" // nothing was sent, the period is too short, or the computer does not say how busy it is
 )
 

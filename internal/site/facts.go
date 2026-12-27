@@ -98,6 +98,7 @@ type At struct {
 type Period struct {
 	Seconds float64        `json:"seconds" doc:"How long it was."`
 	Verdict fabric.Verdict `json:"verdict" doc:"Whether it can be compared with another period: only if both are 'kept'."`
+	Spoiled float64        `json:"spoiled" doc:"The part of the time in which flightpath or the computer was too slow."`
 	Because []string       `json:"because,omitempty" doc:"Why it is not 'kept', for people. They are no fixed texts."`
 	// The rest is there whatever the verdict is.
 	CannotWait []string  `json:"cannotWait,omitempty" doc:"The cards that lost packets, as they cannot be told to wait."`

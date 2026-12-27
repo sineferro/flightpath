@@ -70,11 +70,10 @@ func measureLimitCommand() *cobra.Command {
 // measuring is the command with what measures.
 func measuring(measure func(context.Context, func(int64, fabric.Period)) (int64, error)) *cobra.Command {
 	cmd := &cobra.Command{Use: "measure-limit", Short: "Find a limit for cables that this computer holds", Args: cobra.NoArgs,
-		Long: `Send data over a small InfiniBand fabric in this process, with every cable full in both directions,
-			at limits from 10MB/s
-to 500MB/s, and print the highest one that flightpath kept to in three runs of a second each, as --cable-limit takes it. It stops
-at the first run that does not count, and stderr has why. It takes half a minute at most,
-	and needs neither ibsim nor OpenSM. Linux only.
+		Long: `Send data over a small InfiniBand fabric in this process, with every cable full in both directions, at limits from
+10MB/s to 500MB/s, and print the highest one that flightpath kept to in three runs of a second each, as --cable-limit takes it. It
+stops at the first run that does not count, and stderr has why. So it takes from about a second to half a minute, and needs
+neither ibsim nor OpenSM. Linux only.
 
 What a computer holds depends on what else it does. So run this while the guests of your lab run and are as busy as they will be,
 or it says too much. It says nothing about a real network.`}

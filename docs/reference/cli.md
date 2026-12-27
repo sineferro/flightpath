@@ -12,8 +12,7 @@ Flightpath runs the networks between simulated machines, and works out what a ne
 serve runs networks from their files, with an API that pulls cables, switches power and makes faults. ethernet, infiniband and
 nvlink do the same for one network of that kind, with the options of that kind alone. ethernet-ports carries the Ethernet of
 hosts on another computer to it. measure-limit finds how much cables may carry here at most. make writes the file of a network,
-	and report says what one is worth and what is cabled
-wrong.
+and report says what one is worth and what is cabled wrong.
 
 Usage:
   flightpath [flags]
@@ -287,11 +286,10 @@ Flags:
 ## `flightpath measure-limit`
 
 ```text
-Send data over a small InfiniBand fabric in this process, with every cable full in both directions,
-			at limits from 10MB/s
-to 500MB/s, and print the highest one that flightpath kept to in three runs of a second each, as --cable-limit takes it. It stops
-at the first run that does not count, and stderr has why. It takes half a minute at most,
-	and needs neither ibsim nor OpenSM. Linux only.
+Send data over a small InfiniBand fabric in this process, with every cable full in both directions, at limits from
+10MB/s to 500MB/s, and print the highest one that flightpath kept to in three runs of a second each, as --cable-limit takes it. It
+stops at the first run that does not count, and stderr has why. So it takes from about a second to half a minute, and needs
+neither ibsim nor OpenSM. Linux only.
 
 What a computer holds depends on what else it does. So run this while the guests of your lab run and are as busy as they will be,
 or it says too much. It says nothing about a real network.

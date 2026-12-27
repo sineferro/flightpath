@@ -28,8 +28,9 @@ const (
 	// room is the buffer at each end of a cable with a limit, for what came over it and has not left the switch, and that of a
 	// card for what has not left the card.
 	room = 128 << 10
-	// maxWaiting is of the packets in all of these. Each may keep a buffer of wire.MaxSize.
-	maxWaiting = 1 << 15
+	// maxWaiting is of the bytes in all of these, as many as there are at most. So only the copies for groups can find it full,
+	// and no card loses a packet to it that kept to its credits.
+	maxWaiting = (maxPorts + maxNodes) * room
 )
 
 // ParseLimits takes "30MB/s" for all cables, and "leaf-1/p3=10MB/s" for one of them.
@@ -130,7 +131,7 @@ type limiter struct {
 	due     []event // a heap, with one at most for each port that sends, and for each packet that a delay has
 	number  uint64  // of events, so that those of one instant stay in their order
 	lines   map[port]*line
-	waiting int
+	waiting int // bytes, in all queues
 	drawn   uint64
 	late    int64 // how late the last datagrams were sent
 }
@@ -150,6 +151,7 @@ type line struct {
 
 	since int64 // when it became idle or stuck
 	carried
+	before carried // the window of the witness
 }
 
 // carried is what a line did in a period.
@@ -167,7 +169,6 @@ type load struct {
 	first    *load // that this is a copy of, for a group. They have one count of hops
 	datagram []byte
 	in       *line // whose buffer it is in, nil for a card's
-	left     int64 // when it was at the end of its last cable
 	last     *line // that it came by
 	queued   bool
 }
@@ -215,7 +216,7 @@ func (l *line) flush(count uint16) uint16 {
 	l.queued, l.stuck, l.since = 0, false, l.of.now
 	for _, q := range queues {
 		for _, p := range q {
-			l.of.waiting--
+			l.of.waiting -= p.size()
 			count = more(count)
 			l.of.drop(p)
 		}
@@ -252,7 +253,7 @@ func (r *limiter) send(e *end, p wire.Packet, datagram []byte) {
 }
 
 func (r *limiter) newLoad(p wire.Packet, datagram []byte) *load {
-	l := &load{journey: journey{Packet: p}, datagram: datagram, left: r.now}
+	l := &load{journey: journey{Packet: p}, datagram: datagram}
 	l.arrive = func(at *end, _ time.Duration) bool {
 		room := r.arrive(at, l)
 		if room {
@@ -302,7 +303,7 @@ func (l *line) enter(p *load) {
 	} else if !l.makeRoom(p.size()) {
 		return
 	}
-	if r.waiting >= maxWaiting {
+	if r.waiting+p.size() > maxWaiting {
 		*r.full++
 		l.end.discards = more(l.end.discards)
 		return
@@ -310,7 +311,7 @@ func (l *line) enter(p *load) {
 	p.queued = true
 	l.queues[from] = append(l.queues[from], p)
 	l.queued += p.size()
-	r.waiting++
+	r.waiting += p.size()
 	if l.sending == nil && !l.stuck {
 		l.starved += min(r.now-l.since, r.late)
 		l.start()
@@ -331,7 +332,7 @@ func (l *line) makeRoom(size int) bool {
 		out := q[i]
 		l.queues[0] = slices.Delete(q, i, i+1)
 		l.queued -= out.size()
-		l.of.waiting--
+		l.of.waiting -= out.size()
 		l.of.drop(out)
 	}
 	return true
@@ -358,7 +359,7 @@ func (l *line) start() {
 	l.queues[next][0] = nil
 	l.queues[next] = l.queues[next][1:]
 	l.queued -= p.size()
-	l.of.waiting--
+	l.of.waiting -= p.size()
 	to.held += p.size()
 	l.sending = p
 	l.packets, l.bytes = l.packets+1, l.bytes+int64(p.size())
@@ -401,7 +402,7 @@ func (l *line) over(p *load) {
 	if !l.end.live {
 		l.end.discards = more(l.end.discards)
 	} else {
-		p.left, p.last, p.hops = l.of.now, l, p.first.hops
+		p.last, p.hops = l, p.first.hops
 		p.pass(l.end, 0, p)
 		p.first.hops = p.hops
 	}

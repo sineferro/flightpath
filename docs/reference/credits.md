@@ -37,23 +37,27 @@ older card and an older flightpath do that with these two, which is why the vers
 - **A packet counts 4 times the length field of its LRH**: from the LRH to the ICRC, without the GUID at the end of the datagram.
 - **Only packets for a queue pair above 1 count**, multicast too. Management, for the queue pairs 0 and 1, is never counted
   and never waits, and nor do commands.
-- **The total is of 64 bits** and starts at any number that the card likes, such as 0 when the driver starts. It may start
-  anew with every `CONNECT`. A total never comes near its end.
+- **The total is of 64 bits** and starts at any number below 2^63 that the card likes, such as 0 when the driver starts. It may
+  start anew with every `CONNECT`. From there a total never comes near its end, where all bits set would mean that there is no
+  limit.
 
 ## What the card does
 
 The card has `sent`, `may`, and whether it is *limited*. It begins as not limited.
 
-1. **After each `CONNECT_ACK` it sends `WAITS`** with `sent`. Flightpath sends that command about twice a second for as long
-   as it runs, so this is all that is needed to say so again after any loss.
+1. **After each `CONNECT_ACK` it sends `WAITS`** with `sent`. Every `WAITS` leaves in order with the packets that it counts: by
+   the same socket, after all that are in `sent` and before any that is not. Otherwise flightpath counts packets twice, or not
+   at all, until the next one. Flightpath sends `CONNECT_ACK` about twice a second for as long as it runs, so this is all that
+   is needed to say so again after any loss.
 2. **On a `CREDIT`** it takes the total as `may`, also if that is lower than before, and is limited, or is not limited if all
    bits are set. It then sends what waits and fits. It ignores a `CREDIT` before its first `WAITS`.
 3. **Before each packet that counts**, if it is limited: it sends the packet only if `sent + size <= may`, and otherwise holds it
    and all behind it, in order. Compare by the difference, `may - sent >= size` as signed numbers, as `may` can be below `sent`.
 4. **It adds the size to `sent`** when it hands the packet to its system, also if that then drops it.
 5. **While it holds something back** it sends `WAITS` again every 10 ms. This mends a `CREDIT` that was lost.
-6. **If it holds something back and no `CREDIT` came for 3 s**, it is not limited any more, until the next one. Otherwise a
-   flightpath that was replaced by an older one would stop it for good.
+6. **If it has held something back for 3 s and no `CREDIT` came in that time**, it is not limited any more, until the next one.
+   The 3 s are from when it began to hold back or from the last `CREDIT`, whichever is later, so a card that had nothing to send
+   for a while stays limited. Without this rule a flightpath that was replaced by an older one would stop it for good.
 7. **On `SHUTDOWN` or `DISCONNECT_ACK`** it is not limited any more. What it holds back then has the fate of any packet on a
    link that is down.
 
@@ -69,7 +73,7 @@ wait, or start when the packet is sent: with a limit of 1 MB/s a full buffer tak
 - The total is what the card said last, with what has arrived from it since, and the room that is left in 128 KiB. So what was
   lost on the way to flightpath is given back with the next `WAITS`.
 - If more comes than there is room for, it loses packets at random, as for a card that cannot wait. This happens when a
-  `WAITS` and packets overtake each other, and is no error of the card's.
+  `WAITS` and packets overtake each other on the way, and is no error of the card's. The period does not count then.
 - When the cable is pulled, what waited is lost and its room is free again, and flightpath says so.
 
 ## An example

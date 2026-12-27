@@ -70,7 +70,7 @@ figure is given as two bounds, or is an error that says it is too large.
 | Packets that a delay holds | 65536 and 64 MiB | `infiniband.maxLate`, `infiniband.maxHeld` | The same |
 | The limit of a cable | 1000000 to 100000000000 bytes a second | `infiniband.minLimit`, `infiniband.maxLimit` | Refused |
 | Bytes that wait at an end of a cable with a limit | 128 KiB | `infiniband.room` | The sender waits. What comes from a card that does not is lost at random |
-| Packets that wait at cables with a limit, all together | 32768 | `infiniband.maxWaiting` | More are lost, and the period is `not-kept` |
+| Bytes that wait at cables with a limit, all together | 1920 MiB, which is 128 KiB for each of the most ports and once more for each of the most cards | `infiniband.maxWaiting` | More are lost, and the period is `not-kept`. Only copies for a group can come to that: for all else there is room at each cable. The memory for 128 KiB is 0.3 MiB with packets of 4 KiB, and 1.2 MiB with the smallest |
 | A log of ibsim or OpenSM | 16 MiB | `infiniband.maxLog` | It is cut there |
 | Partitions of a port | 63 | `infiniband.maxKeys` | The change is refused |
 

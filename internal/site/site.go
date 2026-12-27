@@ -548,7 +548,7 @@ func (s *Site) Period(name string) (p Period, err error) {
 	if err != nil {
 		return p, err
 	}
-	p = Period{Seconds: of.Seconds, Verdict: of.Verdict, Because: of.Because, Cables: []Carried{}}
+	p = Period{Seconds: of.Seconds, Verdict: of.Verdict, Spoiled: of.Spoiled, Because: of.Because, Cables: []Carried{}}
 	for _, e := range of.CannotWait {
 		p.CannotWait = append(p.CannotWait, text(e))
 	}

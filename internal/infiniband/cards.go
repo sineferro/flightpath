@@ -72,10 +72,11 @@ type hub struct {
 	links   []fabric.Link
 	plan    plan
 	tallies map[port]*tally
-	limits  *limiter     // nil where cables have no limit
-	alarm   *alarm       // with limits, for what is due next
-	set     int64        // what that is set to, or 0
-	clock   func() int64 // the time of the limiter
+	limits  *limiter               // nil where cables have no limit
+	alarm   *alarm                 // with limits, for what is due next
+	set     int64                  // what that is set to, or 0
+	clock   func() int64           // the time of the limiter
+	waited  func() []time.Duration // is strain
 	witness witness
 	sending [burst]parcel // now, with limits
 	past    uint64        // datagrams that were lost before the log last said so
@@ -210,6 +211,10 @@ func (h *hub) mirror(ctx context.Context, tables *client) {
 
 // lookAround looks at all cards, or at those alone that have just been asked and may not have heard it.
 func (h *hub) lookAround(all bool) {
+	var waited []time.Duration
+	if all && h.limits != nil {
+		waited = h.waited() // not under the lock, as it is a file
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if unsent := h.unsent.Load(); all && h.unread+h.out.full+unsent > 0 {
@@ -219,7 +224,7 @@ func (h *hub) lookAround(all bool) {
 		h.unsent.Add(-unsent)
 	}
 	if all && h.limits != nil {
-		h.lookAtLimits()
+		h.lookAtLimits(waited)
 	}
 	for _, m := range h.cards {
 		if !all && (m.open == 0 || m.differs || m.silent >= soonLooks) {
@@ -261,6 +266,9 @@ func (h *hub) follow(tables map[uint64]*nodeTables, links []fabric.Link) {
 	}
 	if h.links == nil || h.tables == nil {
 		return
+	}
+	if h.limits != nil {
+		h.advance() // by the plan that the packets on their way have
 	}
 	h.plan = h.fabric.topology.newPlan(h.tables, h.links, h.tallies)
 	if h.limits != nil {
@@ -414,8 +422,12 @@ func (h *hub) take(b []byte, from *net.UDPAddr) (kept bool) {
 	}
 	m.sent += uint64(4 * p.Words) //nolint:gosec // it has 11 bits
 	if e := h.plan[m.port]; e != nil && e.line != nil {
+		if kept = 2*len(b) > wire.MaxSize; !kept { // else small packets would take many times the memory that they need
+			b = bytes.Clone(b)
+		}
 		h.limits.send(e, p, b)
-		return true
+		h.credit(m, false) // nothing else would, where it did not have to wait
+		return kept
 	} else if e != nil {
 		e.send(p, func(at *end, delay time.Duration) bool {
 			to := h.at[at.node]
