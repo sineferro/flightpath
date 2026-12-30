@@ -9,9 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/infiniband/wire"
-	"github.com/sineferro/flightpath/internal/standin"
 )
 
 const sentText = 4 * 72 // bytes of a packet of aCard.send
@@ -189,9 +190,9 @@ func TestTheAlarmHasPacketsGoOn(t *testing.T) {
 	h.mu.Unlock()
 	over := make(chan struct{})
 	go func() { defer close(over); h.goOn() }()
-	standin.Wait(t, "the packet", there)
+	await.Within(t, there, "the packet")
 	a.close()
-	standin.Wait(t, "the end", over)
+	await.Within(t, over, "the end")
 }
 
 // Whoever measures hears of a slow computer at once, and once in each period.

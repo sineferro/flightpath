@@ -277,6 +277,7 @@ func sumOf(rates []*big.Rat, flows []int) *big.Rat {
 // Rates are max-min fair exactly if none is more than a cable has, and each flow has a full cable in which none has more
 // (Bertsekas and Gallager, Data Networks, 6.5.2). That is looked at from the names, and the bottleneck told has to be such a one.
 func TestFairIsFair(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(1, 2))
 	for range 1500 {
 		p := randomParts(r)
@@ -442,6 +443,7 @@ func TestEffectiveBisection(t *testing.T) {
 
 // The best of two routings that lie close to each other shows only over many bisections: by more than four standard errors here.
 func TestCloseBisections(t *testing.T) {
+	t.Parallel()
 	mean := func(name, want string) (mean, square float64) {
 		p := kept(t, name).parts(t)
 		b, err := network(t, p).EffectiveBisection(byName(p, 72), 10000, 1)

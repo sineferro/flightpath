@@ -93,6 +93,8 @@ func TestSettings(t *testing.T) {
 		{"ufm.listen", func(s *Settings) { s.UFM.Listen = "0.0.0.0:0" }, gate.ErrPlain, false},
 		{"ufm.cert", func(s *Settings) { s.UFM.Cert = "token" }, nil, false},
 		{"ufm.cert", func(s *Settings) { s.UFM.Cert, s.UFM.Key = "token", "token" }, nil, true},
+		{"ufm.key", func(s *Settings) { s.UFM.Cert, s.UFM.Key = "token", "open" }, network.ErrExposed, true},
+		{"ufm.cert", func(s *Settings) { s.UFM.Cert, s.UFM.Key, s.UFM.InsecureFiles = "token", "open", true }, nil, true},
 	} {
 		s := good()
 		c.change(&s)

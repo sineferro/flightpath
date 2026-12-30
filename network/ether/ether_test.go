@@ -7,11 +7,13 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/ethernet/tunnel"
@@ -37,11 +39,7 @@ type lab struct {
 }
 
 func newLab(t *testing.T, log *slog.Logger) *lab {
-	dir, err := os.MkdirTemp("", "e") // short, for the sockets' names
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := isolate.SocketDir(t)
 	hosts, err := ParsePattern("host-%n/eth0=" + dir + "/%n")
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +67,7 @@ func (l *lab) until(want network.Phase) network.Status {
 		if s.Phase == network.Failed {
 			l.Fatal(s.Err)
 		}
-		standin.Wait(l, "it is "+string(want), changed)
+		await.Within(l, changed, "it is "+string(want))
 	}
 }
 
@@ -124,7 +122,7 @@ func (l *lab) gets(to *net.UnixConn, text string) {
 			}
 		}
 	}()
-	standin.Wait(l, text, got)
+	await.Within(l, got, text)
 }
 
 // panics is a log that does so at a text, as any code may that is called from a goroutine of the network's.
@@ -176,7 +174,7 @@ func (l *lab) fails() network.Status {
 		if s.Phase == network.Failed {
 			return s
 		}
-		standin.Wait(l, "it fails", changed)
+		await.Within(l, changed, "it fails")
 	}
 }
 

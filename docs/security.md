@@ -13,8 +13,10 @@ What flightpath protects, against what, and where the lines are. [SECURITY.md](.
 The file of a token, of `--bmcs` or of a key has to be readable for its owner alone or, where root owns it, for its group too, as
 Kubernetes gives a Secret. Flightpath refuses it with exit code 4 otherwise: `chmod 600`. It does not check who the owner is.
 `--insecure-files` takes such files all the same, where the mode of a file is not yours to set. A program that
-[embeds a network](guides/embed.md) has this check for the token of UFM's API alone, which `InsecureFiles` of its settings turns
-off, and closes the rest itself.
+[embeds a network](guides/embed.md) by its `Settings` has this check for the token of UFM's API and the keys of UFM's API and
+NMX-C, and turns it off by `InsecureFiles` there. The file of the BMCs is its own to check.
+
+The files of the operator API are read again while it runs, so whoever can write them decides who has the API from then on.
 
 ## Threat model
 

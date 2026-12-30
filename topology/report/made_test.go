@@ -59,7 +59,8 @@ func drawn(r *rand.Rand) cabling.Ask {
 // Whatever is made is found as intended, or it is not made. In a dragonfly one cable less between groups is found too, also
 // where ports of the groups stay over. With two or three groups that cannot always be told.
 func TestMadeIsFound(t *testing.T) {
-	const asks, shards = 3000, 4
+	t.Parallel()
+	const asks, shards = 3000, 12
 	for shard := range uint64(shards) {
 		t.Run(fmt.Sprint(shard), func(t *testing.T) {
 			t.Parallel()

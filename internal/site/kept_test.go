@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -111,6 +112,36 @@ func TestItIsNotKept(t *testing.T) {
 		c := twoCables(t, "s/2")
 		if _, err := Resume(l.Keep, c); err != nil || c.Save().Links[0].Up {
 			l.Errorf("the next run has %+v, %v", c.Save(), err)
+		}
+	})
+}
+
+// A file that is cut, of another version, or of a flightpath that had no such forms is refused, and none of it is taken.
+func TestWhatIsKeptIsRefused(t *testing.T) {
+	try(t, func(l *lab) {
+		l.Keep = filepath.Join(l.TempDir(), "kept")
+		l.Do(time.Time{}, out("a/1", true))
+		good, err := os.ReadFile(l.Keep)
+		if err != nil {
+			l.Fatal(err)
+		}
+		line, state, _ := strings.Cut(string(good), "\n")
+		for name, text := range map[string]string{
+			"cut":             string(good[:len(good)-1]),
+			"another version": strings.Replace(string(good), " 1 ", " 2 ", 1),
+			"a snapshot":      strings.Replace(string(good), "Kept", "Snapshot", 1),
+			"without a form":  state,
+			"an older one":    `{"apiVersion":"flightpath/v0","kind":"Kept",` + state[1:],
+			"a line alone":    line,
+			"empty":           "",
+		} {
+			if err := os.WriteFile(l.Keep, []byte(text), 0o600); err != nil {
+				l.Fatal(err)
+			}
+			c := twoCables(t, "s/2")
+			if k, err := Resume(l.Keep, c); err != ErrKept || k != nil || !c.Save().Links[0].Up {
+				l.Errorf("%s: %+v, %v", name, k, err)
+			}
 		}
 	})
 }

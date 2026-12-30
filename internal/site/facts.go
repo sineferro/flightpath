@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sineferro/libhootl/clock/duration"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/flightpath/operator"
 )
 
 // State is all that is so at one instant, up to the event with the number Seq.
@@ -51,7 +52,7 @@ type Link struct {
 	Why   []Cause           `json:"why,omitempty" doc:"What keeps it down."`
 	To    string            `json:"to,omitzero" doc:"The port that the plug of 'b' is in, where that is another."`
 	Loss  float64           `json:"loss,omitzero" doc:"The part of the frames that is lost, each way."`
-	Delay operator.Duration `json:"delay,omitzero" doc:"How long a frame takes, each way."`
+	Delay duration.Duration `json:"delay,omitzero" doc:"How long a frame takes, each way."`
 }
 
 // Cause is one thing that keeps a link down.
@@ -150,7 +151,7 @@ func (s *Site) see() view {
 	}
 	for i, l := range has.Links {
 		is := Link{A: text(l.A), B: text(l.B), Path: text(l.A), Up: l.Up, Loss: l.Loss,
-			Delay: operator.Duration{Duration: l.Delay}}
+			Delay: duration.Of(l.Delay)}
 		at := l.B
 		if l.Moved() {
 			is.To, at = text(l.To), l.To

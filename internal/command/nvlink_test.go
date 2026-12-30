@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/files/secret"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"github.com/sineferro/flightpath/internal/credentials"
 	"github.com/sineferro/flightpath/internal/nmxc/pb"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/nmxc/gpuid"
@@ -110,7 +110,7 @@ func TestBMCsOfAnOpenFile(t *testing.T) {
 	if err := os.Chmod(file, 0o604); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := read("host-1"); !errors.Is(err, credentials.ErrOpen) || b != (gpuid.BMC{}) {
+	if b, err := read("host-1"); !errors.Is(err, secret.ErrOpen) || b != (gpuid.BMC{}) {
 		t.Errorf("of an open one it reads %q, %v", b.Redfish, err)
 	} else if !strings.HasSuffix(err.Error(), ": chmod 600, or give --insecure-files") {
 		t.Errorf("of an open one it says %q", err)
@@ -173,6 +173,7 @@ func (d *domain) partitions() string {
 
 // The partitions outlive the power of the switch and the program, and a restore has those of the snapshot, in a new run too.
 func TestNVLinkPartitions(t *testing.T) {
+	t.Parallel()
 	d := newDomain(t)
 	d.untilGPU(0x2a, healthy)
 	d.create("a", 0x2a)

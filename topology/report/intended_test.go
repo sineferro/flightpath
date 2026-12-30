@@ -466,6 +466,7 @@ cables:
 // In this dragonfly the throughput is between 9/17 and 9/16. What is asked for between the two cannot be told, and what the lower
 // one proves passes.
 func TestThroughputBetweenBounds(t *testing.T) {
+	t.Parallel()
 	dragonfly := made(t, cabling.Ask{Shape: cabling.Classic, Hosts: 72, Radix: 7})
 	const is = ", it is at least 9/17, at most 9/16"
 	r := big.NewRat
@@ -565,6 +566,13 @@ func TestAtMostIsForRepairs(t *testing.T) {
 	told.Cables[1].B = "leaf-3/swp3" // of a host, at a port for switches
 	if text := reported(t, told).text(t); !strings.Contains(text, "shape fat-tree: no: 2 pieces, off by at most ") {
 		t.Error(text)
+	}
+	told = toldBy(t, example(t))
+	told.Cables = slices.DeleteFunc(told.Cables, func(c Link) bool {
+		return strings.HasPrefix(c.A, "spine-1/") || strings.HasPrefix(c.B, "spine-1/")
+	})
+	if text := reported(t, told).text(t); !strings.Contains(text, "fat-tree: no, and no number says how far off, by spine-1") {
+		t.Error("a spine without cables:", text)
 	}
 	told = toldBy(t, example(t))
 	told.Want.Shape, told.Hosts = RailOnly, told.Hosts[:4]

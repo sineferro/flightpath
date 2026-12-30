@@ -65,7 +65,8 @@ one would promise what nobody has proved.
 ## The program
 
 **The API has the words of tyto's, and those of parliament's for cables and power.** So whoever has driven one can drive the
-next. [The contract](reference/contract.md) is this program's own, and a test of parliament's compares the two documents.
+next. They share one contract. [The page on it here](reference/contract.md) has what is this program's own, and a test of
+parliament's compares the two documents.
 
 **One way to run a network.** `flightpath ethernet`, `infiniband` and `nvlink` are `flightpath serve` with one file and the
 options of one kind. So what holds of one holds of all, and a network that is run alone can join others without a change.

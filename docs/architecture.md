@@ -36,13 +36,14 @@ package gets its place there first.
 
 1. **The core.** `fabric` has cables, power and what may fail in a network. `internal/partition` has the members of partitions.
    They speak to nobody. `internal/held` is beside them: it starts every goroutine of the library, so that a panic ends one
-   network and not the program. `internal/credentials` is there too, and reads the files of tokens, certificates and keys.
+   network and not the program. `internal/credentials` is there too, and reads the files of tokens, certificates and keys for the
+   APIs of networks. libhootl reads those of the operator API.
 2. **The figures.** `topology` works out from the cables what a network can carry. `topology/rails` judges and plans rails,
    `topology/dragonfly` does so for that shape, and `topology/routes` works out loads and deadlocks from the forwarding tables of
    a subnet manager. `topology/cabling` lays the cables of what was planned, port by port, and reads and writes the file of a
    network. `topology/report` puts all figures into one report, and holds the rule by which a network is scored against what it is
    meant to be. `topology/words` is how reports read. They start nothing, and know neither a site nor the rest of this module, but
-   for `yamlfile` and `internal/union`, which keeps sets of numbers.
+   for `internal/union`, which keeps sets of numbers, and libhootl's `yamlfile`.
 3. **Formats and engines.** `internal/infiniband/wire` and `internal/ethernet/tunnel` are each a format alone.
    `internal/infiniband` is the one package that runs programs, and `internal/ethernet` the one that opens taps.
 4. **Views.** `internal/nmxc` and `internal/ufm` show a fabric, each in one protocol. They keep nothing, and do not know each
@@ -52,12 +53,11 @@ package gets its place there first.
    network, with what they are otherwise and the checks: the options of the program and the files of another both end there.
    Other programs import these, so none names who that is, and only `nvlink` brings gRPC.
 6. **A run and its API.** `internal/site` has the networks of the files, with cables, power, acts at an instant, numbered events
-   and snapshots of all of it. It knows no protocol. `internal/api` serves it, and decides nothing. `operator` makes an API and
-   its document of a table of calls, and has the form of a length of time, which the snapshots share. `api` gives that document
-   to others.
-7. **The program.** `program` is what the command line of any such program has, for others too. It imports nothing of this module.
-   Nor does `yamlfile`, which reads the files that people write. `internal/command` has the commands, and `main.go` calls it. All
-   that run a network do so in one way: `ethernet`, `infiniband` and `nvlink` are `serve` with one file.
+   and snapshots of all of it. It knows no protocol. `internal/api` serves it, and decides nothing. libhootl's `operator` makes
+   an API and its document of a table of calls, and its `eventlog`, `validity` and `duration` keep the events, why a run is not
+   valid, and the form of a length of time. `api` gives that document to others.
+7. **The program.** `internal/command` has the commands, and `main.go` calls it. libhootl's `program` is their frame. All that run
+   a network do so in one way: `ethernet`, `infiniband` and `nvlink` are `serve` with one file.
 
 ## Rules that shape it
 

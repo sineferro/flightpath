@@ -4,14 +4,17 @@ package command
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"testing/iotest"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
+
 	"github.com/sineferro/flightpath/topology/cabling"
 )
 
@@ -116,5 +119,27 @@ func TestMakeCommand(t *testing.T) {
 		if code, out, stderr := do(c.line); code != c.code || out != "" || !strings.Contains(stderr, c.says) {
 			t.Errorf("%s: exit %d, %q, %s", c.line, code, out, stderr)
 		}
+	}
+}
+
+// A disk that fills up leaves no part under the name, which could be read as a smaller network and would stop the next try.
+func TestAFileOfARoostIsWhole(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "roost.yaml"), nil, 0o600)
+	full := errors.New("no space left")
+	err := writeNew(dir, "networks", "a.yaml", io.MultiReader(strings.NewReader("a part"), iotest.ErrReader(full)))
+	if left, _ := os.ReadDir(filepath.Join(dir, "networks")); !errors.Is(err, full) || len(left) > 0 {
+		t.Errorf("%v, and there is %v", err, left)
+	}
+	if code := program.CodeOf(err); code == program.Usage || code == program.Refused {
+		t.Errorf("a full disk has the exit code %d", code)
+	}
+	if err := writeNew(dir, "networks", "a.yaml", strings.NewReader("all")); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "networks", "a.yaml")
+	is, err := os.Stat(file)
+	if text, _ := os.ReadFile(file); err != nil || is.Mode() != 0o644 || string(text) != "all" {
+		t.Errorf("%q, %v, %v", text, is, err)
 	}
 }

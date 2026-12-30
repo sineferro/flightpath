@@ -5,93 +5,45 @@
 package api
 
 import (
+	"cmp"
 	"context"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"errors"
 	"log/slog"
-	"net"
 	"net/http"
-	"sync"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/sineferro/libhootl/api/endpoint"
+	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/internal/site"
-	"github.com/sineferro/flightpath/operator"
-)
-
-const (
-	headerIn = 10 * time.Second
-	idleFor  = 2 * time.Minute
-	grace    = 2 * time.Second // for the calls under way at the end
 )
 
 // Config is what the API is of.
 type Config struct {
-	Name         string
-	Site         *site.Site
-	StandIns     map[string][]string // of each kind, what is assumed
-	Token        string              // that a driver gives
-	Certificates []tls.Certificate   // none for plain text
-	Clients      *x509.CertPool      // who signs a client's certificate, nil where it needs none
-	Log          *slog.Logger
+	Name     string
+	Site     *site.Site
+	StandIns map[string][]string // of each kind, what is assumed
+	Log      *slog.Logger
 }
 
 type server struct {
 	Config
-	run string // another at each start, as the numbers of the events begin anew
 }
 
-// Serve answers at l until ctx ends, and closes it. No call is under way any more when it returns.
-func Serve(ctx context.Context, l net.Listener, c Config) error {
+// Serve answers at the endpoint until ctx ends, and closes it. No call is under way any more when it returns. A panic in a call
+// ends it too, and is its error.
+func Serve(ctx context.Context, at *endpoint.Server, c Config) error {
 	group, ctx := held.New(ctx)
-	defer group.Wait()
-	s := &server{Config: c, run: rand.Text()}
-	var calls sync.RWMutex // held for reading by each
-	routes := s.api().Handler(c.Token)
-	srv := &http.Server{BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: headerIn,
-		DisableGeneralOptionsHandler: true, // it asks for no token
-		IdleTimeout:                  idleFor, ErrorLog: slog.NewLogLogger(c.Log.Handler(), slog.LevelWarn),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			calls.RLock()
-			defer calls.RUnlock()
-			// Net/http takes a panic for the end of one connection.
-			if err := held.Call(func() error { routes.ServeHTTP(w, r); return nil }); err != nil {
-				group.Fail(err)
-				panic(http.ErrAbortHandler)
-			}
-		})}
-	defer func() {
-		group.End()
-		calls.Lock()
-		defer calls.Unlock()
-	}()
-	over := make(chan struct{})
-	group.Go(func() {
-		defer close(over)
-		<-ctx.Done()
-		limited, cancel := context.WithTimeout(context.Background(), grace)
-		defer cancel()
-		if srv.Shutdown(limited) != nil {
-			srv.Close()
+	defer group.End()
+	calls := (&server{Config: c}).api().Handler(at.Tokens())
+	err := at.Serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Net/http takes a panic for the end of one connection.
+		if err := held.Call(func() error { calls.ServeHTTP(w, r); return nil }); err != nil {
+			group.Fail(err)
+			panic(http.ErrAbortHandler)
 		}
-	})
-	serve := srv.Serve
-	if len(c.Certificates) > 0 {
-		srv.TLSConfig = &tls.Config{Certificates: c.Certificates, MinVersion: tls.VersionTLS12}
-		if c.Clients != nil {
-			srv.TLSConfig.ClientAuth, srv.TLSConfig.ClientCAs = tls.RequireAndVerifyClientCert, c.Clients
-		}
-		serve = func(l net.Listener) error { return srv.ServeTLS(l, "", "") }
-	}
-	if err := serve(l); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	<-over
-	return group.Err()
+	}))
+	return cmp.Or(err, group.Err())
 }
 
 // reasons are the words of the refusals, each with its status and what it says to a client.

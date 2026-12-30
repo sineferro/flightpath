@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,23 +16,10 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/sineferro/flightpath/internal/standin"
-	"github.com/sineferro/flightpath/program"
-)
+	"github.com/sineferro/libhootl/cli/program"
 
-// It prints the address that it listens at, and is at no other.
-func TestAnAddressIsAsItIsWritten(t *testing.T) {
-	for address, want := range map[string]string{"0.0.0.0:0": "0.0.0.0", "[::]:0": "::", "127.0.0.1:0": "127.0.0.1"} {
-		l, at, err := listenAPI(t.Context(), address, false)
-		if err != nil {
-			t.Fatal(address, err)
-		}
-		defer l.Close()
-		if host, _, _ := net.SplitHostPort(at); host != want || l.Addr().String() != at {
-			t.Errorf("%s became %s, and is at %s", address, at, l.Addr())
-		}
-	}
-}
+	"github.com/sineferro/flightpath/internal/standin"
+)
 
 // run does a command line of the program.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) program.Code {
@@ -52,6 +38,7 @@ func TestVersion(t *testing.T) {
 // The command of a kind does with its one network what serve does: it has the same API, goes on from its directory, which is its
 // alone, and begins anew.
 func TestOneNetwork(t *testing.T) {
+	t.Parallel()
 	ibsim, opensm := standin.Programs(t)
 	for _, c := range []struct {
 		kind, technology, port string
@@ -136,7 +123,6 @@ func TestOneNetworkRefuses(t *testing.T) {
 	}
 	eth, nvl, ib := file("eth", "Ethernet 25"), file("nvl", "NVLink"), file("ib", "NDR")
 	programs := []string{"--ibsim", "x", "--opensm", "x", "--umad2sim", os.DevNull}
-	short := networkFile(t, "token", "short\n")
 	own, key := issue(t, nil, x509.Certificate{}), openFile(t)
 	const open = " is open to its group or others: chmod 600, or give --insecure-files"
 	for _, c := range []struct {
@@ -151,8 +137,6 @@ func TestOneNetworkRefuses(t *testing.T) {
 		{append([]string{"infiniband", eth}, programs...), program.Usage, "is of ethernet: run flightpath ethernet, or"},
 		{[]string{"infiniband", ib}, program.Usage, "required flag"},
 		{[]string{"nvlink", "/nowhere.yaml"}, program.Usage, "no such file"},
-		{[]string{"nvlink", nvl, "--api", "127.0.0.1:1"}, program.Usage, "unknown flag"},
-		{[]string{"nvlink", nvl, "--inventory", "x"}, program.Usage, "unknown flag"},
 		{[]string{"nvlink", nvl, "--ibsim", "x"}, program.Usage, "unknown flag"},
 		{[]string{"ethernet", eth, "--bmcs", "x"}, program.Usage, "unknown flag"},
 		{append([]string{"infiniband", ib, "--tap", "x"}, programs...), program.Usage, "unknown flag"},
@@ -160,10 +144,7 @@ func TestOneNetworkRefuses(t *testing.T) {
 		{[]string{"nvlink", nvl, "--nmxc-listen", "0.0.0.0:0"}, program.Usage,
 			"flightpath nvlink: --nmxc-listen: without a certificate it is IP:PORT of a loopback address, " +
 				"as it is in plain text\n"},
-		{[]string{"ethernet", eth, "--listen", "0.0.0.0:0"}, program.Usage, "--listen: without a certificate it is"},
-		{[]string{"ethernet", eth, "--token-file", short}, program.Usage, "at least 16 characters"},
-		{[]string{"ethernet", eth, "--token-file", openFile(t)}, program.Refused, "is open to its group or others"},
-		{[]string{"ethernet", eth, "--cert", own.cert, "--key", key}, program.Refused, "--key: " + key + open},
+		{[]string{"ethernet", eth, "--cert", own.cert, "--key", key}, program.Refused, "the operator API: " + key + open},
 		{[]string{"nvlink", nvl, "--nmxc-cert", own.cert, "--nmxc-key", key}, program.Refused, "--nmxc-key: " + key + open},
 		{[]string{"nvlink", nvl, "--bmcs", key}, program.Refused, "--bmcs: " + key + open},
 		{append([]string{"infiniband", ib, "--ufm-listen", "127.0.0.1:0", "--ufm-token-file", own.key, "--ufm-cert", own.cert,

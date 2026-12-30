@@ -9,11 +9,11 @@ import (
 	"errors"
 	"io"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/yamlfile"
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/flightpath/program"
 	"github.com/sineferro/flightpath/topology/report"
-	"github.com/sineferro/flightpath/yamlfile"
 )
 
 var errFindings = errors.New("the network is not as intended, or it cannot be told, and nobody has accepted that: " +
@@ -34,11 +34,8 @@ somebody has accepted that, by deviationAcceptedBy in the file or by --accepted-
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON, with every figure exact")
 	cmd.Flags().StringVar(&accepted, "accepted-by", "",
 		"who has decided what the network is like, or why, in any words: show how far off it is, and exit with 0")
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+	cmd.RunE = func(_ *cobra.Command, args []string) error {
 		endAtOnce()
-		if accepted == "" && cmd.Flags().Changed("accepted-by") {
-			return usage("--accepted-by says who or why")
-		}
 		w, err := readNetwork(args[0])
 		if err != nil {
 			return err

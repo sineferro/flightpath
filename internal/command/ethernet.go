@@ -14,12 +14,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
 
 	"github.com/sineferro/flightpath/internal/ethernet"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network/ether"
-	"github.com/sineferro/flightpath/program"
 )
 
 func ethernetCommand() *cobra.Command {

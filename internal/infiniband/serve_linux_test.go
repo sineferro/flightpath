@@ -24,6 +24,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/partition"
 	"github.com/sineferro/flightpath/internal/standin"
@@ -196,11 +199,7 @@ type trial struct {
 }
 
 func standIns(t *testing.T) *trial {
-	dir, err := os.MkdirTemp("", "ib") // short, for the socket's name
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := isolate.SocketDir(t)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +339,7 @@ func (tr *trial) serve(cables []string, dark ...string) *trial {
 		defer close(over)
 		tr.over <- tr.f.Serve(ctx, tr.src, tr.parts, slog.New(slog.NewTextHandler(&tr.log, nil)), func() { tr.up <- struct{}{} })
 	}()
-	t.Cleanup(func() { cancel(); standin.Wait(t, "its end", over) })
+	t.Cleanup(func() { cancel(); await.Within(t, over, "its end") })
 	tr.told("")
 	return tr
 }
@@ -359,7 +358,7 @@ func partitionsOf(t *testing.T, f *Fabric) *partition.Subnet {
 func (tr *trial) told(want ...string) {
 	tr.Helper()
 	for _, w := range want {
-		got := standin.Wait(tr, "ibsim is told "+w, tr.commands)
+		got := await.Within(tr, tr.commands, "ibsim is told "+w)
 		for _, n := range tr.f.topology.nodes {
 			got = strings.ReplaceAll(got, n.id(), n.name)
 		}
@@ -398,13 +397,13 @@ func (tr *trial) isUp() {
 // ends waits until the fabric is no more served, and gives the error.
 func (tr *trial) ends() error {
 	tr.Helper()
-	return standin.Wait(tr, "the fabric ends", tr.over)
+	return await.Within(tr, tr.over, "the fabric ends")
 }
 
 // pauses waits until something is waited with, and gives for how long.
 func (tr *trial) pauses() time.Duration {
 	tr.Helper()
-	return standin.Wait(tr, "a pause", tr.paused)
+	return await.Within(tr, tr.paused, "a pause")
 }
 
 func (tr *trial) notUp() {
@@ -531,7 +530,7 @@ func TestPorts(t *testing.T) {
 	}
 	tr.over <- nil
 	cancel()
-	if err := standin.Wait(t, "whoever asked is let go", asked); !errors.Is(err, context.Canceled) {
+	if err := await.Within(t, asked, "whoever asked is let go"); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
 	if _, err := tr.f.Ports(ctx); !errors.Is(err, context.Canceled) {
@@ -546,10 +545,10 @@ func TestPortsLeavesNobodyWaiting(t *testing.T) {
 	go func() { f.Ports(ctx); close(over) }()
 	asks := <-f.asked
 	cancel()
-	standin.Wait(t, "whoever asked goes", over)
+	await.Within(t, over, "whoever asked goes")
 	done := make(chan error, 1)
 	go func() { done <- asks(&restarter{Fabric: f, sim: &simulator{topology: &topology{}}}) }()
-	if err := standin.Wait(t, "whoever answers does not wait for one who has gone", done); err != nil {
+	if err := await.Within(t, done, "whoever answers does not wait for one who has gone"); err != nil {
 		t.Error(err)
 	}
 }
@@ -567,7 +566,7 @@ func TestServeEndsAHangingManagerThatIsNoClient(t *testing.T) {
 	tr.late = true
 	tr.serve(triedCables)
 	sm := tr.opensm()
-	standin.Wait(t, "ibsim is asked", tr.asked) // for those that are gone, before the start
+	await.Within(t, tr.asked, "ibsim is asked") // for those that are gone, before the start
 	tr.fails(hang, nil)
 	stopped(t, sm.pid, true)
 	tr.src.set(triedCables, "a")
@@ -587,9 +586,9 @@ func TestServeEndsWhileTheManagerConnects(t *testing.T) {
 	tr.late = true
 	tr.serve(triedCables)
 	tr.opensm()
-	standin.Wait(t, "ibsim is asked", tr.asked)
+	await.Within(t, tr.asked, "ibsim is asked")
 	tr.src.set(triedCables, "a")
-	standin.Wait(t, "ibsim is asked", tr.asked)
+	await.Within(t, tr.asked, "ibsim is asked")
 	began := time.Now()
 	tr.cancel()
 	if err := tr.ends(); err != nil {
@@ -606,10 +605,10 @@ func TestServeLetsTheManagerConnect(t *testing.T) {
 	tr.late = true
 	tr.serve(triedCables)
 	sm := tr.opensm()
-	standin.Wait(t, "ibsim is asked", tr.asked) // for those that are gone, before the start
+	await.Within(t, tr.asked, "ibsim is asked") // for those that are gone, before the start
 	tr.src.set(triedCables, "a")
 	for range 3 {
-		standin.Wait(t, "ibsim is asked", tr.asked)
+		await.Within(t, tr.asked, "ibsim is asked")
 	}
 	if err := syscall.Kill(sm.pid, 0); err != nil {
 		t.Error("it was killed before it was a client")
@@ -652,7 +651,7 @@ func TestServeHasTheManagerLook(t *testing.T) {
 	// Nor is it where no link moved.
 	for range 3 {
 		tr.src.set(out)
-		standin.Wait(t, "the site is read", tr.src.read)
+		await.Within(t, tr.src.read, "the site is read")
 	}
 	tr.src.set(triedCables)
 	sm.looks(t)
@@ -713,7 +712,7 @@ func TestServeTellsTheManagerOfPartitions(t *testing.T) {
 	}
 	for range 3 {
 		tr.src.set(triedCables)
-		standin.Wait(t, "the site is read", tr.src.read)
+		await.Within(t, tr.src.read, "the site is read")
 	}
 	tr.src.set(triedCables, "a")
 	if rest, _ := io.ReadAll(sm); len(rest) > 0 {
@@ -817,7 +816,7 @@ func TestServeRenewsThePlacesOfKeys(t *testing.T) {
 	next = 1000
 	change(nil) // which waits for the next one
 	tr.src.set(triedCables)
-	standin.Wait(t, "the site is read", tr.src.read)
+	await.Within(t, tr.src.read, "the site is read")
 	if b, err := os.ReadFile(tr.f.partitionsPath()); err != nil || fmt.Sprintf("%q", b) != one(before) {
 		t.Errorf("the one that gives places may read\n%s\n%v", b, err)
 	}
@@ -994,7 +993,7 @@ func TestServeOutlivesTheManager(t *testing.T) {
 	}
 	tr.managed(ErrManager)
 	release()
-	if err := standin.Wait(t, "the end of the change", changed); err != nil {
+	if err := await.Within(t, changed, "the end of the change"); err != nil {
 		t.Error(err)
 	}
 	// Meanwhile the links are the site's, and the ports are listed.
@@ -1032,7 +1031,7 @@ func TestServeTellsOfAManagerThatOnlyRuns(t *testing.T) {
 	tr := serve(t, triedCables)
 	sm := tr.opensm()
 	for i := range 3 {
-		if d := standin.Wait(t, "how long it is waited for", tr.slowIn); d != upIn<<i {
+		if d := await.Within(t, tr.slowIn, "how long it is waited for"); d != upIn<<i {
 			t.Errorf("it is told of after %v more, want %v", d, upIn<<i)
 		}
 		if i < 2 {
@@ -1088,7 +1087,7 @@ func TestServeWaitsLongerForAManagerThatAlwaysEnds(t *testing.T) {
 	}
 	// Power that goes and comes back starts it at once, and forgets the pauses.
 	tr.src.set(triedCables, "a")
-	standin.Wait(t, "the site is read", tr.src.read)
+	await.Within(t, tr.src.read, "the site is read")
 	tr.managed(nil)
 	if err := os.Symlink(filepath.Join(tr.dir, "ibsim"), program); err != nil {
 		t.Fatal(err)
@@ -1241,28 +1240,11 @@ func TestAnIbsimThatIsNotThereLeavesNothingOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	parts := partitionsOf(t, f)
-	open := func() (all []string) {
-		files, err := os.ReadDir("/proc/self/fd")
-		if err != nil {
+	isolate.LeavesNoFileOpen(t, func() {
+		if err := f.Serve(t.Context(), src, parts, quiet, nil); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		for _, file := range files {
-			to, err := os.Readlink("/proc/self/fd/" + file.Name())
-			if err == nil && (strings.HasPrefix(to, "pipe:") || strings.HasPrefix(to, f.Dir)) {
-				all = append(all, to)
-			}
-		}
-		return all
-	}
-	before := open()
-	if err := f.Serve(t.Context(), src, parts, quiet, nil); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	for _, file := range open() {
-		if !slices.Contains(before, file) {
-			t.Error("it leaves open", file)
-		}
-	}
+	})
 }
 
 func TestProgramsEndWithFlightpath(t *testing.T) {
@@ -1271,7 +1253,7 @@ func TestProgramsEndWithFlightpath(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	sm := standin.Wait(t, "OpenSM is started", tr.stands)
+	sm := await.Within(t, tr.stands, "OpenSM is started")
 	for _, pid := range []int{tr.ibsim.pid, sm.pid} {
 		if group, err := syscall.Getpgid(pid); err != nil || group != pid {
 			t.Errorf("a Ctrl-C reaches a program itself: group %d of %d, %v", group, pid, err)

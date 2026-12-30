@@ -29,7 +29,7 @@ Page: [The figures of a fabric](topology.md), and [What a cable carries](rates.m
 | Blocking factor of a leaf | Taken | [Solnushkin13](sources.md#solnushkin13), 3 | `topology.Fabric.Blocking` | `topology.TestRadixAndBlocking` |
 | Flow | Taken | [FordFulkerson56](sources.md#fordfulkerson56), 1; [Dinitz06](sources.md#dinitz06) | `topology.Fabric.Flow` | `topology.TestAgainstBruteForce`, `topology.TestFlowsInTrees` |
 | Worst-case throughput T | Taken, up to 1 | [Jyothi16](sources.md#jyothi16), II-A | `topology.Fabric.Throughput` | those below |
-| T from above, by cuts | Taken, proof ours | one line from the least cut | the same | `topology.TestAgainstBruteForce` |
+| T from above, by cuts | Taken, proof ours | one line from the least cut | the same | `topology.TestAgainstBruteForce`, `topology.TestHalvesAreCuts`, `topology.TestNoHalfIsNarrower` |
 | T from below, theorem 1: trees | Ours, from known parts. For whole trees the exact value is known | [Mollah18](sources.md#mollah18), lemma 2; [Yuan09](sources.md#yuan09), theorem 1; [Kumar01](sources.md#kumar01); [Shepherd06](sources.md#shepherd06); [Frechette15](sources.md#frechette15); [Racke02](sources.md#racke02) | the same | `topology.TestPacked`, `topology.TestTreesAgainstAllTraffic`, `topology.TestRadix64Damaged` |
 | T from below, by shortest ways | Taken: two solutions of a known dual | [TowlesDally02](sources.md#towlesdally02); [Towles03](sources.md#towles03), 3.2 | the same | `topology.TestSpreadBeatsTrees` |
 | Bisection bandwidth, by terminals | Taken; how an odd number and the switches are treated is ours | [Merchant25](sources.md#merchant25), background | `topology.Fabric.Bisection` | `topology.TestAgainstBruteForce`, `topology.TestHalf` |

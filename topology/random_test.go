@@ -20,6 +20,7 @@ func within(t *testing.T, what string, b Bracket, truth *big.Rat, p Parts) {
 }
 
 func TestAgainstBruteForce(t *testing.T) {
+	t.Parallel()
 	for part := range uint64(4) {
 		t.Run(fmt.Sprint(part), func(t *testing.T) {
 			t.Parallel()

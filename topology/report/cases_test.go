@@ -161,8 +161,8 @@ func TestLines(t *testing.T) {
 		{"switches of one level", []string{up5, `{a: "leaf-{3..8}/p5", b: "spine-1/p{3..8}"}` +
 			"\n  - {a: leaf-1/p5, b: leaf-2/p5}"},
 			nil, []string{"blocking factor|4:3 at leaf-1, leaf-2\n",
-				"worst-case throughput|at least 1/4, at most 1 (from below by the largest channel load with traffic " +
-					"spread over shortest",
+				"worst-case throughput|at least 1/4, at most 7/8 at leaf-1, leaf-2, leaf-3, leaf-4 (from below by the largest " +
+					"channel load with traffic spread over shortest",
 				"does not fit|a cable between switches of one level: leaf-1/p5 to leaf-2/p5\n", "intended|shape fat-tree: no "}},
 		{"ports taken by others", []string{up5, `{a: "leaf-{3..8}/p5", b: "spine-1/p{3..8}"}` +
 			"\n  - {a: leaf-2/p4, b: spine-1/p1}",

@@ -202,6 +202,7 @@ func (d dumps) keep(t *testing.T, name string) {
 // TestOpenSM looks at the runs that are kept, or, where the environment names the programs, at new ones.
 // FLIGHTPATH_KEEP_RUNS=1 keeps those.
 func TestOpenSM(t *testing.T) {
+	t.Parallel()
 	programs := findPrograms()
 	for _, r := range runs {
 		t.Run(r.name, func(t *testing.T) {

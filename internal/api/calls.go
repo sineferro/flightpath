@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/flightpath/internal/site"
-	"github.com/sineferro/flightpath/operator"
 )
 
 const (
@@ -43,12 +43,6 @@ type (
 		site.State
 		StandIns map[string][]string `json:"standIns" doc:"What is assumed of each kind of network, in fixed words."`
 	}
-	happened struct {
-		Run     string       `json:"run" doc:"The run of the numbers. Where it is another than before, read all anew."`
-		Changes []site.Event `json:"changes" doc:"The events, in the order of their numbers."`
-		Seq     uint64       `json:"seq" doc:"The number to go on from, as the next 'after'."`
-		Whole   bool         `json:"whole" doc:"Whether none after 'after' was dropped, and it is not past the last."`
-	}
 	trust struct {
 		Valid bool     `json:"valid" doc:"Whether nothing speaks against the run."`
 		Why   []string `json:"why" doc:"Why the run is not valid, in fixed words."`
@@ -67,15 +61,6 @@ type (
 	schedule struct {
 		Now     time.Time    `json:"now" doc:"The time."`
 		Entries []site.Entry `json:"entries" doc:"The acts that are under way or wait, the next one first."`
-	}
-)
-
-// What the path and the query have.
-type (
-	ofChanges struct {
-		After uint64            `query:"after" doc:"The number of the last event that was read. Without it, 0."`
-		Max   int               `query:"max" default:"1000" doc:"How many to give at most." minimum:"1" maximum:"10000"`
-		Wait  operator.Duration `query:"wait" doc:"How long to wait for one if there is none: '1m' at most."`
 	}
 )
 
@@ -114,7 +99,7 @@ func (s *server) calls() []operator.Call {
 				"what is assumed, and whether the run is valid. All of it is of one instant, so the events " +
 				"after `seq` are what changed since.",
 			Do: operator.Gives(func(_ context.Context, _ *struct{}) (status, error) {
-				return status{Site: s.Name, Run: s.run, Scale: 1, State: s.Site.State(), StandIns: s.StandIns}, nil
+				return status{Site: s.Name, Run: s.Site.Run(), Scale: 1, State: s.Site.State(), StandIns: s.StandIns}, nil
 			}),
 		},
 		{
@@ -127,7 +112,8 @@ func (s *server) calls() []operator.Call {
 			Method: "GET", Path: "/v0/changes", ID: "changes", Group: groupRun, Summary: "What changed since",
 			Text: "Gives the events after a number, oldest first. They are numbered from 1 in each run, and at least the " +
 				"newest 10000 are kept. Where `whole` is false, read the status again.",
-			Refuses: refusals("bad-body"), Do: operator.Gives(s.changes),
+			Refuses: refusals("bad-body"),
+			Do:      operator.Changes(s.Site.Changes),
 		},
 		{
 			Method: "POST", Path: "/v0/accept", ID: "accept", Group: groupRun, Summary: "Take the run as it is",
@@ -137,7 +123,7 @@ func (s *server) calls() []operator.Call {
 			Example: `{"run": "RUN", "seq": 42}`, Refuses: refusals("bad-body", "other-run"),
 			Do: operator.Gives(func(_ context.Context, in *operator.Body[acceptBody]) (trust, error) {
 				b := in.Body
-				if b.Run != s.run {
+				if b.Run != s.Site.Run() {
 					return trust{}, refused("other-run")
 				}
 				why := s.Site.Accept(b.Seq)
@@ -278,18 +264,4 @@ func onFile[T any](body fileBody, do func(string) (T, error)) (of T, err error) 
 		return of, refused("bad-body")
 	}
 	return do(body.File)
-}
-
-func (s *server) changes(r context.Context, in *ofChanges) (happened, error) {
-	if in.Wait.Duration < 0 || in.Wait.Duration > time.Minute {
-		return happened{}, refused("bad-body")
-	}
-	all, seq, whole := s.Site.After(in.After, in.Max)
-	if len(all) == 0 && whole && in.Wait.Duration > 0 {
-		ctx, cancel := context.WithTimeout(r, in.Wait.Duration)
-		defer cancel()
-		s.Site.Await(ctx, in.After)
-		all, seq, whole = s.Site.After(in.After, in.Max)
-	}
-	return happened{s.run, append([]site.Event{}, all...), seq, whole}, nil
 }

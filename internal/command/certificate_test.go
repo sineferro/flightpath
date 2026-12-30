@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/isolate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -27,7 +29,6 @@ import (
 
 	"github.com/sineferro/flightpath/internal/nmxc/pb"
 	"github.com/sineferro/flightpath/internal/standin"
-	"github.com/sineferro/flightpath/program"
 )
 
 // issued is a certificate and its key, in two files too.
@@ -82,8 +83,8 @@ func authority(t *testing.T) *issued {
 }
 
 func TestServeWithTLS(t *testing.T) {
-	ca := authority(t)
-	server := issue(t, ca, x509.Certificate{IPAddresses: []net.IP{netip.MustParseAddrPort(standin.OwnAddress()).Addr().AsSlice()},
+	ca, at := authority(t), isolate.Loopback()
+	server := issue(t, ca, x509.Certificate{IPAddresses: []net.IP{netip.MustParseAddrPort(at).Addr().AsSlice()},
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
 	// A client is known by a URI alone, as a workload of Kubernetes is.
 	client := x509.Certificate{URIs: []*url.URL{{Scheme: "spiffe", Host: "example", Path: "/client"}},
@@ -99,7 +100,7 @@ func TestServeWithTLS(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := one(t, "nvlink", "nvl", threeHosts("nvl", "NVLink", 2), append(c.more,
-				"--nmxc-cert", server.cert, "--nmxc-key", server.key)...)
+				"--nmxc-listen", at, "--nmxc-cert", server.cert, "--nmxc-key", server.key)...)
 			d.start()
 			for with, answers := range c.answers {
 				config := &tls.Config{RootCAs: x509.NewCertPool()}
@@ -144,22 +145,21 @@ func TestCertificateFiles(t *testing.T) {
 	args := []string{"nvlink", networkFile(t, "nvl.yaml", threeHosts("nvl", "NVLink", 2)), "--dir", t.TempDir()}
 	for _, c := range []struct {
 		cert, key, ca string
-		code          program.Code
 		file, says    string
 	}{
-		{good.cert, "", "", program.Usage, "", "[nmxc-cert nmxc-key]"},
-		{"", good.key, "", program.Usage, "", "[nmxc-cert nmxc-key]"},
-		{"", "", good.cert, program.Usage, "", "--nmxc-client-ca: it is for a server that has a certificate"},
-		{nowhere, good.key, "", program.Usage, nowhere, "no such file"},
-		{broken, good.key, "", program.Usage, broken, "a certificate in"},
-		{good.key, good.key, "", program.Usage, good.key, "no certificate"},
-		{old.cert, old.key, "", program.Usage, old.cert, "expired"},
-		{good.cert, nowhere, "", program.Usage, nowhere, "no such file"},
-		{good.cert, other.key, "", program.Usage, other.key, "does not match"},
-		{good.cert, good.key, nowhere, program.Usage, nowhere, "no such file"},
-		{good.cert, good.key, broken, program.Usage, broken, "a certificate in"},
-		{good.cert, good.key, good.key, program.Usage, good.key, "no certificate"},
-		{good.cert, good.key, bundle, program.Usage, bundle, "expired"},
+		{good.cert, "", "", "", "[nmxc-cert nmxc-key]"},
+		{"", good.key, "", "", "[nmxc-cert nmxc-key]"},
+		{"", "", good.cert, "", "--nmxc-client-ca: it is for a server that has a certificate"},
+		{nowhere, good.key, "", nowhere, "no such file"},
+		{broken, good.key, "", broken, "a certificate in"},
+		{good.key, good.key, "", good.key, "no certificate"},
+		{old.cert, old.key, "", old.cert, "expired"},
+		{good.cert, nowhere, "", nowhere, "no such file"},
+		{good.cert, other.key, "", other.key, "does not match"},
+		{good.cert, good.key, nowhere, nowhere, "no such file"},
+		{good.cert, good.key, broken, broken, "a certificate in"},
+		{good.cert, good.key, good.key, good.key, "no certificate"},
+		{good.cert, good.key, bundle, bundle, "expired"},
 	} {
 		line := args[:len(args):len(args)]
 		for flag, path := range map[string]string{"--nmxc-cert": c.cert, "--nmxc-key": c.key, "--nmxc-client-ca": c.ca} {
@@ -172,7 +172,7 @@ func TestCertificateFiles(t *testing.T) {
 		var stderr strings.Builder
 		code := run(ctx, line, writer(func(b []byte) { cancel() }), &stderr)
 		cancel()
-		if got := stderr.String(); code != c.code || !strings.Contains(got, c.file) || !strings.Contains(got, c.says) {
+		if got := stderr.String(); code != program.Usage || !strings.Contains(got, c.file) || !strings.Contains(got, c.says) {
 			t.Errorf("%+v: %d, %q", c, code, got)
 		}
 	}

@@ -21,6 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/infiniband/wire"
 	"github.com/sineferro/flightpath/internal/partition"
@@ -183,7 +186,7 @@ func (c *aCard) send(to uint16, text string) {
 
 func (c *aCard) gets(text string) {
 	c.Helper()
-	p := standin.Wait(c, text, c.got)
+	p := await.Within(c, c.got, text)
 	if !bytes.Contains(p.Payload, []byte(text)) {
 		c.Fatalf("it gets %q, want %q", p.Payload[8:30], text)
 	}
@@ -204,27 +207,7 @@ type lab struct {
 }
 
 // record is a log that is read while it is written.
-type record struct {
-	mu      sync.Mutex
-	text    strings.Builder
-	changed chan struct{}
-}
-
-func (r *record) Write(b []byte) (int, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	close(r.changed)
-	r.changed = make(chan struct{})
-	return r.text.Write(b)
-}
-
-func (r *record) read() (string, <-chan struct{}) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.text.String(), r.changed
-}
-
-func (r *record) String() string { s, _ := r.read(); return s }
+type record struct{ await.Output }
 
 // lines are those with all of the words.
 func (r *record) lines(words ...string) (all []string) {
@@ -239,13 +222,7 @@ func (r *record) lines(words ...string) (all []string) {
 // says waits for a line.
 func (l *lab) says(words ...string) {
 	l.Helper()
-	for {
-		_, changed := l.log.read()
-		if len(l.log.lines(words...)) > 0 {
-			return
-		}
-		standin.Wait(l, fmt.Sprint("a line with ", words), changed)
-	}
+	l.log.Until(l, fmt.Sprint("a line with ", words), func(string) bool { return len(l.log.lines(words...)) > 0 })
 }
 
 // driven has the hub look when tick has it, and ibsim be told of nothing.
@@ -291,7 +268,7 @@ func newLab(t *testing.T, change func(*lab)) *lab {
 	f, err := New(Config{Ibsim: "/", Umad2sim: "/", OpenSM: "/", Dir: t.TempDir(), Speed: "NDR",
 		Manager: fabric.End{Enclosure: "a", Port: "hca0"}, Adapter: adapterPorts, SwitchPort: switchPorts,
 		// The cards of a test that runs beside this one have the same GUIDs, and would join at a port that one of theirs had.
-		Data: Data{Listen: standin.OwnAddress(), Ports: dataPorts(t, "a/hca0", "b/hca0", "c/hca0")}}, m.links)
+		Data: Data{Listen: isolate.Loopback(), Ports: dataPorts(t, "a/hca0", "b/hca0", "c/hca0")}}, m.links)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +286,7 @@ func newLab(t *testing.T, change func(*lab)) *lab {
 
 func (l *lab) join() {
 	l.Helper()
-	l.log = &record{changed: make(chan struct{})}
+	l.log = new(record)
 	h, leave, err := l.fabric.join(l.Context(), slog.New(slog.NewTextHandler(io.MultiWriter(l.log, l.Output()), nil)))
 	if err != nil {
 		l.Fatal(err)
@@ -416,6 +393,7 @@ func TestCardIsAsThePort(t *testing.T) {
 
 // What is lost on the way to a card, or back, is made good. Once all is as it should be, nothing is set.
 func TestCardIsToldAgain(t *testing.T) {
+	t.Parallel()
 	l := newLab(t, nil)
 	c := newCard(t, uint64(l.node("b/hca0").portGUID()), l.address())
 	c.deaf = 3
@@ -438,6 +416,7 @@ func TestCardIsToldAgain(t *testing.T) {
 }
 
 func TestCardThatTakesNothing(t *testing.T) {
+	t.Parallel()
 	l := newLab(t, nil)
 	c := newCard(t, uint64(l.node("b/hca0").portGUID()), l.address())
 	c.stubborn = true
@@ -532,7 +511,6 @@ func TestStrangeCard(t *testing.T) {
 // Whoever sends names of its own without end does not fill the memory, nor the log.
 func TestStrangersWithoutEnd(t *testing.T) {
 	var said record
-	said.changed = make(chan struct{})
 	h := &hub{log: slog.New(slog.NewTextHandler(&said, nil)), refused: map[uint64]bool{}, foreign: map[netip.AddrPort]bool{}}
 	for i := range maxNodes + 10 {
 		from := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1).To4(), Port: i + 1}
@@ -602,7 +580,7 @@ func TestCardsSend(t *testing.T) {
 		t.Helper()
 		of := fmt.Sprintf("%016x/%d ", l.node("spine-1").guid, 2)
 		for left := packets; left > 0; {
-			said := standin.Wait(t, "the counters", l.counted)
+			said := await.Within(t, l.counted, "the counters")
 			if !strings.HasPrefix(said, of) {
 				continue
 			}
@@ -925,27 +903,27 @@ func TestCardsManage(t *testing.T) {
 	copy(question[8:], []byte{0xaa, 0xbb, 1, 2, 3, 4, 5, 6})
 	c.conn.Write(wire.Management(33, 11, 1, question, c.guid))
 	want := fmt.Sprintf("b/hca0 0021 00000001 00000001 %x", question)
-	if came := standin.Wait(t, "the question", l.came); came != want {
+	if came := await.Within(t, l.came, "the question"); came != want {
 		t.Errorf("ibsim gets\n%s, want\n%s", came, want)
 	}
 	directed := datagram(classDirected, 1, 9)
 	directed[6], directed[7] = 1, 2
 	c.conn.Write(wire.Management(wire.Permissive, wire.Permissive, 0, directed, c.guid))
 	directed[6] = 0
-	if came, want := standin.Wait(t, "the way", l.came), fmt.Sprintf("b/hca0 ffff 00000000 00000000 %x", directed); came != want {
+	if came, want := await.Within(t, l.came, "the way"), fmt.Sprintf("b/hca0 ffff 00000000 00000000 %x", directed); came != want {
 		t.Errorf("ibsim gets\n%s, want\n%s", came, want)
 	}
 	routed := datagram(0x01, 1, 9) // management that goes by a LID, as that of ibportstate
 	c.conn.Write(wire.Management(33, 11, 0, routed, c.guid))
 	want = fmt.Sprintf("b/hca0 0021 00000000 00000000 %x", routed)
-	if came := standin.Wait(t, "the question by LID", l.came); came != want {
+	if came := await.Within(t, l.came, "the question by LID"); came != want {
 		t.Errorf("ibsim gets\n%s, want\n%s", came, want)
 	}
 
 	p := l.ports["b/hca0"]
 	gets := func(dlid, slid uint16, pair uint32, mad []byte) {
 		t.Helper()
-		got := standin.Wait(t, "a datagram", c.got)
+		got := await.Within(t, c.got, "a datagram")
 		if has, _ := got.MAD(); got.DLID != dlid || got.SLID != slid || got.Pair != pair || !bytes.Equal(has, mad) {
 			t.Errorf("it gets %+v\n%x, want\n%x", got, has, mad)
 		}
@@ -954,7 +932,7 @@ func TestCardsManage(t *testing.T) {
 	own := datagram(0x32, 0x81, 7)
 	copy(own[8:], []byte{0, 5, 9, 9, 9, 9, 5, 6})
 	c.conn.Write(wire.Management(44, 11, 1, own, c.guid))
-	standin.Wait(t, "an answer to another", l.came)
+	await.Within(t, l.came, "an answer to another")
 	answer := bytes.Clone(question)
 	answer[3], answer[8], answer[9] = 0x81, 0, 1 // b has the second place
 	l.sockets.send(p, 33, 1, 110, question)      // which could not be delivered

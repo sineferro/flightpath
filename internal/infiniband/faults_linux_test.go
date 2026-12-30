@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/internal/partition"
@@ -56,7 +58,7 @@ func (tr *trial) mends(f fabric.Fault) {
 
 func told(t *testing.T, faults chan []fabric.Fault, want ...fabric.Fault) {
 	t.Helper()
-	if got := standin.Wait(t, "a word of the faults", faults); !reflect.DeepEqual(got, want) {
+	if got := await.Within(t, faults, "a word of the faults"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the faults are %v, want %v", got, want)
 	}
 }
@@ -96,12 +98,12 @@ func TestTroubleOfTheManagerIsNoFault(t *testing.T) {
 	tr.kill(sm)
 	tr.told("X 4")
 	tr.pauses()
-	if err := standin.Wait(t, "the trouble", trouble); !strings.Contains(err.Error(), "ended by itself") {
+	if err := await.Within(t, trouble, "the trouble"); !strings.Contains(err.Error(), "ended by itself") {
 		t.Error(err)
 	}
 	tr.fails(crash, nil) // while it is waited with
 	told(t, faults, crash)
-	if err := standin.Wait(t, "the end of the trouble", trouble); err != nil {
+	if err := await.Within(t, trouble, "the end of the trouble"); err != nil {
 		t.Error(err)
 	}
 	tr.mends(crash)
@@ -111,12 +113,12 @@ func TestTroubleOfTheManagerIsNoFault(t *testing.T) {
 	tr.kill(sm)
 	tr.told("X 4")
 	tr.pauses()
-	if err := standin.Wait(t, "the trouble", trouble); err == nil {
+	if err := await.Within(t, trouble, "the trouble"); err == nil {
 		t.Error("it is told of none")
 	}
 	tr.again <- time.Time{}
 	tr.opensm().say("SUBNET UP\n")
-	if err := standin.Wait(t, "the end of the trouble", trouble); err != nil {
+	if err := await.Within(t, trouble, "the end of the trouble"); err != nil {
 		t.Error(err)
 	}
 }
@@ -288,10 +290,10 @@ func TestAPanicOfTheHubIsHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	newCard(t, 0x1234, h.conn.LocalAddr().String()).connect()
-	standin.Wait(t, "the end of all", ctx.Done())
+	await.Within(t, ctx.Done(), "the end of all")
 	left := make(chan struct{})
 	go func() { leave(); close(left) }()
-	standin.Wait(t, "the end of the hub", left)
+	await.Within(t, left, "the end of the hub")
 	if err := group.Err(); !errors.Is(err, held.ErrPanic) {
 		t.Error(err)
 	}
@@ -317,6 +319,7 @@ func TestFabricsAreApart(t *testing.T) {
 
 // Once it has settled, ibsim was told already, however the change and the turns of Serve fall.
 func TestSettle(t *testing.T) {
+	t.Parallel()
 	tr := serve(t, triedCables)
 	tr.opensm().say("SUBNET UP\n")
 	tr.isUp()

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/testing/reference"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -19,7 +20,6 @@ import (
 
 	"github.com/sineferro/flightpath/internal/nmxc/pb"
 	"github.com/sineferro/flightpath/internal/partition"
-	"github.com/sineferro/flightpath/internal/reference"
 )
 
 const nmxcText = `# NMX-C
@@ -102,7 +102,7 @@ func TestReference(t *testing.T) {
 	}
 	slices.Sort(has)
 	slices.Sort(lacks)
-	reference.Is(t, "nmxc.md", reference.Header+fmt.Sprintf(nmxcText, pb.NMX_Controller_ServiceDesc.ServiceName,
+	reference.Matches(t, "nmxc.md", fmt.Sprintf(nmxcText, pb.NMX_Controller_ServiceDesc.ServiceName,
 		strings.Join(has, ""), strings.Join(lacks, "")))
 }
 

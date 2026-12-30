@@ -97,8 +97,18 @@ of the terminals in X, I those of all, and need(X) = min(I(X), I - I(X)) is the 
 
 **T, from above.** For disjoint sets A and B of terminals with flow F between them: T <= F / min(I(A), I(B)). *Proof.* There is an
 admissible matrix that sends min(I(A), I(B)) from A to B, and no more than F of it arrives. [] The cuts that are looked at are
-each leaf and each subtree against the rest, and each two of these against each other, the narrowest first. The narrowest found is
-named.
+each leaf and each subtree against the rest, each two of these against each other, the narrowest first, and then the halves that
+`Bisection` tries. The narrowest found is named.
+
+Two halves A and B may share a switch s, and a cut is named by whole switches. So s is put with A, with B and on neither side, and
+one of these three cuts is as narrow as the halves. *Proof.* Take a least cut between A and B, of capacity F, and a <= I(A) and
+b <= I(B), the rates of the terminals of A and of B at s. F <= min(I(A), I(B)), as the terminals of one side can be cut off
+themselves. If s is on the side of A, the b is a part of F. With all terminals of s in A the same cut has the capacity F - b, and
+the smaller side at least min(I(A), I(B)) - b. A fraction of at most 1 does not grow if the same is taken from both its parts, so
+the share is at most what it was. If s is on the side of B the same holds with a. For `UpDown` s is two nodes, and there is a
+third case, in which the terminals of A at s and those of B at s are all cut off, a + b of F. Without them the capacity is
+F - a - b and the smaller side at least min(I(A), I(B)) - a - b. The fourth would cut the arc without limit. If nothing is left of
+a side, F was all of it, and the share 1. [] This is ours, and we did not look for it in print.
 
 **T, from below, theorem 1: trees.** Let Z be the least subtree that holds all terminals. A *tree* is a top of Z, then a top of
 each part of Z (the subtrees that the top has joined) that has a cable to it, and so on down to the terminals. So it has one

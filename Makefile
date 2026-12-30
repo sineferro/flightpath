@@ -15,7 +15,7 @@ STAMP     = $(shell scripts/version.sh 2>/dev/null)
 ## build: every package, and the program as ./flightpath
 build:
 	$(GO) build ./...
-	$(GO) build -ldflags '-X github.com/sineferro/flightpath/program.stamped=$(STAMP)' -o ./flightpath .
+	$(GO) build -ldflags '-X main.stamped=$(STAMP)' -o ./flightpath .
 
 ## test: every test. Those on real programs are skipped where the environment names none
 test:

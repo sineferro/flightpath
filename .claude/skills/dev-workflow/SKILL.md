@@ -21,7 +21,6 @@ description: Use when changing flightpath's Go code, its tests, its generated re
 - An option of a command: `internal/command`, then `make reference`.
 - A call of an API: its entry in the table of calls (`internal/api/calls.go`, `internal/ufm`), then `make reference`. Parliament
   has the calls of `internal/api` too, by code of its own, and a test there compares the documents: say what it has to change.
-- `operator` and `program`: parliament makes its own API and its own command line with them, so its references may change too.
 - A key of a network's file: `topology/cabling/file.go` and `docs/reference/network-file.md`.
 - A limit: `docs/bounds.md`.
 - What is assumed of a real network: `docs/stand-ins.md`.

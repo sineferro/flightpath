@@ -20,6 +20,7 @@ func of(p topology.Parts, told map[string]string) parts { return parts{p, told} 
 
 // All figures worked by hand from the definitions.
 func TestExamples(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		parts
 		shape         Shape
@@ -70,7 +71,7 @@ func TestExamples(t *testing.T) {
 			parts:  of(plus(2, 2, 2, 2, 5)),
 			shape:  Shape{Plus: true, Terminals: 2, Routers: 2, Spines: 2, Trunk: 1, Global: 2, Least: 1, Most: 1},
 			local:  "1",
-			global: "1", throughput: "5/9..5/8", pair: "1/4", pairAny: "5/9..1", all: "1/4", allAny: "5/9..5/8",
+			global: "1", throughput: "5/9..3/5", pair: "1/4", pairAny: "5/9..1", all: "1/4", allAny: "5/9..5/8",
 			hops:      []topology.HopCount{{Switches: 1, Pairs: 10}, {Switches: 3, Pairs: 20}, {Switches: 4, Pairs: 160}},
 			bisection: "6",
 		},

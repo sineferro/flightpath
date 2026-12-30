@@ -14,8 +14,9 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/standin"
 )
 
 // talk is a console with something at its other end that answers each line, after what it says unasked.
@@ -46,7 +47,7 @@ func talk(t *testing.T, unasked string, answer func(line string) string) console
 			}
 		}
 	}()
-	t.Cleanup(func() { in.Close(); out.Close(); standin.Wait(t, "the end of ibsim", over); commands.Close() })
+	t.Cleanup(func() { in.Close(); out.Close(); await.Within(t, over, "the end of ibsim"); commands.Close() })
 	return console{in: in, out: out, limit: time.Minute}
 }
 

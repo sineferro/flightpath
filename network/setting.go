@@ -5,11 +5,11 @@ package network
 import (
 	"path/filepath"
 
-	"github.com/sineferro/flightpath/internal/credentials"
+	"github.com/sineferro/libhootl/files/secret"
 )
 
 // ErrExposed is the file of a secret that others than its owner can read or write.
-var ErrExposed = credentials.ErrOpen
+var ErrExposed = secret.ErrOpen
 
 // SettingError is what is wrong with one setting of a network. The name is that in the Settings of its kind, as ufm.tokenFile.
 // Whoever has the settings from a person says it as that person wrote it.

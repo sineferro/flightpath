@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"math/rand/v2"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sineferro/flightpath/topology"
@@ -208,6 +209,7 @@ func TestThree(t *testing.T) {
 }
 
 func TestDragonfly(t *testing.T) {
+	t.Parallel()
 	for _, d := range []dragonfly.Design{
 		{Groups: 9, Routers: 4, Terminals: 2, Trunk: 1, Global: 2},
 		{Groups: 3, Routers: 2, Terminals: 1, Trunk: 1, Global: 2},
@@ -225,8 +227,16 @@ const anyPlans = uint64(600)
 
 // Any parameters: the cables that are laid are worth what the plan says.
 func TestAnyPlan(t *testing.T) {
-	two, three, flies, planes := 0, 0, 0, 0
-	for seed := range anyPlans {
+	t.Parallel()
+	var two, three, flies, planes atomic.Int64
+	t.Cleanup(func() {
+		t.Logf("%d of two tiers, %d of three, %d dragonflies", two.Load(), three.Load(), flies.Load())
+		if two.Load() < 150 || three.Load() < 50 || flies.Load() < 300 || planes.Load() < 50 {
+			t.Errorf("only %d of two tiers, %d of three, %d dragonflies, %d with planes", two.Load(), three.Load(), flies.Load(),
+				planes.Load())
+		}
+	})
+	inParts(t, anyPlans, func(t *testing.T, seed uint64) {
 		r := rand.New(rand.NewPCG(seed, 7))
 		w := rails.Want{Radix: 4 + r.IntN(45), Rails: 2 + r.IntN(7), Hosts: 1 + r.IntN(90), OnLeaf: 1 + r.IntN(2),
 			Blocking: big.NewRat(1+r.Int64N(4), 1+r.Int64N(3)), Planes: r.IntN(4), Equal: r.IntN(2) == 0}
@@ -234,20 +244,20 @@ func TestAnyPlan(t *testing.T) {
 			w.Group = 1 + r.IntN(20)
 		}
 		if p, err := rails.Two(w); err == nil {
-			two++
-			planes += min(w.Planes/2, 1)
+			two.Add(1)
+			planes.Add(int64(min(w.Planes/2, 1)))
 			holdTwo(t, w, p)
 		}
 		w.Radix, w.Blocking, w.Equal, w.Group = 4+r.IntN(13), one, false, 1+r.IntN(6)
 		pod := 1 + r.IntN(6)
 		if p, err := rails.Three(w, pod); err == nil {
-			three++
+			three.Add(1)
 			holdThree(t, w, pod, p)
 		}
 		d := dragonfly.Design{Groups: 2 + r.IntN(12), Routers: 2 + r.IntN(6), Spines: r.IntN(2) * (1 + r.IntN(5)),
 			Terminals: 1 + r.IntN(5), Trunk: 1 + r.IntN(3), Global: 1 + r.IntN(6)}
 		if _, err := d.Figures(); err == nil {
-			flies++
+			flies.Add(1)
 			holdDragonfly(t, d)
 		} else if !errors.Is(err, topology.ErrInput) {
 			t.Errorf("%+v: %v", d, err)
@@ -255,9 +265,18 @@ func TestAnyPlan(t *testing.T) {
 		if t.Failed() {
 			t.Fatalf("seed %d", seed)
 		}
-	}
-	t.Logf("%d of two tiers, %d of three, %d dragonflies", two, three, flies)
-	if two < 150 || three < 50 || flies < 300 || planes < 50 {
-		t.Errorf("only %d of two tiers, %d of three, %d dragonflies, %d with planes", two, three, flies, planes)
+	})
+}
+
+// inParts does f for each seed below n, several at a time.
+func inParts(t *testing.T, n uint64, f func(t *testing.T, seed uint64)) {
+	const parts = 8
+	for part := range uint64(parts) {
+		t.Run(fmt.Sprint(part), func(t *testing.T) {
+			t.Parallel()
+			for seed := part; seed < n; seed += parts {
+				f(t, seed)
+			}
+		})
 	}
 }

@@ -10,12 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
-	"time"
+
+	"github.com/sineferro/libhootl/process/group"
 
 	"github.com/sineferro/flightpath/internal/held"
 )
@@ -25,44 +24,25 @@ const (
 	maxLine = 64 << 10 // a longer one is in the file alone. OpenSM's have 4 KiB at most
 	maxTail = 4 << 10  // of the log, where the reason for an end is looked for
 	maxSaid = 512      // of a line, in an error
-
-	endsIn = time.Second // after a program, what it started and left with its log
 )
 
 // program is one that runs until it is stopped, or ends by itself.
 type program struct {
 	cmd  *exec.Cmd
+	all  *group.Group // with what it started
 	log  *log
-	done chan struct{} // closed when it has ended
+	done <-chan struct{} // closed when it has ended
 }
-
-// errStart is a program of which nobody knows whether it was started, after a panic.
-var errStart = errors.New("the program was not started")
 
 // run starts a program that ends with this process. What it writes to stderr goes to its log. What it started itself ends after
 // it, but not where this process is killed.
 func run(cmd *exec.Cmd, l *log) (*program, error) {
-	tether(cmd)
-	cmd.Stderr, cmd.WaitDelay = l, endsIn
-	p := &program{cmd: cmd, log: l, done: make(chan struct{})}
-	started := make(chan error, 2)
-	l.group.Go(func() {
-		defer close(p.done)
-		defer func() { started <- errStart }() // is read only where nothing else came
-		// The kernel ends the program with the thread that started it, not with the process, so the thread has to stay.
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-		err := cmd.Start()
-		started <- err
-		if err == nil {
-			cmd.Wait() //nolint:errcheck // ended has it from the state
-			p.kill()
-		}
-	})
-	if err := <-started; err != nil {
+	cmd.Stderr = l
+	all, err := group.Start(cmd, group.Killed)
+	if err != nil {
 		return nil, err
 	}
-	return p, nil
+	return &program{cmd, all, l, all.Done()}, nil
 }
 
 // environ is this process's own, without what would lead ibsim's library to another ibsim.
@@ -72,16 +52,10 @@ func environ() []string {
 	})
 }
 
+// stop ends what the program started too. Where it is a script, the one that matters is its child.
 func (p *program) stop() {
-	if !closed(p.done) {
-		p.kill()
-	}
+	p.all.Kill()
 	<-p.done
-}
-
-// kill ends the program's group. Where the program is a script, the one that matters is its child.
-func (p *program) kill() {
-	syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL) //nolint:errcheck // it may have ended
 }
 
 // ended is the error of a program that was not to end.

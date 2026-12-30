@@ -14,10 +14,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/api/validity"
+	"github.com/sineferro/libhootl/clock/duration"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/flightpath/operator"
 )
 
 // Member is one network of a site.
@@ -52,16 +55,13 @@ type Site struct {
 
 	mu      sync.Mutex // held after turn, and never for long
 	seen    view
-	events  []Event
-	last    uint64
-	told    chan struct{} // closed once there is another event
-	doing   int           // the number of the act that is being done, 0 for one that did not wait
+	log     *eventlog.Log[Event]
+	doing   int // the number of the act that is being done, 0 for one that did not wait
 	waiting []Waiting
 	current *Waiting      // of those that waited, the one that is being done
 	given   int           // the last number of an act
 	stirred chan struct{} // has one where waiting is another
-	doubts  map[string]uint64
-	before  map[string]bool
+	doubts  validity.Reasons
 	unkept  bool // the last store failed
 
 	storing sync.Mutex // held before mu
@@ -76,8 +76,9 @@ func New(ctx context.Context, c Config) *Site {
 	if c.Log == nil {
 		c.Log = slog.New(slog.DiscardHandler)
 	}
-	s := &Site{Config: c, begun: c.Clock.Now(), turn: make(chan struct{}, 1), told: make(chan struct{}),
-		stirred: make(chan struct{}, 1), doubts: map[string]uint64{}, before: map[string]bool{}}
+	s := &Site{Config: c, begun: c.Clock.Now(), turn: make(chan struct{}, 1),
+		log:     eventlog.New(kept, func(e *Event, seq uint64) { e.Seq = seq }),
+		stirred: make(chan struct{}, 1)}
 	s.group, s.ctx = held.New(ctx)
 	s.seen = s.see()
 	if c.From != nil {
@@ -190,7 +191,7 @@ type LinkAct struct {
 	Link  string             `json:"link" doc:"The link, by its name, which is its 'a' end."`
 	To    *string            `json:"to,omitempty" doc:"The port for the plug of the 'b' end, as 'enclosure/port'."`
 	Loss  *float64           `json:"loss,omitempty" doc:"The part of the frames to lose, each way." minimum:"0" maximum:"1"`
-	Delay *operator.Duration `json:"delay,omitempty" doc:"How long a frame takes, each way: '1h' at most."`
+	Delay *duration.Duration `json:"delay,omitempty" doc:"How long a frame takes, each way: '1h' at most."`
 }
 
 // FeedAct switches the power of an enclosure.

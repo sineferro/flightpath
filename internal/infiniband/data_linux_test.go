@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/standin"
 )
@@ -57,7 +59,7 @@ func simSockets(t *testing.T, f *Fabric) *sockets {
 	s.replies = control
 	over := make(chan struct{})
 	go func() { defer close(over); s.control(control) }()
-	t.Cleanup(func() { control.Close(); standin.Wait(t, "the sockets' end", over) })
+	t.Cleanup(func() { control.Close(); await.Within(t, over, "the sockets' end") })
 	return s
 }
 

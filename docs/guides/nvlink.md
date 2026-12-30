@@ -100,9 +100,11 @@ in `--dir`. The file has a format number, and flightpath refuses another format.
   cable here.
 - **Which port is whose** follows from the port's name. For example, `tray-3/gpu0-nvlink1` belongs to GPU 0 of `tray-3`.
 - **A GPU's fabric id** is `Oem.Nvidia.MNNVLinkTopology.IBGUID` of its Processor in Redfish, which has the Id `GPU_0` for GPU 0.
-  Flightpath reads the BMCs in the background: at its start, and each time that the power of an enclosure comes back. If a read
-  fails or has no id, flightpath tries again, first after 1 s and then after longer pauses, of 10 s at most. It keeps the ids
-  that it has.
+  Flightpath reads the BMCs in the background: at its start, and each time that the power of an enclosure comes back. So after
+  you swap a GPU, turn the power of its enclosure off and on in flightpath. Inside parliament that is not needed: there
+  flightpath also reads a BMC again when a part of the enclosure was swapped, got other numbers or was restored. If a read fails
+  or has no id, flightpath tries again, first after 1 s and then after longer pauses, of 10 s at most. It keeps the ids that it
+  has.
 
 A request never waits for a BMC. Until flightpath knows the id of a GPU, the list has that GPU with the id 0 and an unknown
 health. The health of its compute node is then unknown too. You cannot put such a GPU into a partition yet, so ask again later.

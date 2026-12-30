@@ -20,7 +20,7 @@ const asMain = "FLIGHTPATH_TEST_AS_MAIN"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(asMain) != "" {
-		os.Exit(Main())
+		os.Exit(Main(""))
 	}
 	// The guides name their files from the root.
 	if err := os.Chdir("../.."); err != nil {

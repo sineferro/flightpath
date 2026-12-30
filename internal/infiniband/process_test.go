@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/internal/standin"
 )
@@ -131,7 +133,7 @@ func TestAPanicOverALineIsHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	standin.Wait(t, "the end of the program", p.done)
+	await.Within(t, p.done, "the end of the program")
 	if _, err := l.Write([]byte("a line\n")); err != nil || !errors.Is(g.Err(), held.ErrPanic) {
 		t.Error(err, g.Err())
 	}
@@ -163,7 +165,7 @@ func TestStopEndsWhatAProgramStarted(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			child := standin.Wait(t, "the child", children)
+			child := await.Within(t, children, "the child")
 			defer func() {
 				if t.Failed() {
 					exec.Command("kill", child).Run()
@@ -172,7 +174,7 @@ func TestStopEndsWhatAProgramStarted(t *testing.T) {
 			if name == "it waits" {
 				go p.stop()
 			}
-			standin.Wait(t, "the end of the program", p.done)
+			await.Within(t, p.done, "the end of the program")
 			held.SetReadDeadline(time.Now().Add(standin.Limit))
 			if _, err := held.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 				t.Error("the child stays:", err)

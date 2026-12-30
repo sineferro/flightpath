@@ -10,11 +10,12 @@ import (
 	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/flightpath/operator"
 )
 
 // pages is a whole address, as the document is read here and as the program serves it.
@@ -39,8 +40,8 @@ func (s *server) api() *operator.API {
 			License: &huma.License{Name: "Apache-2.0", Identifier: "Apache-2.0"}},
 		Token:  "The token of the file that `flightpath serve` names as `tokenFile`.",
 		Groups: groups, Calls: s.calls(), Names: names, Words: words, Mend: mend,
-		Refusal: operator.Refusal{}, Refuse: refuse,
-		Write: s.write,
+		Refuse: refuse,
+		Write:  s.write,
 	})
 }
 
@@ -54,9 +55,9 @@ func (s *server) write(w io.Writer, v any) error {
 
 // names are for types whose own name says too little.
 var names = map[reflect.Type]string{
-	reflect.TypeFor[operator.Refusal](): "Reason",
-	reflect.TypeFor[happened]():         "Changes",
-	reflect.TypeFor[trust]():            "Validity",
+	reflect.TypeFor[operator.Refusal]():             "Reason",
+	reflect.TypeFor[eventlog.Changes[site.Event]](): "Changes",
+	reflect.TypeFor[trust]():                        "Validity",
 }
 
 func texts[T ~string](all []T) (words []string) {

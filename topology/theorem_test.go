@@ -321,6 +321,7 @@ func TestAboveAndBelow(t *testing.T) {
 }
 
 func TestRelations(t *testing.T) {
+	t.Parallel()
 	compared := 0
 	for seed := range uint64(300) {
 		r := rand.New(rand.NewPCG(seed, 4))
@@ -415,4 +416,74 @@ func report(f *Fabric) string {
 		s += fmt.Sprintln(f.Blocking(name)) + fmt.Sprintln(f.Radix(name))
 	}
 	return s
+}
+
+// Two halls with one cable between them are parted by no leaf and no subtree alone, but by their halves.
+func TestHalvesAreCuts(t *testing.T) {
+	var halls Parts
+	for _, hall := range []string{"a", "b"} {
+		p := alike(times(4, 4), 2, 2)
+		for i := range p.Switches {
+			p.Switches[i].Name = hall + p.Switches[i].Name
+		}
+		for i := range p.Links {
+			p.Links[i].A, p.Links[i].B = hall+p.Links[i].A, hall+p.Links[i].B
+		}
+		for i := range p.Terminals {
+			p.Terminals[i].Name, p.Terminals[i].Switch = hall+p.Terminals[i].Name, hall+p.Terminals[i].Switch
+		}
+		halls.Switches = append(halls.Switches, p.Switches...)
+		halls.Links = append(halls.Links, p.Links...)
+		halls.Terminals = append(halls.Terminals, p.Terminals...)
+	}
+	halls.join("as1", "bs1", 1, one)
+	tp, err := build(t, halls).Throughput(AnyWay)
+	bracket(t, "two halls", tp.Bracket, err, "1/16") // 16 terminals may send to the others over one cable
+	of := slices.Sorted(slices.Values(tp.Cut.Of))
+	if !slices.Equal(of, []string{"al1", "al2", "al3", "al4"}) || tp.Cut.Against != nil {
+		t.Errorf("the narrowest place: %+v", tp.Cut)
+	}
+
+	var ring Parts // of which each half has two cables to the other
+	for i := range 40 {
+		ring.add(fmt.Sprint(i), 0, 1, one)
+		ring.join(fmt.Sprint(i), fmt.Sprint((i+1)%40), 1, one)
+	}
+	tp, err = build(t, ring).Throughput(AnyWay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "a ring, at most", tp.High, "1/10")
+}
+
+// What the bisection proves of the throughput is never better than what that says itself, also where its halves share a switch.
+func TestNoHalfIsNarrower(t *testing.T) {
+	t.Parallel()
+	shared := 0
+	for seed := range uint64(3000) {
+		f := build(t, anyFabric(rand.New(rand.NewPCG(seed, 9))))
+		for _, w := range []Ways{AnyWay, UpDown} {
+			tp, err := f.Throughput(w)
+			if err != nil {
+				continue
+			}
+			g, _ := f.graph(w)
+			var all []subtree
+			if f.levelled() == nil {
+				all = f.forest().all
+			}
+			for _, order := range f.orders(all) {
+				a, rest := f.half(order)
+				if l := f.between(g, a, rest); l.Share().Cmp(tp.High) < 0 {
+					t.Errorf("seed %d, ways %d: at most %v, and two halves have %v", seed, w, tp.High, l.Share())
+				}
+				if slices.ContainsFunc(order, func(s int32) bool { return a[s] > 0 && rest[s] > 0 }) {
+					shared++
+				}
+			}
+		}
+	}
+	if shared < 100 {
+		t.Errorf("only %d halves share a switch", shared)
+	}
 }

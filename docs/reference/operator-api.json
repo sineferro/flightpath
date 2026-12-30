@@ -91,6 +91,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "at": {
@@ -300,12 +301,12 @@
       "Due": {
         "properties": {
           "due": {
-            "description": "The instant that it is for.",
+            "description": "The instant at which it will be done.",
             "format": "date-time",
             "type": "string"
           },
           "id": {
-            "description": "The number to take it back by.",
+            "description": "The number of the act. Take it back by that.",
             "type": "integer"
           }
         },
@@ -376,6 +377,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "error": {
@@ -579,6 +581,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "loss": {
@@ -639,6 +642,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "link": {
@@ -843,6 +847,10 @@
       },
       "Reason": {
         "properties": {
+          "detail": {
+            "description": "What is wrong, for a person. It is not always there, and its text may change.",
+            "type": "string"
+          },
           "reason": {
             "description": "Why it came to nothing, a fixed word.",
             "type": "string"
@@ -1128,6 +1136,23 @@
               }
             }
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -1204,6 +1229,7 @@
                 "30s"
               ],
               "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+              "patternDescription": "a length of time, such as 30s",
               "type": "string"
             }
           }
@@ -1245,6 +1271,23 @@
                 }
               }
             }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "busy"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `busy`: Too many clients wait already. Try again in a while."
           }
         },
         "summary": "What changed since",
@@ -1341,6 +1384,23 @@
                 }
               }
             }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
@@ -1457,6 +1517,23 @@
                 }
               }
             }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -1591,6 +1668,23 @@
               }
             }
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -1707,6 +1801,23 @@
                 }
               }
             }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -1845,6 +1956,23 @@
               }
             }
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -1953,6 +2081,23 @@
                 }
               }
             }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -2137,6 +2282,23 @@
             },
             "description": "Not Found, with one of these reasons:\n\n- `no-file`: No file can be read there, or none can be made."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -2293,6 +2455,23 @@
               }
             }
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -2366,6 +2545,23 @@
                 }
               }
             }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -2480,6 +2676,23 @@
               }
             },
             "description": "Not Found, with one of these reasons:\n\n- `no-file`: No file can be read there, or none can be made."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {

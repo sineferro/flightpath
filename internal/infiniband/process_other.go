@@ -4,15 +4,9 @@
 
 package infiniband
 
-import (
-	"net"
-	"os/exec"
-	"syscall"
-)
+import "net"
 
 const supported = false
-
-func tether(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
 func countLost(*net.UDPConn) {}
 

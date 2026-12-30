@@ -23,13 +23,8 @@ These packages are for others, and all else is under `internal/`. The first five
 | `nmxc/gpuid` | Where the ids of GPUs are read: a BMC, or the file of them |
 | `api` | The OpenAPI document of `flightpath serve` |
 
-These are for a program that is to be used as `flightpath` is. They know nothing of networks:
-
-| Package | |
-|---|---|
-| `operator` | An operator API and its document, of a table of calls, and a length of time as such an API has it |
-| `program` | A command line: how a command ends, its help, version and completion, and the reference of it |
-| `yamlfile` | A YAML file that people write, by its version and kind, and what is wrong with it, by line and place |
+For a program that is to be used as `flightpath` is, [libhootl](https://github.com/sineferro/libhootl) has `operator`, `program`
+and `yamlfile`: an operator API, a command line and YAML files that people write. They were packages of this module.
 
 These work out what a network is worth, and run nothing:
 

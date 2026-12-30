@@ -14,6 +14,7 @@ import (
 
 // The exact worst case of small ones, by going through all traffic. Neither bound is always reached.
 func TestExactWorstCase(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		parts
 		want     string
@@ -76,6 +77,7 @@ func holds(t *testing.T, d *Dragonfly, exact *big.Rat) {
 
 // Small ones with cables down, moved and doubled, terminals gone and groups told wrongly: the bounds hold the exact figure.
 func TestBoundsOfTheDamaged(t *testing.T) {
+	t.Parallel()
 	for part := range 4 {
 		t.Run(fmt.Sprint(part), func(t *testing.T) {
 			t.Parallel()
@@ -128,6 +130,7 @@ func damage(r *rand.Rand, x *parts) {
 // Every flow between two sets of terminals is at least what the lower bound leaves them, also with unlike rates and with
 // global cables laid anyhow.
 func TestNoFlowIsBelowTheBound(t *testing.T) {
+	t.Parallel()
 	rates := []*big.Rat{one, q("2"), q("1/2"), q("4/3")}
 	for part := range 4 {
 		t.Run(fmt.Sprint(part), func(t *testing.T) {
@@ -182,6 +185,7 @@ func TestNoFlowIsBelowTheBound(t *testing.T) {
 // The bound worked out cable by cable on a whole dragonfly is the formula of its plan, whatever the layout, as long as each
 // router has as many global cables.
 func TestFormulaIsWhatTheCablesSay(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(3, 9))
 	for _, n := range [][5]int{ // p, a, s, h, g
 		{2, 4, 0, 2, 9}, {1, 5, 0, 2, 11}, {3, 4, 0, 3, 5}, {2, 3, 0, 4, 7}, {1, 2, 0, 1, 2}, {5, 6, 0, 1, 7},

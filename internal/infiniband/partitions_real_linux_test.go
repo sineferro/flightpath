@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/infiniband/wire"
 	"github.com/sineferro/flightpath/internal/partition"
@@ -200,7 +202,7 @@ func TestLongAnswerOnTheRealPrograms(t *testing.T) {
 	for number := uint32(1); ; number++ {
 		mad := first
 		if number > 1 {
-			mad = standin.Wait(t, "a segment", a.answers).mad
+			mad = await.Within(t, a.answers, "a segment").mad
 		}
 		flags, length := byte(active), uint32(0)
 		if number == 1 {

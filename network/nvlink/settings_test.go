@@ -4,6 +4,8 @@ package nvlink
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/sineferro/flightpath/network"
@@ -40,5 +42,22 @@ func TestSettings(t *testing.T) {
 	_, err = files.Config("")
 	if of, is := errors.AsType[*network.SettingError](err); files.Check() != nil || !is || of.Setting != "nmxc.cert" {
 		t.Errorf("of files that are not there Check gives %v, and Config %v", files.Check(), err)
+	}
+}
+
+// A key that others can read is refused before anything else of the certificate, and taken by who says so.
+func TestAnOpenKey(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "key"), nil, 0o644); err != nil { //nolint:gosec // which is the case
+		t.Fatal(err)
+	}
+	s := Settings{NMXC: NMXCSettings{Cert: "none", Key: "key"}}
+	for insecure, want := range map[bool]string{false: "nmxc.key", true: "nmxc.cert"} {
+		s.NMXC.InsecureFiles = insecure
+		_, err := s.Config(dir)
+		if of, is := errors.AsType[*network.SettingError](err); !is || of.Setting != want ||
+			errors.Is(err, network.ErrExposed) == insecure {
+			t.Errorf("insecure %t: %v, want it of %s", insecure, err, want)
+		}
 	}
 }

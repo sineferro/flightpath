@@ -18,6 +18,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 )
 
@@ -95,30 +97,12 @@ func cabled(cables ...string) []fabric.Link {
 	return links
 }
 
-// record is a log that is read while it is written.
-type record struct {
-	mu   sync.Mutex
-	text bytes.Buffer
-}
-
-func (r *record) Write(b []byte) (int, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.text.Write(b)
-}
-
-func (r *record) String() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.text.String()
-}
-
 // lab is a fabric that is served in a synctest bubble, so its time is the test's.
 type lab struct {
 	*testing.T
 	f     *Fabric
 	src   *site
-	log   record
+	log   await.Output
 	cards map[string]*card // by port
 	racks []*rack
 	over  chan error

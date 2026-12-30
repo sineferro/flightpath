@@ -109,6 +109,7 @@ func took(t *testing.T, what string, do func()) {
 }
 
 func TestSize(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("some seconds")
 	}

@@ -13,11 +13,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sineferro/libhootl/process/group"
 )
 
 // The dumps in the order in which OpenSM writes them, at the end of each sweep and before it says that the subnet is up.
@@ -178,8 +179,6 @@ func (f *Fabric) levels(ctx context.Context, dir string, topology []byte) error 
 		return err
 	}
 	defer out.Close()
-	runtime.LockOSThread() // as run does
-	defer runtime.UnlockOSThread()
 	for _, m := range adapterLID.FindAllSubmatch(topology, -1) {
 		if err := f.ask(ctx, in, out, string(m[1])); err != nil {
 			return errors.Join(err, os.Remove(path))
@@ -201,12 +200,15 @@ func (f *Fabric) ask(ctx context.Context, in string, out *os.File, lid string) e
 		}
 	})
 	cmd := exec.CommandContext(ctx, f.SAQuery, "--slid", lid, "PR") //nolint:gosec // to run it is the point
-	tether(cmd)
 	cmd.Dir, cmd.Env, cmd.Stdout = in, environ(), out
 	for name, value := range f.Environment() {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
-	if err := cmd.Run(); err != nil {
+	all, err := group.Start(cmd, group.Killed)
+	if err == nil {
+		err = all.Wait()
+	}
+	if err != nil {
 		return errors.Join(context.Cause(ctx), err)
 	}
 	return nil

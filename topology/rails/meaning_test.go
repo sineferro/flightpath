@@ -399,6 +399,7 @@ func smallSite(r *rand.Rand) Site {
 
 // The answer is that of every filling. Where something is missing it may be left open though all say the same, and never more.
 func TestMeaning(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(1, 2))
 	tally := map[string]int{}
 	for n := range 5000 {

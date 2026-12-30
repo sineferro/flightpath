@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
+
+	"github.com/sineferro/libhootl/files/dirlock"
+	"github.com/sineferro/libhootl/files/wholefile"
 )
 
 var (
@@ -47,7 +49,9 @@ type kind[D any] struct {
 type kept[D document[D]] struct {
 	kind kind[D]
 	path string
-	dir  *os.File // its lock is this process's
+	dir  *dirlock.Held
+
+	write func(text string) error // to path, as a whole
 
 	turn chan struct{} // full for one change at a time
 
@@ -64,11 +68,16 @@ func keep[D document[D]](path string, kind kind[D]) (*kept[D], error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
+	dir, err := dirlock.Lock(filepath.Dir(path))
+	if errors.Is(err, dirlock.ErrHeld) {
+		return nil, fmt.Errorf("%w %s: stop it, or give another directory", errTaken, filepath.Dir(path))
+	} else if err != nil {
 		return nil, err
 	}
 	s := &kept[D]{kind: kind, path: path, dir: dir, turn: make(chan struct{}, 1), replaced: make(chan struct{})}
+	s.write = func(text string) error {
+		return wholefile.Replace(path, func(f *os.File) error { _, err := f.WriteString(text); return err })
+	}
 	if err := s.open(); err != nil {
 		dir.Close()
 		return nil, err
@@ -77,13 +86,6 @@ func keep[D document[D]](path string, kind kind[D]) (*kept[D], error) {
 }
 
 func (s *kept[D]) open() error {
-	err := syscall.Flock(int(s.dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) //nolint:gosec // it is small
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return fmt.Errorf("%w %s: stop it, or give another directory", errTaken, s.dir.Name())
-	}
-	if err != nil {
-		return err
-	}
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		s.now = s.kind.empty(heading{format, s.kind.fabric})
@@ -119,22 +121,6 @@ func (s *kept[D]) Close() error {
 	}
 	s.closed = true
 	return s.dir.Close()
-}
-
-// write replaces the file as a whole.
-func (s *kept[D]) write(text string) error {
-	next, err := os.OpenFile(s.path+".new", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = next.WriteString(text)
-	if err := errors.Join(err, next.Sync(), next.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(next.Name(), s.path); err != nil {
-		return err
-	}
-	return s.dir.Sync()
 }
 
 func indented(document any) string {

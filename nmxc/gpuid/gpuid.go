@@ -9,7 +9,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -20,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sineferro/libhootl/files/bounded"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
@@ -275,7 +276,10 @@ func (r *Reader) get(ctx context.Context, b BMC, id string, out any) error {
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return errLogin
 	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(out) != nil {
+	if resp.StatusCode != http.StatusOK {
+		return errRead
+	}
+	if text, err := bounded.Read(resp.Body, maxAnswer); err != nil || json.Unmarshal(text, out) != nil {
 		return errRead
 	}
 	return nil

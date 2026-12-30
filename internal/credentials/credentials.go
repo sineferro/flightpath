@@ -7,39 +7,18 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/sineferro/libhootl/files/secret"
 )
 
-// ErrOpen is the file of a secret that others than its owner can read or write.
-var ErrOpen = errors.New("is open to its group or others")
-
-// Closed gives ErrOpen for the file of a secret that others can read or write, unless insecure takes it all the same.
-func Closed(file string, insecure bool) error {
-	if insecure {
-		return nil
-	}
-	is, err := os.Stat(file)
-	if err != nil {
-		return err
-	}
-	if of, known := is.Sys().(*syscall.Stat_t); !known || !closed(is.Mode(), of.Uid) {
-		return fmt.Errorf("%s %w: chmod 600", file, ErrOpen)
-	}
-	return nil
-}
-
-// Token reads the file of a token, which is closed to others or insecure takes it all the same.
+// Token reads the file of a token that others gave out, so it may be shorter than one of this program's. The file is closed to
+// others, or insecure takes it all the same.
 func Token(file string, insecure bool) (string, error) {
-	if err := Closed(file, insecure); err != nil {
-		return "", err
-	}
-	b, err := os.ReadFile(file)
+	b, err := secret.Files{TakeOpen: insecure}.Read(file, secret.MaxFile)
 	if err != nil {
 		return "", err
 	}
@@ -48,13 +27,6 @@ func Token(file string, insecure bool) (string, error) {
 		return "", fmt.Errorf("there is no token in %s", file)
 	}
 	return token, nil
-}
-
-// closed says whether only its owner reads and writes a file. The group of one that is root's may read it, as Kubernetes has no
-// other way to give a Secret to who is not root.
-func closed(mode fs.FileMode, owner uint32) bool {
-	others := mode.Perm() & 0o077
-	return others == 0 || others == 0o040 && owner == 0
 }
 
 // Clients is the CA that signs the clients' certificates, nil where they need none.

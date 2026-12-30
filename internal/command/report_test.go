@@ -14,8 +14,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+
 	"github.com/sineferro/flightpath/internal/standin"
-	"github.com/sineferro/flightpath/program"
 )
 
 func TestFabricCommand(t *testing.T) {
@@ -55,7 +56,7 @@ func TestFabricCommand(t *testing.T) {
 			"rails: 4\n", "rails: 4\ndeviationAcceptedBy: Kim\n")}, 0,
 			"deviation accepted by: Kim\n", ""},
 		{"accepted for one call", []string{off, "--accepted-by", "a pillar"}, 0, "deviation accepted by: a pillar\n", ""},
-		{"accepted by nobody", []string{off, "--accepted-by", ""}, program.Usage, "", "says who or why"},
+		{"accepted by nobody", []string{off, "--accepted-by", ""}, program.Usage, "", "--accepted-by is given and empty"},
 		{"JSON", []string{off, "--json"}, program.Findings,
 			`{"apiVersion":"flightpath/v0","kind":"FabricReport","networks":[{"name":"off",`,
 			"not as intended"},

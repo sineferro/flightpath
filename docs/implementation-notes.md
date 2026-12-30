@@ -29,10 +29,9 @@ none.
 **Guarantee.** No OpenSM or ibsim stays behind, also where flightpath was killed.
 
 **How.** On Linux the kernel is asked to kill the program when its parent ends. Each program has a process group of its own, and
-`stop` kills the group.
-
-**Trap.** By parent the kernel means the thread that started it. Go ends threads as it likes, so `run` in
-`internal/infiniband/process.go` locks the goroutine to its thread, and stays there until the program has ended.
+`stop` kills the group. libhootl's `process/group` does both, and [its
+notes](https://github.com/sineferro/libhootl/blob/main/docs/implementation-notes.md#a-program-and-all-that-it-started-processgroup)
+say what is easy to get wrong in it.
 
 **Trap.** The kernel kills only what flightpath started itself. Where that is a script that did not `exec`, its child is killed
 with the group by `stop`, and stays where flightpath was killed.
@@ -124,7 +123,7 @@ frames counts too.
 **Guarantee.** Cables that are out and power that is off are so again after a restart, also after a kill.
 
 **How.** `internal/site` writes `kept` before an act is answered. The file is synced, renamed into its place, and the directory
-synced, so there is the old one or the new one.
+synced, so there is the old one or the new one. Its first line has the digest of the rest, so a file that is damaged is refused.
 
 **Trap.** Acts that waited for an instant are dropped, with an event for each, as the time of the site begins anew. If the
 networks' files changed and something was not in order, the run ends with an error: a name may mean another cable now.

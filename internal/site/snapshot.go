@@ -6,28 +6,26 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"io"
 	"io/fs"
-	"maps"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/sineferro/libhootl/clock/duration"
+	"github.com/sineferro/libhootl/files/bounded"
+	"github.com/sineferro/libhootl/files/sealed"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/flightpath/operator"
 )
 
 const (
-	apiVersion   = "flightpath/v0" // of a snapshot, and of what a run keeps
-	snapshotKind = "Snapshot"
-	maxSnapshot  = 1 << 30
-	maxID        = math.MaxInt / 2 // of an act, so that the numbers after it are numbers too
+	maxSnapshot = 1 << 30         // and what a run keeps
+	maxID       = math.MaxInt / 2 // of an act, so that the numbers after it are numbers too
 )
+
+var snapshotForm = sealed.Format{Program: "flightpath", Kind: "Snapshot", Version: 1, Most: maxSnapshot}
 
 // Why there is no snapshot, or no restore of one. Nothing was changed then, but for ErrHalf.
 var (
@@ -42,13 +40,11 @@ var (
 
 type (
 	snapshot struct {
-		APIVersion string           `json:"apiVersion"`
-		Kind       string           `json:"kind"`
-		Cables     []savedCable     `json:"cables"`
-		Power      map[string]bool  `json:"power"`
-		Networks   map[string]saved `json:"networks"`
-		Waiting    []left           `json:"waiting"` // in the order in which they will be done
-		Doubts     []string         `json:"doubts"`
+		Cables   []savedCable     `json:"cables"`
+		Power    map[string]bool  `json:"power"`
+		Networks map[string]saved `json:"networks"`
+		Waiting  []left           `json:"waiting"` // in the order in which they will be done
+		Doubts   []string         `json:"doubts"`
 	}
 	savedCable struct {
 		A     string            `json:"a"`
@@ -56,7 +52,7 @@ type (
 		In    bool              `json:"in"`
 		To    string            `json:"to,omitzero"`
 		Loss  float64           `json:"loss,omitzero"`
-		Delay operator.Duration `json:"delay,omitzero"`
+		Delay duration.Duration `json:"delay,omitzero"`
 	}
 	saved struct {
 		Kind   string         `json:"kind"`
@@ -65,14 +61,14 @@ type (
 	}
 	left struct {
 		ID int               `json:"id"`
-		In operator.Duration `json:"in"`
+		In duration.Duration `json:"in"`
 		Act
 	}
 )
 
 func savedOf(has fabric.Saved) (all []savedCable) {
 	for _, l := range has.Links {
-		c := savedCable{A: text(l.A), B: text(l.B), In: l.Up, Loss: l.Loss, Delay: operator.Duration{Duration: l.Delay}}
+		c := savedCable{A: text(l.A), B: text(l.B), In: l.Up, Loss: l.Loss, Delay: duration.Of(l.Delay)}
 		if l.Moved() {
 			c.To = text(l.To)
 		}
@@ -100,34 +96,28 @@ type Taken struct {
 // Snapshot writes all that the site has to a new file, as it is at one instant. An act or a change of partitions meanwhile waits
 // for its end. ErrNoFile is before anything was done.
 func (s *Site) Snapshot(file string) (Taken, error) {
-	if _, err := os.Lstat(file); err == nil {
+	var taken *Taken
+	var refused error
+	err := snapshotForm.New(file, func() ([]byte, error) {
+		snap, of, err := s.save()
+		if err != nil {
+			refused = err
+			return nil, err
+		}
+		taken = &of
+		return json.Marshal(snap, json.Deterministic(true))
+	})
+	switch {
+	case err == nil:
+		return *taken, nil
+	case refused != nil:
+		return Taken{}, refused
+	case errors.Is(err, fs.ErrExist):
 		return Taken{}, ErrExists
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return Taken{}, ErrNoFile
-	}
-	f, err := os.CreateTemp(filepath.Dir(file), ".snapshot-*") // so that a kill leaves no part under the name
-	if err != nil {
-		return Taken{}, ErrNoFile
-	}
-	defer os.Remove(f.Name()) //nolint:errcheck // there is nothing more to do
-	defer f.Close()
-	snap, taken, err := s.save()
-	if err != nil {
-		return Taken{}, err
-	}
-	if errors.Join(json.MarshalWrite(f, snap, json.Deterministic(true)), f.Sync()) != nil {
+	case taken != nil:
 		return Taken{}, ErrNotWritten
 	}
-	if err := os.Link(f.Name(), file); errors.Is(err, fs.ErrExist) { // a rename would replace what is there
-		return Taken{}, ErrExists
-	} else if err != nil {
-		return Taken{}, ErrNotWritten
-	}
-	if syncDir(file) != nil {
-		os.Remove(file) //nolint:errcheck // as above
-		return Taken{}, ErrNotWritten
-	}
-	return taken, nil
+	return Taken{}, ErrNoFile
 }
 
 func (s *Site) save() (*snapshot, Taken, error) {
@@ -146,17 +136,16 @@ func (s *Site) save() (*snapshot, Taken, error) {
 	defer s.mu.Unlock()
 	s.look()
 	has := s.Cables.Save()
-	snap := &snapshot{APIVersion: apiVersion, Kind: snapshotKind, Cables: savedOf(has), Power: has.Power,
-		Networks: map[string]saved{},
-		Doubts:   append([]string{}, slices.Sorted(maps.Keys(s.doubts))...)}
+	snap := &snapshot{Cables: savedOf(has), Power: has.Power, Networks: map[string]saved{},
+		Doubts: append([]string{}, s.doubts.Now()...)}
 	for _, n := range s.Networks {
 		snap.Networks[n.Name] = saved{n.Kind, string(n.Save()), s.seen.networks[n.Name].Faults}
 	}
 	now := s.now()
 	for _, w := range s.waiting {
-		snap.Waiting = append(snap.Waiting, left{w.ID, operator.Duration{Duration: max(0, w.At.Sub(now))}, w.Act})
+		snap.Waiting = append(snap.Waiting, left{w.ID, duration.Of(max(0, w.At.Sub(now))), w.Act})
 	}
-	return snap, Taken{now, s.last, snap.Doubts}, nil
+	return snap, Taken{now, s.log.Last(), snap.Doubts}, nil
 }
 
 // Restore has all be as in a snapshot, and gives why the run of that was not valid, which holds for this one from now on. The
@@ -202,23 +191,14 @@ func (s *Site) Restore(file string) (doubts []string, err error) {
 }
 
 func read(file string) (*snapshot, error) {
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK, 0) // else a pipe is waited for until somebody writes to it
-	if err != nil {
-		return nil, ErrNoFile
-	}
-	defer f.Close()
-	if is, err := f.Stat(); err != nil || !is.Mode().IsRegular() {
-		return nil, ErrNoFile
-	}
-	b, err := io.ReadAll(io.LimitReader(f, maxSnapshot))
-	if err != nil {
-		return nil, ErrNoFile
-	}
-	var of struct{ APIVersion, Kind string }
-	if json.Unmarshal(b, &of, json.MatchCaseInsensitiveNames(true)) != nil || of.Kind != snapshotKind {
-		return nil, ErrSnapshot
-	} else if of.APIVersion != apiVersion {
+	b, err := snapshotForm.Read(file)
+	switch {
+	case errors.Is(err, sealed.ErrVersion):
 		return nil, ErrVersion
+	case isNoState(err) && !errors.Is(err, bounded.ErrNotRegular):
+		return nil, ErrSnapshot
+	case err != nil:
+		return nil, ErrNoFile
 	}
 	snap := new(snapshot)
 	if json.Unmarshal(b, snap, json.RejectUnknownMembers(true)) != nil {
@@ -268,14 +248,9 @@ func (s *Site) become(snap *snapshot) error {
 	} else if err != nil {
 		return ErrSnapshot
 	}
-	for word := range s.doubts {
-		s.before[word] = true
-	}
-	clear(s.doubts)
+	s.doubts.EndAll(s.log.Last())
 	s.tell(Event{Kind: Restored, Value: strings.Join(snap.Doubts, " ")})
-	for _, word := range snap.Doubts {
-		s.doubts[word] = s.last
-	}
+	s.doubts.Raise(s.log.Last(), snap.Doubts...)
 	s.look()
 	now := s.now()
 	s.waiting = nil

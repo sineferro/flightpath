@@ -117,7 +117,8 @@ func TestExactFrom(t *testing.T) {
 
 // Every design of a small radix, held against what is wanted by its figures: no other is better than the plan.
 func TestPlanIsTheLeast(t *testing.T) {
-	wants := []Want{}
+	t.Parallel()
+	wants, rates := []Want{}, []Rates{{}, {Local: q("2"), Global: q("3/2")}}
 	for _, spines := range []bool{false, true} {
 		for _, n := range []int64{0, 1, 12, 40, 72, 100, 101, 333} {
 			for _, w := range []Want{{Balanced: true}, {Blocking: q("1")}, {Blocking: q("3/2")}, {Throughput: q("1/2")},
@@ -126,7 +127,7 @@ func TestPlanIsTheLeast(t *testing.T) {
 				w.Terminals, w.Spines = n, spines
 				wants = append(wants, w)
 				if n%4 == 0 {
-					w.Rates = Rates{Local: q("2"), Global: q("3/2")}
+					w.Rates = rates[1]
 					wants = append(wants, w)
 				}
 			}
@@ -137,7 +138,11 @@ func TestPlanIsTheLeast(t *testing.T) {
 		radix = radix[:1]
 	}
 	for _, k := range radix {
-		var all [2][]Design
+		type plan struct {
+			Design
+			figures *Figures
+		}
+		all := map[Rates][2][]plan{}
 		for p := 1; p < k; p++ {
 			for a := 1; a < k; a++ {
 				for s := 0; s < k; s++ {
@@ -148,7 +153,15 @@ func TestPlanIsTheLeast(t *testing.T) {
 								continue
 							}
 							for d.Groups = 2; d.Groups <= max(s, a*(1-min(s, 1)))*h+1; d.Groups++ {
-								all[min(s, 1)] = append(all[min(s, 1)], d)
+								for _, d.Rates = range rates {
+									f, err := d.Figures()
+									if err != nil {
+										t.Fatal(err)
+									}
+									of := all[d.Rates]
+									of[min(s, 1)] = append(of[min(s, 1)], plan{d, &f})
+									all[d.Rates] = of
+								}
 							}
 						}
 					}
@@ -159,24 +172,20 @@ func TestPlanIsTheLeast(t *testing.T) {
 		for _, w := range wants {
 			w.Radix = k
 			var best *Figures
-			for _, d := range all[map[bool]int{false: 0, true: 1}[w.Spines]] {
+			for _, d := range all[w.Rates][map[bool]int{false: 0, true: 1}[w.Spines]] {
 				balanced := d.Trunk == 1 && d.Terminals == d.Global && (d.Routers == 2*d.Terminals && d.Spines == 0 ||
 					d.Routers == d.Terminals && d.Spines == d.Terminals)
 				if w.Balanced && !balanced {
 					continue
 				}
-				d.Rates = w.Rates
-				f, err := d.Figures()
-				if err != nil {
-					t.Fatal(err)
-				}
+				f := d.figures
 				if f.Terminals < w.Terminals || w.Blocking != nil && (f.Blocking.Global.Cmp(w.Blocking) > 0 ||
 					f.Blocking.Local.Cmp(w.Blocking) > 0) ||
 					w.Throughput != nil && (f.Throughput.Low == nil || f.Throughput.Low.Cmp(w.Throughput) < 0) {
 					continue
 				}
-				if best == nil || better(w, f, *best) {
-					best = &f
+				if best == nil || better(w, *f, *best) {
+					best = f
 				}
 			}
 			d, err := Plan(w)
@@ -212,6 +221,7 @@ func better(w Want, a, b Figures) bool {
 }
 
 func TestPlan(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		w    Want
 		want Design

@@ -12,11 +12,12 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/network/ib"
-	"github.com/sineferro/flightpath/program"
 )
 
 // allKnown holds what a run left in the directories of its networks to what --fresh erases. The .vm of a socket is a host's.
@@ -62,6 +63,7 @@ func plant(t *testing.T, path string) {
 
 // Of each kind of network --fresh erases what a run that was killed left, and no file of somebody else's.
 func TestFreshErasesItsOwn(t *testing.T) {
+	t.Parallel()
 	ibsim, opensm := standin.Programs(t)
 	c := serveConfig{infiniband: ib.Settings{Ibsim: ibsim, OpenSM: opensm, Umad2sim: os.DevNull,
 		UFM: new(ib.UFMSettings)}}
@@ -93,13 +95,13 @@ func TestFreshErasesItsOwn(t *testing.T) {
 		elsewhere := t.TempDir()
 		plant(t, filepath.Join(elsewhere, "guid2lid"))
 		// What no run here writes, or only for a moment.
-		for _, name := range []string{"partitions.json.new", "partitions.conf.new", "cards.json", "cards.json.new",
+		for _, name := range []string{".partitions.json.tmp", "partitions.conf.new", "cards.json", "cards.json.new",
 			"neighbours.json.new", "ibsim.tables", "ibsim.log.1", "opensm.log.1", "routes.7/saquery.txt",
 			"routes.7/ibnetdiscover.txt", "routes.7/opensm-lfts.dump", "saquery12/sys-34/class/x", "run/sys-56/class/x",
 			"opensm/guid2lid", "opensm/guid2lid.tmp", "opensm/opensm-subnet.lst", "opensm/opensm.mcfdbs", "sockets/gone.sw"} {
 			plant(t, filepath.Join(dir, name))
 		}
-		plant(t, filepath.Join(c.dir, "kept.json.new"))
+		plant(t, filepath.Join(c.dir, ".kept.json.tmp"))
 		plant(t, filepath.Join(c.dir, ".fresh", "net", "partitions.json")) // which would be refused as it is
 		mine := []string{"notes", "opensm/notes", "partitions.json.old", "routes-notes", "routes.7/notes", "saquery.txt",
 			"sockets/host-1-eth0.vm", "thesis/opensm.log"}

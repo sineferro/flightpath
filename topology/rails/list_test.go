@@ -80,6 +80,7 @@ func fewest(w wires, leaves []string, most int, right func(wires) bool) int {
 
 // Each list is right, and as short as the shortest of all.
 func TestList(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(3, 4))
 	tally := map[NoList]int{}
 	for n := range 1500 {
@@ -184,6 +185,7 @@ func TestList(t *testing.T) {
 // number. Here each cable of small sites goes to each other leaf, and to a new one, and the first host may be of a smaller kind.
 // A number that no other host has gives no list, or an empty one where the fault is how leaves are joined.
 func TestListOfOneCable(t *testing.T) {
+	t.Parallel()
 	none := map[NoList]int{}
 	for _, shape := range [][5]int{{1, 2, 2, 1, 1}, {2, 2, 2, 1, 1}, {1, 3, 2, 1, 1}, {2, 2, 3, 1, 1}, {2, 2, 4, 2, 1},
 		{1, 3, 4, 2, 1}, {1, 2, 2, 1, 2}, {2, 3, 3, 1, 1}, {2, 2, 2, 1, 2}, {1, 2, 4, 2, 2}, {1, 2, 3, 1, 2}} {

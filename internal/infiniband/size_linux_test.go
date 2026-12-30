@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/partition"
 	"github.com/sineferro/flightpath/internal/standin"
@@ -76,11 +78,11 @@ func TestRealManagerEnds(t *testing.T) {
 	}()
 	defer func() {
 		cancel()
-		if err := standin.Wait(t, "its end", over); err != nil {
+		if err := await.Within(t, over, "its end"); err != nil {
 			t.Error(err)
 		}
 	}()
-	standin.Wait(t, "the fabric is up", up)
+	await.Within(t, up, "the fabric is up")
 	in := t.TempDir()
 	b := f.topology.nodes[slices.IndexFunc(f.topology.nodes, func(n *node) bool { return n.name == "b/hca0" })]
 	bind := func(key partition.PKey) error {
@@ -113,7 +115,7 @@ func TestRealManagerEnds(t *testing.T) {
 	}
 	pause := func(want time.Duration) {
 		t.Helper()
-		if d := standin.Wait(t, "a pause", paused); d != want*time.Second {
+		if d := await.Within(t, paused, "a pause"); d != want*time.Second {
 			t.Errorf("the pause is %v, want %v", d, want*time.Second)
 		}
 		if err := f.Managed(); !errors.Is(err, ErrManager) {
@@ -142,7 +144,7 @@ func TestRealManagerEnds(t *testing.T) {
 	kill()
 	pause(2)
 	release()
-	if err := standin.Wait(t, "the change", bound); err != nil {
+	if err := await.Within(t, bound, "the change"); err != nil {
 		t.Fatal(err)
 	}
 	no, err := exec.LookPath("false")
@@ -207,7 +209,7 @@ func TestLargeFabric(t *testing.T) {
 	go func() { over <- f.Serve(ctx, src, partitions, quiet, func() { close(up) }) }()
 	defer func() {
 		cancel()
-		if err := standin.Wait(t, "its end", over); err != nil {
+		if err := await.Within(t, over, "its end"); err != nil {
 			t.Error(err)
 		}
 	}()

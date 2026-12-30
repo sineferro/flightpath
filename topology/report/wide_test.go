@@ -69,6 +69,7 @@ func (r *room) aside(end *string, routers int) {
 
 // A cable that is at a wrong router, or in a wrong group, or missing, counts once, whatever others are.
 func TestWideCablesCountOnce(t *testing.T) {
+	t.Parallel()
 	within := func(t *testing.T, r *room, from, to string) {
 		here, _ := r.ends(t, from, to)
 		r.aside(here, 4)

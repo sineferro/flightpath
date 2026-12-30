@@ -5,6 +5,7 @@
 package ufm
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"crypto/tls"
@@ -17,8 +18,9 @@ import (
 	"net/url"
 	"path"
 	"slices"
-	"sync"
 	"time"
+
+	"github.com/sineferro/libhootl/net/httpserver"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
@@ -29,10 +31,8 @@ import (
 const (
 	root = "/ufmRestV3/"
 
-	maxBody  = 1 << 20 // that of every port which ibsim has room for is a tenth
-	headerIn = 10 * time.Second
-	bodyIn   = 30 * time.Second
-	idleFor  = 2 * time.Minute
+	maxBody = 1 << 20 // that of every port which ibsim has room for is a tenth
+	bodyIn  = 30 * time.Second
 )
 
 // Server answers for one fabric.
@@ -53,13 +53,10 @@ type Server struct {
 // Serve answers at l until ctx ends. Then it closes l and every connection, and no call is under way when it returns.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	group, ctx := held.New(ctx)
-	var calls sync.RWMutex // held for reading by each
-	srv := s.http(ctx)
-	handler := srv.Handler
-	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.RLock()
-		defer calls.RUnlock()
-		// Net/http takes a panic for the end of one connection.
+	defer group.End()
+	handler := s.handler()
+	c := httpserver.Config{Log: s.Log, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The server takes a panic for the end of one connection.
 		err := held.Call(func() error { handler.ServeHTTP(w, r); return nil })
 		if p, ok := errors.AsType[*held.Panic](err); ok {
 			if p.Value != http.ErrAbortHandler {
@@ -67,30 +64,11 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 			}
 			panic(http.ErrAbortHandler)
 		}
-	})
-	defer func() {
-		group.End()
-		srv.Close()
-		calls.Lock()
-		defer calls.Unlock()
-	}()
-	defer group.After(ctx, func() { srv.Close() })()
-	serve := srv.Serve
+	})}
 	if len(s.Certificates) > 0 {
-		srv.TLSConfig = &tls.Config{Certificates: s.Certificates, MinVersion: tls.VersionTLS12}
-		serve = func(l net.Listener) error { return srv.ServeTLS(l, "", "") }
+		c.TLS = &tls.Config{Certificates: s.Certificates, MinVersion: tls.VersionTLS12}
 	}
-	if err := serve(l); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return group.Err()
-}
-
-func (s *Server) http(ctx context.Context) *http.Server {
-	return &http.Server{Handler: s.handler(), BaseContext: func(net.Listener) context.Context { return ctx },
-		DisableGeneralOptionsHandler: true, // it asks for no credentials
-		ReadHeaderTimeout:            headerIn, IdleTimeout: idleFor,
-		ErrorLog: slog.NewLogLogger(s.Log.Handler(), slog.LevelWarn)}
+	return cmp.Or(httpserver.Serve(ctx, l, c), group.Err())
 }
 
 // call is a request as far as it is read.
