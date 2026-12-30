@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/flightpath/internal/standin"
+	"github.com/sineferro/libhootl/testing/await"
 )
 
 // inStep says whether the Domain and its file have the partitions of the names.
@@ -36,15 +36,12 @@ func TestAChangeThatTheDiskHas(t *testing.T) {
 	if err := create(s, "a", 0); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := os.Open(filepath.Dir(s.path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.dir.Close()
+	write := s.write
+	s.write = func(text string) error { return errors.Join(write(text), errors.New("the directory is not synced")) }
 	if err := create(s, "b", 0); !errors.Is(err, errDisk) {
 		t.Error(err)
 	}
-	s.dir = dir
+	s.write = write
 	inStep(t, s, "a")
 	if err := create(s, "c", 0); err != nil {
 		t.Error(err)
@@ -124,7 +121,7 @@ func TestAClientThatIsGoneWaitsForNoOther(t *testing.T) {
 		t.Errorf("its change gave %v", err)
 	}
 	release()
-	if err := standin.Wait(t, "the end of the first change", first); err != nil {
+	if err := await.Within(t, first, "the end of the first change"); err != nil {
 		t.Error(err)
 	}
 	inStep(t, s, "a")

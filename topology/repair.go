@@ -18,7 +18,8 @@ func (r Repair) Changes() int { return max(len(r.Out), len(r.In)) }
 
 // Repair is what to change so that each piece is Proved, as small as it finds one, and there are so many pieces at most. As
 // many cables as spare are to go anyhow, and so may be put in. There is none if the switches are not as many as such a tree
-// has, if one has no right cable left to say where it belongs, or for more than 3 tiers.
+// has, if one has no right cable left to say where it belongs, for more than 3 tiers, or if the shape needs more than MaxLinks
+// cables.
 func (f *Fabric) Repair(spare, pieces int) (best Repair, ok bool) {
 	tiers, err := f.Tiers()
 	if err != nil || tiers > 3 {
@@ -52,6 +53,15 @@ func (f *Fabric) Repair(spare, pieces int) (best Repair, ok bool) {
 		names[l] = append(names[l], f.names[s])
 	}
 	try := func(trees ...[][]int) {
+		pairs := 0
+		for _, above := range trees {
+			for _, all := range above {
+				pairs += len(all)
+			}
+		}
+		if pairs > MaxLinks { // each needs a cable
+			return
+		}
 		r := Repair{Out: slices.Clone(wrong)}
 		for i, above := range trees {
 			have, pairs := map[[2]string]int{}, [][2]string{}

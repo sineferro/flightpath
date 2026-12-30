@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/internal/standin"
@@ -83,13 +85,13 @@ func until(t *testing.T, n *Network, want Phase) Status {
 		if s.Phase == want {
 			return s
 		}
-		standin.Wait(t, "it is "+string(want), changed)
+		await.Within(t, changed, "it is "+string(want))
 	}
 }
 
 func up(t *testing.T, n *Network, f *fake) context.Context {
 	t.Helper()
-	ctx := standin.Wait(t, "a run", f.runs)
+	ctx := await.Within(t, f.runs, "a run")
 	f.Up()
 	until(t, n, Up)
 	return ctx
@@ -167,7 +169,7 @@ func TestAPanicOfWhoIsToldEndsAStopToo(t *testing.T) {
 		if err := n.Stop(standin.Context(t)); err != nil {
 			t.Fatal(err)
 		}
-		standin.Wait(t, "another status", changed)
+		await.Within(t, changed, "another status")
 		until(t, n, Down)
 	}
 }
@@ -191,11 +193,11 @@ func TestAPanicOfWhoIsToldOfARun(t *testing.T) {
 			}
 			up(t, n, f)
 			f.ends <- io.EOF
-			standin.Wait(t, "a pause", c.asked)
+			await.Within(t, c.asked, "a pause")
 			failures := 1
 			if at == Starting {
 				c.due <- time.Time{}
-				standin.Wait(t, "a pause after the panic", c.asked)
+				await.Within(t, c.asked, "a pause after the panic")
 				failures = 2
 			}
 			if s, _ := n.Status(); s.Phase != Failed || s.Failures != failures || errors.Is(s.Err, ErrPanic) != (at == Starting) {
@@ -296,9 +298,9 @@ func TestStartAndWait(t *testing.T) {
 		return over
 	}
 	over := restart()
-	standin.Wait(t, "a run", f.runs)
+	await.Within(t, f.runs, "a run")
 	f.ends <- io.EOF
-	if err := standin.Wait(t, "the answer", over); err != ErrFailed {
+	if err := await.Within(t, over, "the answer"); err != ErrFailed {
 		t.Error("it failed again, and says", err)
 	}
 	if s, _ := n.Status(); s.Reason != NotStarted || s.Err != io.EOF {
@@ -320,12 +322,12 @@ func TestStartAndWait(t *testing.T) {
 	}
 	f.Up()
 	for range 2 {
-		if err := standin.Wait(t, "the answer", over); err != nil {
+		if err := await.Within(t, over, "the answer"); err != nil {
 			t.Error(err)
 		}
 		over = restart() // one that is up
 	}
-	if err := standin.Wait(t, "the answer", over); err != nil || len(f.runs) > 0 {
+	if err := await.Within(t, over, "the answer"); err != nil || len(f.runs) > 0 {
 		t.Error("one that is up is started again:", err)
 	}
 }
@@ -390,7 +392,7 @@ func TestAPauseBeforeItStartsAgain(t *testing.T) {
 		func(ctx context.Context) { g, _ := held.New(ctx); g.Do(func() { panic("in a run") }) },
 	} {
 		end(up(t, n, f))
-		if d := standin.Wait(t, "a pause", c.asked); d != 7*time.Second {
+		if d := await.Within(t, c.asked, "a pause"); d != 7*time.Second {
 			t.Error("it waits for", d)
 		}
 		until(t, n, Failed)
@@ -401,7 +403,7 @@ func TestAPauseBeforeItStartsAgain(t *testing.T) {
 	}
 	up(t, n, f)
 	f.ends <- io.EOF
-	standin.Wait(t, "a pause", c.asked)
+	await.Within(t, c.asked, "a pause")
 	if err := n.Stop(standin.Context(t)); err != nil { // in the pause
 		t.Fatal(err)
 	}
@@ -458,7 +460,7 @@ func TestAPanicOfTheLogIsHeldToo(t *testing.T) {
 	if s := until(t, n, Failed); s.Err != io.EOF {
 		t.Error(s.Err)
 	}
-	standin.Wait(t, "a pause", c.asked)
+	await.Within(t, c.asked, "a pause")
 	c.due <- time.Time{}
 	up(t, n, f)
 }
@@ -472,7 +474,7 @@ func TestActs(t *testing.T) {
 	if err := n.Start(); err != nil {
 		t.Fatal(err)
 	}
-	standin.Wait(t, "a run", f.runs)
+	await.Within(t, f.runs, "a run")
 	if err := n.Fail(t.Context(), fault); err != ErrDown {
 		t.Error("it is not up yet, and says", err)
 	}
@@ -488,7 +490,7 @@ func TestActs(t *testing.T) {
 	said := make(chan error, 1)
 	go func() { said <- n.Fail(standin.Context(t), fault) }()
 	f.ends <- io.EOF
-	if err := standin.Wait(t, "the answer", said); err != ErrDown {
+	if err := await.Within(t, said, "the answer"); err != ErrDown {
 		t.Error(err)
 	}
 	if err := f.Do(t.Context(), nil); err != ErrDown {
@@ -506,9 +508,9 @@ func TestAnActThatTheEndOfTheRunCutsShort(t *testing.T) {
 	go func() {
 		said <- f.Do(standin.Context(t), func(ctx context.Context) error { close(began); <-ctx.Done(); return ctx.Err() })
 	}()
-	standin.Wait(t, "the act", began)
+	await.Within(t, began, "the act")
 	f.ends <- io.EOF
-	if err := standin.Wait(t, "the answer", said); err != ErrDown {
+	if err := await.Within(t, said, "the answer"); err != ErrDown {
 		t.Error(err)
 	}
 }
@@ -523,7 +525,7 @@ func TestFaultsEndWithTheRun(t *testing.T) {
 	stop, down := fabric.Fault{Kind: fabric.SwitchStop, Of: "leaf"}, fabric.Fault{Kind: fabric.APIDown}
 	f.Faults("switches", []fabric.Fault{stop})
 	f.ends <- io.EOF
-	standin.Wait(t, "a pause", c.asked)
+	await.Within(t, c.asked, "a pause")
 	if s, _ := n.Status(); s.Faults != nil {
 		t.Error("a network that failed has", s.Faults)
 	}

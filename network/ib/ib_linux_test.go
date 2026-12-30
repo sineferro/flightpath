@@ -18,6 +18,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/infiniband"
 	"github.com/sineferro/flightpath/internal/partition"
@@ -59,7 +62,7 @@ type lab struct {
 func config(t *testing.T) (c Config, ends string) {
 	ibsim, opensm := standin.Programs(t)
 	return Config{Ibsim: ibsim, OpenSM: opensm, Umad2sim: os.DevNull, Dir: t.TempDir(), Speed: "NDR",
-		UFM: &UFM{Address: standin.OwnAddress(), Token: "a-token", Version: "1.2.3"}}, filepath.Join(filepath.Dir(ibsim), "ends")
+		UFM: &UFM{Address: isolate.Loopback(), Token: "a-token", Version: "1.2.3"}}, filepath.Join(filepath.Dir(ibsim), "ends")
 }
 
 func newLab(t *testing.T) *lab {
@@ -89,7 +92,7 @@ func (l *lab) until(want network.Phase) network.Status {
 		if s.Phase == network.Failed {
 			l.Fatal(s.Err)
 		}
-		standin.Wait(l, "it is "+string(want), changed)
+		await.Within(l, changed, "it is "+string(want))
 	}
 }
 
@@ -110,7 +113,7 @@ func (l *lab) fails() error {
 		if s.Phase == network.Failed {
 			return s.Err
 		}
-		standin.Wait(l, "it fails", changed)
+		await.Within(l, changed, "it fails")
 	}
 }
 
@@ -270,7 +273,7 @@ func TestAnAPIThatIsDownEndsWithThePowerAndTheRun(t *testing.T) {
 				if len(s.Faults) == 0 {
 					break
 				}
-				standin.Wait(t, "the end of the fault", changed)
+				await.Within(t, changed, "the end of the fault")
 			}
 			l.src.Set(cabled(true, true))
 		},
@@ -413,7 +416,7 @@ func TestAManagerThatEndsByItself(t *testing.T) {
 			if (s.Trouble != nil) == trouble {
 				break
 			}
-			standin.Wait(t, fmt.Sprintf("trouble %t", trouble), changed)
+			await.Within(t, changed, fmt.Sprintf("trouble %t", trouble))
 		}
 	}
 }

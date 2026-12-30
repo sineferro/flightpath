@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sineferro/libhootl/files/secret"
+
 	"github.com/sineferro/flightpath/internal/credentials"
 	"github.com/sineferro/flightpath/internal/gate"
 	"github.com/sineferro/flightpath/internal/infiniband"
@@ -53,8 +55,8 @@ type UFMSettings struct {
 	Cert      string `yaml:"cert"`
 	Key       string `yaml:"key"`
 	Version   string `yaml:"version"`
-	// InsecureFiles takes the file of a token that others can read or write. It is for who runs the program to say, and no file
-	// of settings has it.
+	// InsecureFiles takes the file of a token or a key that others can read or write. It is for who runs the program to say, and
+	// no file of settings has it.
 	InsecureFiles bool `yaml:"-"`
 }
 
@@ -159,8 +161,12 @@ func (s UFMSettings) config(dir string) (*UFM, error) {
 		return nil, &network.SettingError{Setting: "ufm." + setting, Err: err}
 	}
 	u := &UFM{Address: cmp.Or(s.Listen, DefaultUFMListen), Version: cmp.Or(s.Version, DefaultUFMVersion)}
-	var err error
-	if u.Certificates, err = credentials.KeyPair(network.Path(dir, s.Cert), network.Path(dir, s.Key)); err != nil {
+	key := network.Path(dir, s.Key)
+	err := secret.Files{TakeOpen: s.InsecureFiles}.Check(key)
+	if errors.Is(err, secret.ErrOpen) {
+		return wrong("key", err)
+	}
+	if u.Certificates, err = credentials.KeyPair(network.Path(dir, s.Cert), key); err != nil {
 		return wrong("cert", err)
 	}
 	if u.Token, err = credentials.Token(network.Path(dir, s.TokenFile), s.InsecureFiles); err != nil {

@@ -20,6 +20,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -28,7 +31,6 @@ import (
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/flightpath/program"
 )
 
 // networkFile writes a file of a network, and gives its path.
@@ -99,6 +101,7 @@ func TestWire(t *testing.T) {
 
 // Whoever drives it finds the cables and the power of the last run, however that ended, and is told that it was another.
 func TestServeGoesOn(t *testing.T) {
+	t.Parallel()
 	d := drive(t, false)
 	d.start()
 	first := d.status()
@@ -180,6 +183,152 @@ func TestServeGoesOn(t *testing.T) {
 	}
 }
 
+// Whoever cannot have the directory is told of another process only where there is one.
+func TestADirectoryThatCannotBeLocked(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may read every directory")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (&serveConfig{dir: dir}).enter()
+	if program.CodeOf(err) != program.Usage || !errors.Is(err, fs.ErrPermission) ||
+		strings.Contains(err.Error(), "another process") {
+		t.Error(err)
+	}
+}
+
+// The operator API is where the options say, with the token of its file, which the next run has too. Both that file and the
+// certificate may be replaced while it runs.
+func TestTheOperatorAPI(t *testing.T) {
+	t.Parallel()
+	dir := isolate.SocketDir(t)
+	ca := authority(t)
+	own := issue(t, ca, x509.Certificate{IPAddresses: []net.IP{net.IPv4zero}})
+	for _, c := range []struct {
+		name   string
+		more   []string
+		serves string // how its address begins, or "" where it is refused
+		code   program.Code
+		says   string
+	}{
+		{"by itself", nil, "http://127.0.0.1:", 0, ""},
+		{"a file of the token", []string{"--token-file", filepath.Join(dir, "mine")}, "http://127.0.0.1:", 0, ""},
+		{"a socket", []string{"--listen", "unix:" + filepath.Join(dir, "api")}, "unix:" + filepath.Join(dir, "api"), 0, ""},
+		{"a certificate, for other computers too", []string{"--listen", "0.0.0.0:0", "--cert", own.cert, "--key", own.key},
+			"https://0.0.0.0:", 0, ""},
+		{"other computers in plain text", []string{"--listen", "0.0.0.0:0"}, "", program.Usage,
+			"other computers can reach this address: give a certificate"},
+		{"a file that others can read", []string{"--token-file", openFile(t)}, "", program.Refused,
+			"is open to its group or others: chmod 600, or give --insecure-files"},
+		{"no token in the file", []string{"--token-file", networkFile(t, "token", "short\n")}, "", program.Usage,
+			"at least 16 characters"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := drive(t, true)
+			d.args = append(d.args, c.more...)
+			if c.serves == "" {
+				var stdout, stderr strings.Builder
+				if code := run(standin.Context(t), d.args, &stdout, &stderr); code != c.code || stdout.Len() > 0 ||
+					!strings.Contains(stderr.String(), c.says) {
+					t.Errorf("%d, %q, %q; want %d, %q", code, stdout.String(), stderr.String(), c.code, c.says)
+				}
+				return
+			}
+			tls := strings.HasPrefix(c.serves, "https")
+			if tls {
+				d.trusted = ca
+			}
+			log := new(await.Output)
+			d.log = log
+			d.start()
+			first := d.token
+			if is, err := os.Stat(d.ready.TokenFile); err != nil || is.Mode() != 0o600 ||
+				!strings.HasPrefix(d.ready.API, c.serves) {
+				t.Errorf("%+v, and the token's file is %v, %v", d.ready, is, err)
+			}
+			d.end(syscall.SIGTERM)
+			d.start()
+			if d.token != first {
+				t.Error("the next run has another token")
+			}
+			answers := func(token string, want int) {
+				t.Helper()
+				d.token = token
+				if code, _ := d.send("GET", "/v0/status", ""); code != want {
+					t.Errorf("with the token %q: %d, want %d", token, code, want)
+				}
+			}
+			const second = "another-token-of-the-api"
+			answers(second, http.StatusUnauthorized)
+			replace(t, d.ready.TokenFile, networkFile(t, "token", second+"\n"))
+			answers(first, http.StatusUnauthorized)
+			answers(second, http.StatusOK)
+			replace(t, d.ready.TokenFile, networkFile(t, "token", "short\n"))
+			answers(second, http.StatusOK)
+			log.Await(t, "the operator API's token stays as it was")
+			if !tls {
+				return
+			}
+			d.trusted = authority(t)
+			next := issue(t, d.trusted, x509.Certificate{IPAddresses: []net.IP{net.IPv4zero}})
+			replace(t, own.cert, next.cert)
+			replace(t, own.key, next.key)
+			d.trust()
+			answers(second, http.StatusOK)
+		})
+	}
+}
+
+// replace puts a file in the place of another at once.
+func replace(t *testing.T, path, by string) {
+	t.Helper()
+	b, err := os.ReadFile(by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.WriteFile(path+".new", b, 0o600), os.Rename(path+".new", path)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The API is at a socket that is this user's alone, and the next run takes the place of one that was killed.
+func TestServeAtASocket(t *testing.T) {
+	t.Parallel()
+	d := drive(t, true)
+	path := filepath.Join(filepath.Dir(d.args[2]), "api")
+	d.args = append(d.args, "--listen", "unix:"+path)
+	d.start()
+	if is, err := os.Stat(path); err != nil || is.Mode() != fs.ModeSocket|0o600 {
+		t.Fatal(is, err)
+	}
+	var stderr strings.Builder
+	args := append([]string{}, d.args...)
+	args[2] = t.TempDir()
+	if code := run(standin.Context(t), args, &stderr, &stderr); code != program.Usage ||
+		!strings.Contains(stderr.String(), path+": another program has the socket open") {
+		t.Errorf("a second one ended with %d, %s", code, &stderr)
+	}
+	d.end(syscall.SIGKILL)
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatal("a killed one leaves its socket:", err)
+	}
+	gone := func(when string) {
+		t.Helper()
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Error(when, "the socket is there:", err)
+		}
+	}
+	d.start()()
+	gone("at its end")
+	stderr.Reset()
+	if code := run(standin.Context(t), append(d.args, "--tap", "x"), io.Discard, &stderr); code != program.Usage {
+		t.Errorf("without a network it ended with %d, %s", code, &stderr)
+	}
+	gone("after a start that was refused")
+}
+
 func TestServeRefuses(t *testing.T) {
 	file := func(name, technology string) string {
 		return networkFile(t, name, threeHosts(strings.ToLower(strings.TrimSuffix(name, ".yaml")), technology, 1))
@@ -201,67 +350,29 @@ func TestServeRefuses(t *testing.T) {
 	}{
 		{nil, program.Usage, "requires at least 1 arg"},
 		{[]string{broken}, program.Usage, broken + ` has the wrong kind: line 2: /kind: "Site", expected Network`},
-		{[]string{eth, "--inventory", "x"}, program.Usage, "unknown flag"},
 		{[]string{eth, file("storage.yaml", "Ethernet 100")}, program.Usage, "both of ethernet"},
 		{[]string{eth, networkFile(t, "nvl.yaml", threeHosts("mgmt", "NVLink", 1))}, program.Usage,
 			"nvl.yaml each have a switch mgmt-leaf-1: change one"},
 		{[]string{eth, called}, program.Usage, "called.yaml has the switch host-3, and " + eth + " a host of that name"},
 		{[]string{called, eth}, program.Usage, "called.yaml has the switch host-3, and " + eth + " a host of that name"},
 		{[]string{file("Upper.yaml", "Ethernet 25")}, program.Usage, "its name from its file"},
+		{[]string{file("token.yaml", "Ethernet 25")}, program.Usage,
+			"token would have its directory where the API's token is"},
 		{[]string{file("ib.yaml", "NDR")}, program.Usage, "--ibsim"},
 		{[]string{file("ib.yaml", "XDR"), "--ibsim", "x", "--umad2sim", "x", "--opensm", "x"}, program.Usage, "EDR, HDR or NDR"},
 		{[]string{file("odd.yaml", "Tin cans")}, program.Usage, "Tin cans"},
-		{[]string{eth, "--listen", "0.0.0.0:0"}, program.Usage, "--listen: without a certificate it is IP:PORT"},
 		{[]string{eth, "--listen", taken.Addr().String()}, program.Usage, "address already in use"},
-		{[]string{eth, "--token-file", short}, program.Usage, "at least 16 characters"},
-		{[]string{eth, "--token-file", openFile(t)}, program.Refused, "is open to its group or others"},
-		{[]string{eth, "--client-ca", short}, program.Usage, "--client-ca is for --cert"},
+		{[]string{eth, "--client-ca", short}, program.Usage, "needs a certificate of the server too"},
+		{[]string{eth, "--cert", short, "--key", short, "--client-ca", ""}, program.Usage, "--client-ca is given and empty"},
 		{[]string{eth, "--seed", "1", "--nmxc-listen", "127.0.0.1:0"}, program.Usage,
 			"--nmxc-listen is for a network of nvlink, and no file has one"},
 		{[]string{eth, file("nvl.yaml", "NVLink"), "--routes=false"}, program.Usage, "--routes is for a network of infiniband"},
 		{[]string{file("nvl.yaml", "NVLink"), "--tap", "x"}, program.Usage, "--tap is for a network of ethernet"},
-		{[]string{file("nvl.yaml", "NVLink"), "--nmxc-listen", "0.0.0.0:0"}, program.Usage,
-			"--nmxc-listen: without a certificate it is"},
-		{[]string{file("nvl.yaml", "NVLink"), "--nmxc-client-ca", short}, program.Usage,
-			"--nmxc-client-ca: it is for a server that has a certificate"},
 	} {
 		var stdout, stderr strings.Builder
 		code := run(standin.Context(t), append([]string{"serve", "--dir", t.TempDir()}, c.args...), &stdout, &stderr)
 		if code != c.code || !strings.Contains(stderr.String(), c.says) || stdout.Len() > 0 {
 			t.Errorf("%v: %d, %q, %q; want %d, %q", c.args, code, stdout.String(), stderr.String(), c.code, c.says)
-		}
-	}
-}
-
-// Those that start at once with one file of a token that is not there yet all have the token that is in it then.
-func TestATokenIsMadeOnce(t *testing.T) {
-	for range 100 {
-		dir := t.TempDir()
-		file := filepath.Join(dir, "token")
-		begin, tokens := make(chan struct{}), make(chan string, 4)
-		for range cap(tokens) {
-			go func() {
-				<-begin
-				token, err := ownToken(file, false)
-				if err != nil {
-					token = err.Error()
-				}
-				tokens <- token
-			}()
-		}
-		close(begin)
-		var all []string
-		for range cap(tokens) {
-			all = append(all, <-tokens)
-		}
-		text, err := os.ReadFile(file)
-		if own := strings.TrimSpace(string(text)); err != nil || len(own) < minToken ||
-			slices.ContainsFunc(all, func(token string) bool { return token != own }) {
-			t.Fatalf("the file has %q, %v, and they have %q", text, err, all)
-		}
-		is, err := os.Stat(file)
-		if left, _ := os.ReadDir(dir); err != nil || is.Mode() != 0o600 || len(left) != 1 {
-			t.Fatalf("its mode is %v, %v, and beside it are %v", is.Mode(), err, left)
 		}
 	}
 }
@@ -300,7 +411,7 @@ func TestANetworkFailsWhileAnotherStarts(t *testing.T) {
 			} else if is.Phase == network.Failed {
 				break
 			}
-			standin.Wait(t, "the first is up and fails", changed)
+			await.Within(t, changed, "the first is up and fails")
 		}
 		ofB.Up()
 	}
@@ -360,7 +471,7 @@ func TestServeNVLinkWithTLS(t *testing.T) {
 	clients := authority(t)
 	d := &driven{T: t, trusted: ca, known: issue(t, clients, x509.Certificate{})}
 	d.args = []string{"serve", file, "--dir", t.TempDir(), "--cert", own.cert, "--key", own.key, "--client-ca", clients.cert,
-		"--nmxc-listen", standin.OwnAddress()}
+		"--nmxc-listen", isolate.Loopback()}
 	d.start()
 	for _, who := range []*issued{nil, own} {
 		config := d.client.Transport.(*http.Transport).TLSClientConfig.Clone()

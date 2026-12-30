@@ -5,6 +5,7 @@ package nmxc
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -25,6 +26,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/gate"
@@ -109,7 +113,7 @@ func dial(t *testing.T, r *rack, groups uint32) (pb.NMX_ControllerClient, *Serve
 	go func() { over <- s.Serve(ctx, l) }()
 	t.Cleanup(func() {
 		cancel()
-		if err := standin.Wait(t, "its end", over); err != nil {
+		if err := await.Within(t, over, "its end"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -327,7 +331,7 @@ func TestPartitions(t *testing.T) {
 	if one, again := remove(1), remove(1); one != success || again != success || list() != "2 b [11 21] 0;" {
 		t.Error(one, again, list())
 	}
-	if err := os.Mkdir(path+".new", 0o700); err != nil {
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	if got := remove(2); got != pb.StReturnCode_NMX_ST_NMX_CONTROLLER_DB_ERROR {
@@ -538,9 +542,9 @@ func TestServeEndsWithSilentClients(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer c.Close()
-		standin.Wait(t, "the connection", accepted)
+		await.Within(t, accepted, "the connection")
 		cancel()
-		if err := standin.Wait(t, "its end", over); err != nil {
+		if err := await.Within(t, over, "its end"); err != nil {
 			t.Error(err)
 		}
 	}
@@ -584,7 +588,7 @@ func TestPowerGoesBeforeItServes(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				standin.Wait(t, "the listener is closed", l.closed)
+				await.Within(t, l.closed, "the listener is closed")
 			}
 		})
 	}
@@ -630,7 +634,7 @@ func (h *switched) power(on bool) {
 func TestPowerGoesDuringACall(t *testing.T) {
 	h := &switched{source: source{newRack()}, asked: make(chan struct{}), let: make(chan struct{}),
 		on: true, changed: make(chan struct{})}
-	l, err := net.Listen("tcp", standin.OwnAddress())
+	l, err := net.Listen("tcp", isolate.Loopback())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,13 +672,13 @@ func TestPowerGoesDuringACall(t *testing.T) {
 		t.Errorf("%v: %v", g, err)
 	}
 	close(h.let)
-	standin.Wait(t, "its end without power", ended)
+	await.Within(t, ended, "its end without power")
 	h.power(true)
 	if g, err := client.GetGpuInfoList(limited, &pb.GetGpuInfoListRequest{}, ready); err != nil || len(g.GpuInfoList) != 4 {
 		t.Errorf("%v: %v", g, err)
 	}
 	cancel()
-	if err := standin.Wait(t, "its end", over); err != nil {
+	if err := await.Within(t, over, "its end"); err != nil {
 		t.Error(err)
 	}
 }

@@ -15,8 +15,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/network"
 )
 
@@ -66,7 +67,7 @@ func (n *letGo) Hold(ctx context.Context) (func(), error) {
 
 // What happens while the file is written is not in it, and the answer says so.
 func TestASnapshotIsOfTheInstantOfItsState(t *testing.T) {
-	c, n := &clock{now: time.Unix(1e9, 0)}, &letGo{keeper: keeper{T: t}}
+	c, n := &standing{now: time.Unix(1e9, 0)}, &letGo{keeper: keeper{T: t}}
 	cables := twoCables(t, "s/2")
 	net, _ := network.New(network.Site{Source: cables}, &engine{}, n)
 	t.Cleanup(func() { net.Close(context.Background()) })
@@ -131,7 +132,7 @@ func TestASnapshotThatIsWrongInOnePlace(t *testing.T) {
 		if _, err := l.Snapshot(file); err != nil {
 			l.Fatal(err)
 		}
-		good, err := os.ReadFile(file)
+		good, err := snapshotForm.Read(file)
 		if err != nil {
 			l.Fatal(err)
 		}
@@ -148,7 +149,7 @@ func TestASnapshotThatIsWrongInOnePlace(t *testing.T) {
 			if bad == string(good) {
 				l.Fatalf("%s: there is no %s in\n%s", c.name, c.old, good)
 			}
-			if err := os.WriteFile(file, []byte(bad), 0o600); err != nil {
+			if err := snapshotForm.Replace(file, func() ([]byte, error) { return []byte(bad), nil }); err != nil {
 				l.Fatal(err)
 			}
 			if _, err := l.Restore(file); err != ErrSnapshot {
@@ -157,7 +158,7 @@ func TestASnapshotThatIsWrongInOnePlace(t *testing.T) {
 			l.want(l.told(seq))
 			seq = l.State().Seq
 		}
-		if err := os.WriteFile(file, good, 0o600); err != nil {
+		if err := snapshotForm.Replace(file, func() ([]byte, error) { return good, nil }); err != nil {
 			l.Fatal(err)
 		}
 		if _, err := l.Restore(file); err != nil {
@@ -213,7 +214,7 @@ func TestWhatIsNoFile(t *testing.T) {
 	for _, file := range []string{pipe, "/dev/zero", t.TempDir()} {
 		said := make(chan error, 1)
 		go func() { _, err := read(file); said <- err }()
-		if err := standin.Wait(t, "an answer for "+file, said); err != ErrNoFile {
+		if err := await.Within(t, said, "an answer for "+file); err != ErrNoFile {
 			t.Errorf("%s: %v", file, err)
 		}
 	}

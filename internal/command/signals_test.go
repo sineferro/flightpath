@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/sineferro/flightpath/internal/standin"
+	"github.com/sineferro/libhootl/testing/await"
 )
 
 // started is flightpath as a process of its own, whose end is on over.
@@ -33,6 +33,7 @@ func started(t *testing.T, stdout io.Writer, args ...string) (cmd *exec.Cmd, ove
 
 // A command that works out a figure or a plan does not look at its context, so the first signal ends it, by the signal itself.
 func TestTheFirstSignalEndsWhatOnlyWorks(t *testing.T) {
+	t.Parallel()
 	for _, sent := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run("report "+sent.String(), func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "net.yaml")
@@ -46,7 +47,7 @@ func TestTheFirstSignalEndsWhatOnlyWorks(t *testing.T) {
 			}
 			defer w.Close()
 			cmd.Process.Signal(sent)
-			if got := standin.Wait(t, "its end", over); !got.Signaled() || got.Signal() != sent {
+			if got := await.Within(t, over, "its end"); !got.Signaled() || got.Signal() != sent {
 				t.Errorf("it ended with %d, signal %v", got.ExitStatus(), got.Signal())
 			}
 		})
@@ -62,7 +63,7 @@ func TestTheFirstSignalEndsWhatOnlyWorks(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd.Process.Signal(sent)
-			if got := standin.Wait(t, "its end", over); !got.Signaled() || got.Signal() != sent {
+			if got := await.Within(t, over, "its end"); !got.Signaled() || got.Signal() != sent {
 				t.Errorf("it ended with %d, signal %v", got.ExitStatus(), got.Signal())
 			}
 		})
@@ -83,6 +84,7 @@ func deaf(t *testing.T) *os.File {
 
 // A network serves on where the reader of its log or of its line has gone.
 func TestItServesOnWithoutAReader(t *testing.T) {
+	t.Parallel()
 	d := drive(t, true)
 	d.start()()
 	d.log = deaf(t) // the next run says there that it goes on from the last
@@ -92,15 +94,15 @@ func TestItServesOnWithoutAReader(t *testing.T) {
 	}
 	d.end(syscall.SIGTERM)
 
-	joined := &until{text: "joined", seen: make(chan struct{})}
+	joined := new(await.Output)
 	d.args = append(d.args, "--remote", "%h/eth0", "--remote-listen", "127.0.0.1:0")
 	d.log = joined
 	d.start()
 	cmd, over := started(t, deaf(t), "ethernet-ports", "--to", d.at["mgmt"].Listen,
 		"--sockets", "host-1/eth0="+filepath.Join(newCards(t).dir, "1"))
-	standin.Wait(t, "its port is joined", joined.seen)
+	joined.Await(t, "joined")
 	cmd.Process.Signal(syscall.SIGTERM)
-	if got := standin.Wait(t, "its end", over); got.Signaled() || got.ExitStatus() != 0 {
+	if got := await.Within(t, over, "its end"); got.Signaled() || got.ExitStatus() != 0 {
 		t.Errorf("it ended with %d, signal %v", got.ExitStatus(), got.Signal())
 	}
 }

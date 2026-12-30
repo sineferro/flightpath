@@ -350,6 +350,7 @@ func TestFoundIsTheOnly(t *testing.T) {
 // 545 groups with one cable between each two and two more between almost half of them: all is counted, and the list is cut.
 // 100 groups have a whole list.
 func TestManyMisfits(t *testing.T) {
+	t.Parallel()
 	groups := 545
 	if raced {
 		groups = 100
@@ -423,6 +424,7 @@ func TestPortsOver(t *testing.T) {
 // Pairs of groups that differ by one cable at most fit, whatever ports are empty, unless most of the network shows what they
 // lack or have too many. No plan has most of these.
 func TestSpread(t *testing.T) {
+	t.Parallel()
 	ring := func(g int) func(i, j int) bool { return func(i, j int) bool { return i-j == 1 || i-j == g-1 } }
 	for _, c := range []struct {
 		name  string
@@ -510,6 +512,7 @@ func TestOrderDoesNotMatter(t *testing.T) {
 }
 
 func TestRefused(t *testing.T) {
+	t.Parallel()
 	x, y := of(classic(1, 5, 2, 11)), of(plus(1, 2, 2, 1, 3))
 	level := func(p topology.Parts, name string, to int) topology.Parts {
 		p.Switches = slices.Clone(p.Switches)

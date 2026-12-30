@@ -158,7 +158,8 @@ func (i Intended) text() string {
 		if i.Is == rails.No {
 			out += ", " + i.Off + " times that"
 		}
-	case i.Is == rails.No && i.What == OfShape && i.Want != RailOnly: // the size of a repair, which need not be the least
+	case i.Unit == Cables && i.Is == rails.No && i.What == OfShape && i.Want != RailOnly:
+		// The size of a repair, which need not be the least.
 		out += ", off by at most " + count(i.Off, "cable")
 	case i.Unit == Cables:
 		out += ", off by " + count(i.Off, "cable")

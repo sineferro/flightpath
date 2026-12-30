@@ -22,8 +22,7 @@ import (
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-
-	"github.com/sineferro/flightpath/internal/reference"
+	"github.com/sineferro/libhootl/testing/reference"
 )
 
 type object = map[string]any
@@ -178,7 +177,7 @@ func document(t *testing.T) []byte {
 }
 
 func TestReference(t *testing.T) {
-	reference.Is(t, "ufm-api.json", string(document(t)))
+	reference.Matches(t, "ufm-api.json", string(document(t)))
 	seen, kebab := map[string]bool{}, regexp.MustCompile(`^[a-z]+(-[a-z]+)+$`)
 	for _, r := range new(Server).routes() {
 		if !kebab.MatchString(r.id) || seen[r.id] || r.summary == "" || r.about == "" ||

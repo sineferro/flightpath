@@ -45,8 +45,8 @@ Read `docs/concepts.md` first, then `docs/architecture.md` and the package comme
 - `internal/nmxc/pb/nmx_c.proto` is NVIDIA's, under the same licence, and stays as it is there. The patches to ibsim are under its
   OpenIB.org BSD license, and nothing is taken from a file that is under the GPL alone. Other code that is taken keeps its header,
   changes to it are marked, and `NOTICE` names it.
-- `program`, `yamlfile` and `internal/reference` have copies in owlet and cuckoo. A mend here goes to those too, and one there
-  comes here.
+- The frame of the command line and of the operator API, the reading of YAML files, the check of `docs/reference` and the rule of
+  who may read a secret's file are [libhootl](https://github.com/sineferro/libhootl)'s. A mend to one of them is made there.
 - Agents push or change a remote only when the user asks.
 
 ## Verify by exit code
@@ -68,14 +68,14 @@ go test -race $PKGS                          # where the change touches concurre
 ## Code standards
 
 - Tight code: no slop, no API without a caller, no knob nothing sets.
-- Standard library first, then the de facto library for the job: Cobra, huma, gRPC, `log/slog`, `go.yaml.in/yaml/v3`. A new module
+- Standard library first, then the de facto library for the job: Cobra, huma, gRPC, `log/slog`, libhootl. A new module
   gets its line in `scripts/release-modules.txt`.
 - What waits by the site's time asks `fabric.Clock`. Sockets, programs and other computers go by the real one.
 - Exit codes are those of tyto: 0 to 5 mean the same in every command, and a command's own begin at 10. Each is in the command's
   help.
 - Nothing outside `internal/command` and `internal/held` has a `go` statement, a `sync.WaitGroup`, an `AfterFunc` or an exit, but
-  for `main.go`, the example, `internal/standin`, and the `AfterFunc` by which `program` lets a second signal end the process. A
-  goroutine that has a lock while it calls anything unlocks it by `defer`, or a panic there would leave the rest waiting.
+  for `main.go`, the example and `internal/standin`. A goroutine that has a lock while it calls anything unlocks it by `defer`,
+  or a panic there would leave the rest waiting.
 - A BMC may hang, or answer without end or with nonsense: every read has a limit, no request waits for a BMC, and
   `docs/bounds.md` lists each limit.
 - Comments are rare and say why, never how. Doc comments state the contract of an exported item, and of a figure its source.

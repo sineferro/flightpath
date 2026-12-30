@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/nmxc/pb"
@@ -40,7 +44,7 @@ func open(t *testing.T, change func(*Config)) (*Network, *source, error) {
 		Links: []fabric.Link{{A: fabric.End{Enclosure: "tray", Port: "gpu0-nvlink0"},
 			B: fabric.End{Enclosure: "sw", Port: "p0"}, Up: true}},
 		Enclosures: map[string]fabric.Enclosure{"tray": {Powered: true}, "sw": {Powered: true}}})}
-	c := Config{Dir: t.TempDir(), Address: standin.OwnAddress(), GPUPort: regexp.MustCompile(`^gpu(\d+)-nvlink\d+$`),
+	c := Config{Dir: t.TempDir(), Address: isolate.Loopback(), GPUPort: regexp.MustCompile(`^gpu(\d+)-nvlink\d+$`),
 		GPUProcessor: regexp.MustCompile(`^GPU_(\d+)$`),
 		BMC:          func(string) (gpuid.BMC, error) { return gpuid.BMC{}, gpuid.ErrNoBMC }}
 	if change != nil {
@@ -63,7 +67,7 @@ func until(t *testing.T, n *Network, want network.Phase) network.Status {
 		if s.Phase == network.Failed {
 			t.Fatal(s.Err)
 		}
-		standin.Wait(t, "it is "+string(want), changed)
+		await.Within(t, changed, "it is "+string(want))
 	}
 }
 
@@ -106,7 +110,7 @@ func TestAPanicInACall(t *testing.T) {
 	for failed := false; !failed; {
 		s, changed := n.Status()
 		if failed = s.Phase == network.Failed; !failed {
-			standin.Wait(t, "it fails", changed)
+			await.Within(t, changed, "it fails")
 		} else if !errors.Is(s.Err, network.ErrPanic) {
 			t.Error(s.Err)
 		}
@@ -186,6 +190,34 @@ func TestTheAPIIsNotDownWhereThereIsNoPower(t *testing.T) {
 		want := map[bool]error{false: fabric.ErrNoAPI}[on]
 		if err := n.Fail(t.Context(), fabric.Fault{Kind: fabric.APIDown}); err != want {
 			t.Fatalf("power %t: %v", on, err)
+		}
+	}
+}
+
+// Who fills in a Config by hand may leave out what Settings has a default for, and the BMCs.
+func TestOpenHasTheDefaults(t *testing.T) {
+	n, src, err := open(t, func(c *Config) { c.GPUPort, c.GPUProcessor, c.BMC = nil, nil, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	start(t, n)
+	state, _ := src.State()
+	ctx := standin.Context(t)
+	for n.e.ids.Of("tray", state.Enclosures["tray"].Run) == nil { // until the BMC was asked for
+		if s, _ := n.Status(); s.Phase == network.Failed || ctx.Err() != nil {
+			t.Fatal(s.Phase, s.Err)
+		}
+		runtime.Gosched()
+	}
+	if n.e.server.GPUPort.String() != DefaultGPUPort || n.e.server.Primary != "sw" {
+		t.Errorf("the ports are %v, and the primary %s", n.e.server.GPUPort, n.e.server.Primary)
+	}
+	for _, change := range []func(*Config){
+		func(c *Config) { c.GPUPort = regexp.MustCompile("^gpu") },
+		func(c *Config) { c.GPUProcessor = regexp.MustCompile("^GPU") },
+	} {
+		if _, _, err := open(t, change); err == nil {
+			t.Error("a port or a Processor without a number for the GPU is taken")
 		}
 	}
 }

@@ -8,11 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/yamlfile"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/site"
-	"github.com/sineferro/flightpath/program"
 	"github.com/sineferro/flightpath/topology/cabling"
-	"github.com/sineferro/flightpath/yamlfile"
 )
 
 // wired is a network of a file.

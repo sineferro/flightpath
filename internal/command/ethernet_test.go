@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/flightpath/internal/standin"
-	"github.com/sineferro/flightpath/program"
 )
 
 // cards are the hosts' ends of ports, each at PATH.vm in dir.
@@ -28,11 +30,7 @@ type cards struct {
 
 func newCards(t *testing.T, names ...string) *cards {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "e") // short, for the sockets' names
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := isolate.SocketDir(t)
 	c := &cards{T: t, dir: dir, at: map[string]*net.UnixConn{}, frames: map[string]chan string{}}
 	for _, name := range names {
 		vm, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: filepath.Join(dir, name+".vm"), Net: "unixgram"})
@@ -58,7 +56,7 @@ func newCards(t *testing.T, names ...string) *cards {
 // told waits until a card gets a frame that has the text.
 func (c *cards) told(name, text string) {
 	c.Helper()
-	for !strings.Contains(standin.Wait(c.T, name+" gets "+text, c.frames[name]), text) {
+	for !strings.Contains(await.Within(c.T, c.frames[name], name+" gets "+text), text) {
 	}
 }
 
@@ -66,7 +64,7 @@ func (c *cards) told(name, text string) {
 func (c *cards) next(name string) string {
 	c.Helper()
 	for {
-		if f := standin.Wait(c.T, name+" gets a frame", c.frames[name]); f[12:14] == "\x08\x00" {
+		if f := await.Within(c.T, c.frames[name], name+" gets a frame"); f[12:14] == "\x08\x00" {
 			return f[14:]
 		}
 	}
@@ -148,6 +146,7 @@ func TestEthernet(t *testing.T) {
 
 // A card at a pair of sockets sees the link of its port by whether it can connect. It sees that at once when an act is answered.
 func TestACardSeesItsLink(t *testing.T) {
+	t.Parallel()
 	d := drive(t, true)
 	stop := d.start()
 	dir := filepath.Join(filepath.Dir(d.at["mgmt"].Neighbours), "sockets")
@@ -210,21 +209,8 @@ func TestAnEthernetHasItsOwnPortsAlone(t *testing.T) {
 	}
 }
 
-// until is a log that tells when it has a text.
-type until struct {
-	text  string
-	begin sync.Once
-	seen  chan struct{}
-}
-
-func (u *until) Write(b []byte) (int, error) {
-	if strings.Contains(string(b), u.text) {
-		u.begin.Do(func() { close(u.seen) })
-	}
-	return len(b), nil
-}
-
 func TestEthernetPorts(t *testing.T) {
+	t.Parallel()
 	c := newCards(t, "1", "2", "3")
 	text := threeHosts("mgmt", "Ethernet 25", 1)
 	text = strings.Replace(text, "host-{1..3}\": {}", "host-1\": {}, \"node-{2..3}\": {}", 1)
@@ -271,10 +257,10 @@ func TestEthernetPorts(t *testing.T) {
 	d := one(t, "ethernet", "mgmt", text, args("--remote", "node-%n/eth0", "--remote-listen", "127.0.0.1:0")[4:]...)
 	d.start()
 	ctx, cancel := context.WithCancel(t.Context())
-	joined, ports := &until{text: `joined" port=node-3/eth0`, seen: make(chan struct{})}, new(strings.Builder)
+	joined, ports := new(await.Output), new(strings.Builder)
 	over := make(chan program.Code, 1)
 	go func() { over <- run(ctx, append(rack, "--to", d.at["mgmt"].Listen), ports, joined) }()
-	standin.Wait(t, "a port is joined", joined.seen) // the last of them, as they are in the order of the command line
+	joined.Await(t, `joined" port=node-3/eth0`) // the last of them, as they are in the order of the command line
 	c.send("1", "to the rack")
 	c.told("2", "to the rack")
 	c.told("3", "to the rack")
@@ -283,7 +269,7 @@ func TestEthernetPorts(t *testing.T) {
 	c.told("1", large)
 	c.told("3", large)
 	cancel()
-	if code := standin.Wait(t, "its end", over); code != 0 || ports.String() != `{"ports":["node-2/eth0","node-3/eth0"]}`+"\n" {
+	if code := await.Within(t, over, "its end"); code != 0 || ports.String() != `{"ports":["node-2/eth0","node-3/eth0"]}`+"\n" {
 		t.Errorf("it ended with %d and printed %q", code, ports)
 	}
 }

@@ -8,6 +8,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/standin"
 )
@@ -25,7 +28,7 @@ func TestTheFaultEndsWithThePower(t *testing.T) {
 	src, ctx := fabric.NewBoard(is(true)), standin.Context(t)
 	ctx, cancel := context.WithCancel(ctx)
 	began, over := make(chan struct{}), make(chan error, 1)
-	address := standin.OwnAddress()
+	address := isolate.Loopback()
 	go func() {
 		over <- g.Serve(ctx, src, name, address, func() { close(began) }, func(ctx context.Context, l net.Listener) error {
 			defer l.Close()
@@ -33,25 +36,25 @@ func TestTheFaultEndsWithThePower(t *testing.T) {
 			return nil
 		})
 	}()
-	standin.Wait(t, "its begin", began)
+	await.Within(t, began, "its begin")
 	for range 2 {
 		if err := g.Set(true); err != nil {
 			t.Error(err)
 		}
 	}
 	down := []fabric.Fault{{Kind: fabric.APIDown}}
-	if all := standin.Wait(t, "the fault", told); !reflect.DeepEqual(all, down) || len(told) > 0 {
+	if all := await.Within(t, told, "the fault"); !reflect.DeepEqual(all, down) || len(told) > 0 {
 		t.Error("the faults are", all, "and more:", len(told))
 	}
 	src.Set(is(false))
-	if all := standin.Wait(t, "its end", told); all != nil {
+	if all := await.Within(t, told, "its end"); all != nil {
 		t.Error("without power there is", all)
 	}
 	if err := g.Set(true); err != fabric.ErrNoAPI {
 		t.Error("without power it says", err)
 	}
 	cancel()
-	if err := standin.Wait(t, "the end", over); err != nil {
+	if err := await.Within(t, over, "the end"); err != nil {
 		t.Error(err)
 	}
 }

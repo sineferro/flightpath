@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/sineferro/libhootl/files/secret"
+
 	"github.com/sineferro/flightpath/internal/credentials"
 	"github.com/sineferro/flightpath/internal/gate"
 	"github.com/sineferro/flightpath/network"
@@ -37,6 +39,9 @@ type NMXCSettings struct {
 	Cert     string `yaml:"cert"`
 	Key      string `yaml:"key"`
 	ClientCA string `yaml:"clientCA"`
+	// InsecureFiles takes the file of a key that others can read or write. It is for who runs the program to say, and no file of
+	// settings has it.
+	InsecureFiles bool `yaml:"-"`
 }
 
 // Check finds what is wrong with the settings themselves, and opens no file that they name. An error is a *network.SettingError.
@@ -88,7 +93,11 @@ func (s Settings) Config(dir string) (c Config, err error) {
 	if c, err = s.plain(); err != nil {
 		return Config{}, err
 	}
-	if c.Certificates, err = credentials.KeyPair(network.Path(dir, s.NMXC.Cert), network.Path(dir, s.NMXC.Key)); err != nil {
+	key := network.Path(dir, s.NMXC.Key)
+	if err := (secret.Files{TakeOpen: s.NMXC.InsecureFiles}).Check(key); errors.Is(err, secret.ErrOpen) {
+		return wrong("nmxc.key", err)
+	}
+	if c.Certificates, err = credentials.KeyPair(network.Path(dir, s.NMXC.Cert), key); err != nil {
 		return wrong("nmxc.cert", err)
 	}
 	if c.Clients, err = credentials.Clients(network.Path(dir, s.NMXC.ClientCA)); err != nil {

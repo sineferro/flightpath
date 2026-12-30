@@ -7,9 +7,8 @@ package command
 import (
 	"errors"
 
+	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
-
-	"github.com/sineferro/flightpath/program"
 )
 
 const name = "flightpath"
@@ -23,13 +22,13 @@ var whileServing = []program.Exit{{Code: program.Done, Text: "stopped by a signa
 
 var aNetwork = program.Exit{Code: stopped, Text: "a network did not come up, or what serves it ended by itself"}
 
-// Main runs the command line of this process, and returns the code to exit with.
-func Main() int { return program.Main(commands()) }
+// Main runs the command line of this process, and returns the code to exit with. stamp is the version that the build gave, or "".
+func Main(stamp string) int { return program.Main(commands(), stamp) }
 
 func usage(text string) error { return program.Usage.Of(errors.New(text)) }
 
 func commands() *cobra.Command {
-	return program.New(name, "Networks of simulated machines",
+	root := program.New(name, "Networks of simulated machines",
 		`Flightpath runs the networks between simulated machines, and works out what a network is worth.
 
 serve runs networks from their files, with an API that pulls cables, switches power and makes faults. ethernet, infiniband and
@@ -49,6 +48,8 @@ and report says what one is worth and what is cabled wrong.`,
 			program.Exit{Code: program.Findings, Text: "it is not, or it cannot be told"},
 			program.Exit{Code: program.Usage, Text: "usage error: a bad flag, or a file that is not there or is broken"}),
 		program.Exits(serveCommand(), append(whileServing, aNetwork)...))
+	root.PersistentPreRunE = program.NoneEmpty
+	return root
 }
 
 func required(cmd *cobra.Command, flags ...string) {

@@ -176,6 +176,7 @@ func (f *follow) worst() *big.Rat {
 
 // The bounds from below are those of the rule, followed for each pair of switches by itself, on cables of all kinds and damage.
 func TestBoundsFollowTheirRule(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(13, 2))
 	rates := []*big.Rat{one, q("2"), q("1/2")}
 	detours, failed := 0, 0
@@ -408,12 +409,17 @@ func TestNarrowGroup(t *testing.T) {
 	}
 }
 
-// Groups 0 and 1, and 2 and 3, have four cables between them, and one cable joins the two halves. Each group has cables enough.
+// Groups 0 and 1 have four cables between them, the six others eight from one to the next, and one cable joins the two parts.
+// Each group has cables enough, and so has each half.
 func TestNarrowPair(t *testing.T) {
-	x := of(classic(1, 2, 2, 4))
+	x := of(classic(1, 2, 4, 8))
 	x.p.Links = slices.DeleteFunc(x.p.Links, func(l topology.Link) bool { return x.told[l.A] != x.told[l.B] })
 	x.p.Links = append(x.p.Links, link("g0r0", "g1r0", 4, one)...)
-	x.p.Links = append(x.p.Links, link("g2r0", "g3r0", 4, one)...)
+	for g := 2; g < 7; g++ {
+		for _, r := range []string{"r0", "r1"} {
+			x.p.Links = append(x.p.Links, link(fmt.Sprint("g", g, r), fmt.Sprint("g", g+1, r), 4, one)...)
+		}
+	}
 	x.p.Links = append(x.p.Links, link("g1r1", "g3r1", 1, one)...)
 	tp, err := read(t, x.p, x.told).Throughput()
 	if err != nil || tp.High.Cmp(q("1/2")) != 0 || !slices.Equal(tp.Cut.Of, []string{"g0r0", "g0r1"}) ||
@@ -479,6 +485,7 @@ func TestRouterApart(t *testing.T) {
 // A group with too many routers for its loads to be worked out: from below there is nothing then, and the reason is told.
 func TestLoadsGivenUp(t *testing.T) {
 	sized(t)
+	t.Parallel()
 	const routers = 260
 	x := of(classic(0, routers, 1, 2))
 	x.p.Terminals = append(hosts("g0r0", 1), hosts("g1r9", 1)...)
@@ -491,6 +498,7 @@ func TestLoadsGivenUp(t *testing.T) {
 // 60 groups in a ring, of which most are more than two global cables apart, and too many routers for a bound pair by pair.
 func TestNoWay(t *testing.T) {
 	sized(t)
+	t.Parallel()
 	x := of(classic(1, 20, 0, 60))
 	for i := range 60 {
 		x.p.Links = append(x.p.Links, link(fmt.Sprintf("g%dr0", i), fmt.Sprintf("g%dr1", (i+1)%60), 1, one)...)

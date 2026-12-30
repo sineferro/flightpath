@@ -28,9 +28,9 @@ type Config struct {
 	Dir             string                                    // of the partitions, of one Network at a time
 	Primary         string                                    // the primary switch, "" for the first that a GPU has a cable to
 	Address         string                                    // of NMX-C, as UFM's
-	BMC             func(enclosure string) (gpuid.BMC, error) // where the ids of an enclosure's GPUs are read
-	GPUPort         *regexp.Regexp                            // the ports that are a GPU's. The first group is its number
-	GPUProcessor    *regexp.Regexp                            // the Id of a GPU's Processor in Redfish, with the same group
+	BMC             func(enclosure string) (gpuid.BMC, error) // where the ids of an enclosure's GPUs are read, nil for no ids
+	GPUPort         *regexp.Regexp                            // a GPU's ports, its number in the first group, nil for the default
+	GPUProcessor    *regexp.Regexp                            // the Id of a GPU's Processor in Redfish, likewise
 	MulticastGroups uint32                                    // that the partitions may be given in all, 0 for no limit
 	Name, Version   string                                    // of the program, for Hello
 	Certificates    []tls.Certificate                         // none for plain text
@@ -55,6 +55,20 @@ type engine struct {
 
 // Open is a network that Start runs. It has Config.Dir for itself until Close.
 func Open(ctx context.Context, site network.Site, c Config) (*Network, error) {
+	for _, p := range []struct {
+		name, otherwise string
+		is              **regexp.Regexp
+	}{{"GPUPort", DefaultGPUPort, &c.GPUPort}, {"GPUProcessor", DefaultGPUProcessor, &c.GPUProcessor}} {
+		if *p.is == nil {
+			*p.is = regexp.MustCompile(p.otherwise)
+		}
+		if (*p.is).NumSubexp() < 1 {
+			return nil, fmt.Errorf("%s has no group, for the GPU's number: %s", p.name, *p.is)
+		}
+	}
+	if c.BMC == nil {
+		c.BMC = func(string) (gpuid.BMC, error) { return gpuid.BMC{}, gpuid.ErrNoBMC }
+	}
 	address, err := gate.Settle(ctx, c.Address, len(c.Certificates) == 0)
 	if err != nil {
 		return nil, err

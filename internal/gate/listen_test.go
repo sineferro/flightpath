@@ -10,9 +10,11 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
-	"github.com/sineferro/flightpath/internal/standin"
 )
 
 type power struct {
@@ -36,7 +38,7 @@ func (p *power) set(on bool) {
 }
 
 func freeAddress(t *testing.T) string {
-	l, err := net.Listen("tcp", standin.OwnAddress())
+	l, err := net.Listen("tcp", isolate.Loopback())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,28 +60,28 @@ func TestTheServiceFollowsThePower(t *testing.T) {
 			return nil
 		})
 	}()
-	standin.Wait(t, "its beginning", began)
+	await.Within(t, began, "its beginning")
 	for range 2 {
 		if c, err := net.Dial("tcp", address); err == nil {
 			c.Close()
 			t.Fatal("it listens without power")
 		}
 		src.set(true)
-		standin.Wait(t, "the service", up)
+		await.Within(t, up, "the service")
 		c, err := net.Dial("tcp", address)
 		if err != nil {
 			t.Fatal(err)
 		}
 		c.Close()
 		src.set(false)
-		standin.Wait(t, "the end of the service", down)
+		await.Within(t, down, "the end of the service")
 	}
 	src.set(true)
-	standin.Wait(t, "the service", up)
+	await.Within(t, up, "the service")
 	src.set(true)
 	cancel()
-	standin.Wait(t, "the end of the service", down)
-	if err := standin.Wait(t, "its end", over); err != nil {
+	await.Within(t, down, "the end of the service")
+	if err := await.Within(t, over, "its end"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -125,7 +127,7 @@ func TestTheServiceEndsWithAnError(t *testing.T) {
 			panic("a service")
 		})
 	}()
-	if err := standin.Wait(t, "its end", over); !errors.Is(err, held.ErrPanic) {
+	if err := await.Within(t, over, "its end"); !errors.Is(err, held.ErrPanic) {
 		t.Errorf("the service failed badly, and it gave %v", err)
 	}
 }

@@ -11,11 +11,13 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/sineferro/libhootl/files/bounded"
 
 	"github.com/sineferro/flightpath/topology"
 	"github.com/sineferro/flightpath/topology/dragonfly"
-	"github.com/sineferro/flightpath/yamlfile"
 )
 
 // tally is the switches of a design by level, its cables, and its worth.
@@ -73,6 +75,7 @@ func TestMake(t *testing.T) {
 // Without rails no tree of two tiers has fewer switches, of all whose leaves are cabled alike with as many cables to each spine,
 // and none is refused that there is.
 func TestFewestWithoutRails(t *testing.T) {
+	t.Parallel()
 	two := 0
 	for radix := 3; radix <= 12; radix++ {
 		for _, blocking := range []string{"1/2", "1", "3/2", "2", "3"} {
@@ -169,8 +172,16 @@ func TestRefused(t *testing.T) {
 
 // Whatever is made has all hosts and their adapters, is what was asked by those who judge it, and comes back from its file.
 func TestAnyMade(t *testing.T) {
-	made := map[string]int{}
-	for seed := range uint64(300) {
+	t.Parallel()
+	var trees, classic, spines atomic.Int64
+	made := map[string]*atomic.Int64{FatTree: &trees, Classic: &classic, WithSpines: &spines}
+	t.Cleanup(func() {
+		if trees.Load() < 80 || classic.Load() < 20 || spines.Load() < 20 {
+			t.Errorf("only %d trees, %d classic dragonflies and %d with spines were made", trees.Load(), classic.Load(),
+				spines.Load())
+		}
+	})
+	inParts(t, 300, func(t *testing.T, seed uint64) {
 		r := rand.New(rand.NewPCG(seed, 11))
 		a := Ask{Shape: []string{FatTree, FatTree, Classic, WithSpines}[r.IntN(4)], Hosts: 1 + r.IntN(150), Radix: 4 + r.IntN(30)}
 		if a.Shape == FatTree {
@@ -186,11 +197,11 @@ func TestAnyMade(t *testing.T) {
 		}
 		d, err := Make(a)
 		if errors.Is(err, ErrAsk) {
-			continue
+			return
 		} else if err != nil {
 			t.Fatalf("%+v: %v", a, err)
 		}
-		made[a.Shape]++
+		made[a.Shape].Add(1)
 		again, err := Make(a)
 		if err != nil || !reflect.DeepEqual(d, again) {
 			t.Errorf("%+v: made again it is another, %v", a, err)
@@ -248,10 +259,7 @@ func TestAnyMade(t *testing.T) {
 		if !reflect.DeepEqual(d, back) {
 			t.Errorf("%+v: its file reads as another", a)
 		}
-	}
-	if made[FatTree] < 80 || made[Classic] < 20 || made[WithSpines] < 20 {
-		t.Errorf("only %v were made", made)
-	}
+	})
 }
 
 const small = `# Four hosts
@@ -366,11 +374,12 @@ func TestReadThroughput(t *testing.T) {
 }
 
 func TestReadHasALimit(t *testing.T) {
+	t.Parallel()
 	text := small + "#" + strings.Repeat("x", MaxBytes-len(small)-1)
 	if _, err := Read(strings.NewReader(text)); err != nil {
 		t.Errorf("%d bytes: %v", len(text), err)
 	}
-	if _, err := Read(strings.NewReader(text + "x")); !errors.Is(err, yamlfile.ErrBytes) || !errors.Is(err, ErrBroken) {
+	if _, err := Read(strings.NewReader(text + "x")); !errors.Is(err, bounded.ErrTooLong) || !errors.Is(err, ErrBroken) {
 		t.Errorf("a byte more: %v", err)
 	}
 }

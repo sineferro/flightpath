@@ -201,6 +201,7 @@ func TestNow(t *testing.T) {
 
 // Order changes nothing, and neither do names, but for which of several least lists there is.
 func TestRelations(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(5, 6))
 	words := map[Word]int{}
 	for range 1500 {

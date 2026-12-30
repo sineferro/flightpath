@@ -5,7 +5,10 @@ package ethernet
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -814,6 +817,21 @@ func TestWhichCables(t *testing.T) {
 		if text != c.want {
 			t.Errorf("%s: %s", c.cables, text)
 		}
+	}
+}
+
+// Whoever cannot have the directory is told of another process only where there is one.
+func TestADirectoryThatCannotBeLocked(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may read every directory")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	f := New(Config{Dir: dir}, slog.New(slog.DiscardHandler))
+	if _, err := f.lock(); !errors.Is(err, fs.ErrPermission) || strings.Contains(err.Error(), "another process") {
+		t.Error(err)
 	}
 }
 

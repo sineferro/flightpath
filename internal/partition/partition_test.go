@@ -111,7 +111,7 @@ func TestAnIDIsNotGivenTwice(t *testing.T) {
 func TestAChangeThatIsNotWritten(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "p.json")
 	s := open(t, path, 0)
-	err := errors.Join(create(s, "a", 0, 1, 2), create(s, "b", 0), os.Mkdir(path+".new", 0o700))
+	err := errors.Join(create(s, "a", 0, 1, 2), create(s, "b", 0), os.Remove(path), os.Mkdir(path, 0o700))
 	if err != nil {
 		t.Fatal(err)
 	}

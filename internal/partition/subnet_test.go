@@ -112,7 +112,7 @@ func TestSubnetIsUnchangedByARefusedChange(t *testing.T) {
 	if got := keyed(s); !reflect.DeepEqual(got, was) {
 		t.Errorf("whoever has the list changes it to %v", got)
 	}
-	if err := os.Mkdir(s.path+".new", 0o700); err != nil { // so that the disk takes no change
+	if err := errors.Join(os.Remove(s.path), os.Mkdir(s.path, 0o700)); err != nil { // so that the disk takes no change
 		t.Fatal(err)
 	}
 	for _, do := range []func() error{

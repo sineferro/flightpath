@@ -6,19 +6,24 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/libhootl/testing/repocheck"
 )
 
 const module = "github.com/sineferro/flightpath"
+
+const (
+	operator = "github.com/sineferro/libhootl/api/operator"
+	program  = "github.com/sineferro/libhootl/cli/program"
+	yamlfile = "github.com/sineferro/libhootl/cli/yamlfile"
+)
 
 // layers has what each package may import of this module, from the lowest up, and of what lets it speak to the world.
 // CLAUDE.md says why.
@@ -29,10 +34,10 @@ var layers = map[string][]string{
 	"internal/union":       {},
 	"internal/credentials": {},
 	"topology":             {"internal/union"},
-	"topology/rails":       {"topology", "internal/union"},
+	"topology/rails":       {"internal/union"},
 	"topology/dragonfly":   {"topology", "internal/union"},
 	"topology/routes":      {"topology"},
-	"topology/cabling":     {"yamlfile", "topology", "topology/rails", "topology/dragonfly"},
+	"topology/cabling":     {yamlfile, "topology", "topology/rails", "topology/dragonfly"},
 	"topology/words":       {},
 	"topology/report": {"topology", "topology/rails", "topology/dragonfly", "topology/cabling", "topology/words",
 		"internal/union"},
@@ -41,66 +46,40 @@ var layers = map[string][]string{
 	"internal/infiniband/wire": {},
 	"internal/infiniband": {"fabric", "internal/held", "internal/partition", "internal/infiniband/wire", "os/exec",
 		"golang.org/x/sys/unix"},
-	"internal/nmxc/pb": {"google.golang.org/grpc"},
+	"internal/nmxc/pb": {"google.golang.org/grpc/..."},
 	"nmxc/gpuid":       {"fabric", "internal/held", "net/http"},
-	"internal/nmxc":    {"fabric", "internal/held", "internal/partition", "internal/nmxc/pb", "google.golang.org/grpc"},
+	"internal/nmxc":    {"fabric", "internal/held", "internal/partition", "internal/nmxc/pb", "google.golang.org/grpc/..."},
 	"internal/ufm":     {"fabric", "internal/held", "internal/partition", "internal/infiniband", "net/http"},
 	"internal/gate":    {"fabric", "internal/held"},
-	"network":          {"fabric", "internal/credentials", "internal/held"},
+	"network":          {"fabric", "internal/held"},
 	"network/ether":    {"fabric", "network", "internal/ethernet"},
 	"network/ib": {"fabric", "network", "internal/infiniband", "internal/credentials", "internal/gate", "internal/held",
 		"internal/partition", "internal/ufm"},
 	"network/nvlink": {"fabric", "network", "internal/credentials", "internal/gate", "internal/held", "internal/nmxc",
 		"internal/partition", "nmxc/gpuid"},
-	"internal/site": {"fabric", "network", "internal/held", "operator"},
-	"operator":      {"net/http", "github.com/danielgtaylor/huma/v2"}, // nothing of this module, so that it can move
-	"program":       {},                                               // the same
-	"yamlfile":      {},                                               // the same
+	"internal/site": {"fabric", "network", "internal/held"},
 	"api":           {"internal/api"},
-	"internal/api": {"fabric", "network", "internal/site", "internal/held", "operator", "net/http",
+	"internal/api": {"fabric", "network", "internal/site", "internal/held", operator, "net/http",
 		"github.com/danielgtaylor/huma/v2"},
-	"examples/embed":     {"fabric", "network", "network/ether"}, // public packages alone
-	"internal/standin":   {"net/http"},                           // for tests
-	"internal/reference": {},                                     // the same
-	".":                  {"internal/command"},
-	"internal/command": {"fabric", "internal/ethernet", "internal/infiniband", "internal/credentials", "internal/gate", "network",
-		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api", "program", "topology",
-		"topology/cabling", "topology/rails", "topology/report", "yamlfile", "net/http"},
+	"examples/embed":   {"fabric", "network", "network/ether"}, // public packages alone
+	"internal/standin": {"net/http/..."},                       // for tests
+	".":                {"internal/command"},
+	"internal/command": {"fabric", "internal/ethernet", "internal/infiniband", "network",
+		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api", program,
+		"topology/cabling", "topology/report", yamlfile},
 }
 
-// guarded are the imports from outside the module that only a layer that names them has. None may have parliament's, which
-// embeds packages of this module.
+// guarded are the imports from outside the module that only a layer that names them has.
 var guarded = []string{"net/http", "os/exec", "google.golang.org/grpc", "golang.org/x/sys/unix",
-	"github.com/danielgtaylor/huma/v2", "github.com/sineferro/parliament"}
-
-// crossing is what an import breaks, or "".
-func crossing(from, imported string) string {
-	own, inside := strings.CutPrefix(imported, module+"/")
-	if !inside {
-		i := slices.IndexFunc(guarded, func(g string) bool { return imported == g || strings.HasPrefix(imported, g+"/") })
-		if i < 0 {
-			return ""
-		}
-		own = guarded[i]
-	}
-	if may, known := layers[from]; !known {
-		return from + " is in no layer"
-	} else if !slices.Contains(may, own) {
-		return from + " may not import " + own
-	}
-	return ""
-}
+	"github.com/danielgtaylor/huma/v2", operator, program, yamlfile}
 
 // loose is what a library may not have, as it can end the whole program: a goroutine that internal/held does not start, and an
 // exit.
 func loose(from string, file *ast.File) (found []string) {
 	banned := []string{"sync.WaitGroup", "context.AfterFunc", "time.AfterFunc",
 		"os.Exit", "log.Fatal", "log.Fatalf", "log.Fatalln"}
-	switch from {
-	case "internal/held":
+	if from == "internal/held" {
 		banned = banned[3:]
-	case "program": // of these only to end the process at a second signal
-		banned = slices.Delete(banned, 1, 3)
 	}
 	if from == "internal/standin" || strings.HasPrefix(from, "examples/") {
 		return nil
@@ -129,7 +108,6 @@ func TestLoose(t *testing.T) {
 	for from, want := range map[string]string{
 		"internal/ethernet": "sync.WaitGroup, a go statement, os.Exit, context.AfterFunc",
 		"internal/held":     "a go statement, os.Exit",
-		"program":           "sync.WaitGroup, a go statement, os.Exit",
 		"internal/standin":  "",
 	} {
 		if got := strings.Join(loose(from, file), ", "); got != want {
@@ -171,89 +149,24 @@ func TestTheGuideListsThePublicPackages(t *testing.T) {
 }
 
 func TestLayers(t *testing.T) {
-	seen := map[string]bool{}
-	err := filepath.WalkDir(".", func(file string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if name := d.Name(); d.IsDir() && file != "." && (name == "testdata" || file == "local" || strings.HasPrefix(name, ".")) {
-			return filepath.SkipDir
-		}
-		if d.IsDir() || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
-			return nil
-		}
+	r := repocheck.Open(t, ".")
+	r.Layers(t, repocheck.Layers{May: layers, Guarded: guarded, ForTests: []string{"internal/standin"}})
+	for _, file := range r.Files() {
 		from := path.Dir(file)
-		seen[from] = true
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+		if _, code := layers[from]; !code || from == "." || from == "internal/command" || !strings.HasSuffix(file, ".go") ||
+			strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		if own, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution); err != nil {
-			return err
-		} else if from != "." && from != "internal/command" {
-			for _, word := range loose(from, own) {
-				t.Errorf("%s has %s: a panic there, or the call, would end the program that this runs in", file, word)
-			}
-		}
-		for _, i := range parsed.Imports {
-			imported, err := strconv.Unquote(i.Path.Value)
-			if err != nil {
-				return err
-			}
-			if broken := crossing(from, imported); broken != "" {
-				t.Errorf("%s: %s", file, broken)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, wrong := range strays(seen) {
-		t.Error(wrong)
-	}
-}
-
-// strays are the packages that are in no layer, also those that import nothing which a layer guards, and the layers of none.
-func strays(seen map[string]bool) (wrong []string) {
-	for name := range seen {
-		if _, known := layers[name]; !known {
-			wrong = append(wrong, name+" is in no layer")
+		for _, word := range loose(from, parsed) {
+			t.Errorf("%s has %s: a panic there, or the call, would end the program that this runs in", file, word)
 		}
 	}
-	for name := range layers {
-		if !seen[name] {
-			wrong = append(wrong, name+" has a layer and no code")
-		}
-	}
-	return wrong
-}
-
-func TestStrays(t *testing.T) {
-	seen := map[string]bool{"new": true}
-	for name := range layers {
-		seen[name] = name != "fabric"
-	}
-	got := slices.Sorted(slices.Values(strays(seen)))
-	if want := []string{"fabric has a layer and no code", "new is in no layer"}; !slices.Equal(got, want) {
-		t.Errorf("%q, want %q", got, want)
-	}
-}
-
-func TestCrossing(t *testing.T) {
-	for _, c := range []struct{ from, imported, want string }{
-		{"fabric", module + "/internal/nmxc", "fabric may not import internal/nmxc"},
-		{"internal/partition", "net/http", "internal/partition may not import net/http"},
-		{"internal/ufm", "google.golang.org/grpc/codes", "internal/ufm may not import google.golang.org/grpc"},
-		{"topology", module + "/fabric", "topology may not import fabric"},
-		{"internal/command", "github.com/sineferro/parliament/site",
-			"internal/command may not import github.com/sineferro/parliament"},
-		{"new", module + "/fabric", "new is in no layer"},
-		{"internal/nmxc", "google.golang.org/grpc/codes", ""},
-		{"fabric", "net/netip", ""},
-	} {
-		if got := crossing(c.from, c.imported); got != c.want {
-			t.Errorf("crossing(%q, %q) = %q, want %q", c.from, c.imported, got, c.want)
-		}
+	// Parliament embeds packages of this module.
+	if mod, err := os.ReadFile("go.mod"); err != nil || strings.Contains(string(mod), "github.com/sineferro/parliament") {
+		t.Errorf("go.mod must not need parliament: %v", err)
 	}
 }

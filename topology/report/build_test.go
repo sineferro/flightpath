@@ -5,11 +5,18 @@ package report
 import (
 	"os"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"testing"
 
 	"github.com/sineferro/flightpath/topology/cabling"
 )
+
+// Reports are many small numbers in a small heap, so with the usual limit half of the time goes to the collector.
+func TestMain(m *testing.M) {
+	debug.SetGCPercent(400)
+	m.Run()
+}
 
 func example(t testing.TB) string {
 	t.Helper()

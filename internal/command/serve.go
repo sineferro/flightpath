@@ -5,34 +5,32 @@ package command
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/sineferro/libhootl/api/endpoint"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/files/dirlock"
+	"github.com/sineferro/libhootl/files/secret"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/api"
-	"github.com/sineferro/flightpath/internal/credentials"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network"
 	"github.com/sineferro/flightpath/network/ether"
 	"github.com/sineferro/flightpath/network/ib"
 	"github.com/sineferro/flightpath/network/nvlink"
-	"github.com/sineferro/flightpath/nmxc/gpuid"
-	"github.com/sineferro/flightpath/program"
 )
 
 type serveConfig struct {
@@ -174,25 +172,6 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	if err != nil {
 		return program.Usage.Of(err)
 	}
-	if c.clientCA != "" && c.cert == "" {
-		return usage("--client-ca is for --cert")
-	}
-	if err := c.refuseOpen("key", c.key); err != nil {
-		return err
-	}
-	certificates, err := credentials.KeyPair(c.cert, c.key)
-	if err != nil {
-		return refused(err)
-	}
-	known, err := credentials.Clients(c.clientCA)
-	if err != nil {
-		return refused(err)
-	}
-	l, address, err := listenAPI(ctx, c.listen, certificates == nil)
-	if err != nil {
-		return err
-	}
-	defer l.Close()
 	if c.dir, err = filepath.Abs(c.dir); err != nil {
 		return err
 	}
@@ -204,12 +183,23 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 		return err
 	}
 	defer dir.Close()
-	if c.tokenFile == "" {
-		c.tokenFile = filepath.Join(c.dir, "token")
-	}
-	if c.tokenFile, err = filepath.Abs(c.tokenFile); err != nil {
+	if c.tokenFile, err = filepath.Abs(cmp.Or(c.tokenFile, filepath.Join(c.dir, "token"))); err != nil {
 		return err
 	}
+	for _, w := range all {
+		if filepath.Join(c.dir, w.name) == c.tokenFile {
+			return usage(fmt.Sprintf("the network %s would have its directory where the API's token is, %s: "+
+				"give its file another name, or --token-file", w.name, c.tokenFile))
+		}
+	}
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	// Before a network starts, so that whatever is wrong is told then, and no other program has the address meanwhile.
+	server, err := endpoint.Open(endpoint.Config{Address: c.listen, TokenFile: c.tokenFile,
+		Cert: c.cert, Key: c.key, ClientCA: c.clientCA, InsecureFiles: c.insecureFiles, Log: log})
+	if err != nil {
+		return orInsecure(err)
+	}
+	defer server.Close()
 	if c.fresh {
 		if err := c.erase(ctx, all, cables); err != nil {
 			return err
@@ -219,11 +209,6 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	if err != nil {
 		return err
 	}
-	token, err := ownToken(c.tokenFile, c.insecureFiles)
-	if err != nil {
-		return err
-	}
-	log := slog.New(slog.NewTextHandler(stderr, nil))
 	members := []site.Member{}
 	defer func() { err = errors.Join(err, closeAll(members)) }()
 	for _, w := range all {
@@ -242,16 +227,9 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 		Keep: c.kept(), From: was, Log: log})
 	defer func() { cancel(); err = errors.Join(err, s.Wait()) }()
 	line := struct {
-		API       string             `json:"api"`
-		TokenFile string             `json:"tokenFile"`
-		Networks  map[string]site.At `json:"networks"`
-	}{address, c.tokenFile, map[string]site.At{}}
-	switch {
-	case certificates != nil:
-		line.API = "https://" + address
-	case !strings.HasPrefix(address, socketScheme):
-		line.API = "http://" + address
-	}
+		endpoint.Ready
+		Networks map[string]site.At `json:"networks"`
+	}{server.Ready(), map[string]site.At{}}
 	var names []string
 	assumed := map[string][]string{}
 	for i, w := range all {
@@ -261,8 +239,7 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	json.NewEncoder(stdout).Encode(line) //nolint:errcheck // it serves on without a reader
 	served := make(chan error, 1)
 	go func() {
-		served <- api.Serve(ctx, l, api.Config{Name: strings.Join(names, "+"), Site: s, StandIns: assumed, Token: token,
-			Certificates: certificates, Clients: known, Log: log})
+		served <- api.Serve(ctx, server, api.Config{Name: strings.Join(names, "+"), Site: s, StandIns: assumed, Log: log})
 	}()
 	select {
 	case err = <-served:
@@ -276,16 +253,12 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 func (c *serveConfig) kept() string { return filepath.Join(c.dir, "kept.json") }
 
 // enter has the directory for this process alone until dir is closed.
-func (c *serveConfig) enter() (*os.File, error) {
-	dir, err := os.Open(c.dir)
-	if err != nil {
-		return nil, program.Usage.Of(err)
+func (c *serveConfig) enter() (*dirlock.Held, error) {
+	dir, err := dirlock.Lock(c.dir)
+	if errors.Is(err, dirlock.ErrHeld) {
+		err = fmt.Errorf("another process has the directory %s: stop it, or give another directory", c.dir)
 	}
-	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil { //nolint:gosec // it is small
-		dir.Close()
-		return nil, program.Usagef("another process has the directory %s: stop it, or give another directory", c.dir)
-	}
-	return dir, nil
+	return dir, program.Usage.Of(err)
 }
 
 // resume has what the last run left, for the cables too.
@@ -295,40 +268,6 @@ func (c *serveConfig) resume(cables *fabric.Cables) (*site.Kept, error) {
 		err = fmt.Errorf("%w: %s. --fresh begins anew", err, c.kept())
 	}
 	return was, program.Usage.Of(err)
-}
-
-const minToken = 16
-
-// ownToken reads the token of an API of this program's, or makes one where the file is not there.
-func ownToken(file string, insecure bool) (string, error) {
-	token, err := credentials.Token(file, insecure)
-	if errors.Is(err, fs.ErrNotExist) {
-		if err := makeToken(file); err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", program.Usage.Of(err)
-		}
-		token, err = credentials.Token(file, insecure) // that of another process, if it was first
-	}
-	if err != nil {
-		return "", refused(err)
-	}
-	if len(token) < minToken {
-		return "", program.Usagef("a token has at least %d characters, and that in %s has not", minToken, file)
-	}
-	return token, nil
-}
-
-// makeToken has the file there with all its text or not at all, and leaves one that is there already.
-func makeToken(file string) error {
-	f, err := os.CreateTemp(filepath.Dir(file), ".token-") // of mode 0600
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.WriteString(rand.Text() + "\n")
-	if err := errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	return os.Link(f.Name(), file)
 }
 
 // startAll is over once every network is up, or with the error of one that failed.
@@ -389,7 +328,7 @@ func wrong(err error) error {
 
 // refused gives an error of what the command line says its code.
 func refused(err error) error {
-	if errors.Is(err, credentials.ErrOpen) {
+	if errors.Is(err, secret.ErrOpen) {
 		return program.Refused.Of(orInsecure(err))
 	}
 	return program.Usage.Of(err)
@@ -397,7 +336,7 @@ func refused(err error) error {
 
 // orInsecure says of a file that is open how to have it taken all the same.
 func orInsecure(err error) error {
-	if errors.Is(err, credentials.ErrOpen) {
+	if errors.Is(err, secret.ErrOpen) {
 		return fmt.Errorf("%w, or give --insecure-files", err)
 	}
 	return err
@@ -406,7 +345,7 @@ func orInsecure(err error) error {
 // refuseOpen is for the file of a secret, by the option that names it. What else is wrong with one, or that there is none, is for
 // who reads it to tell.
 func (c *serveConfig) refuseOpen(option, file string) error {
-	if err := credentials.Closed(file, c.insecureFiles); errors.Is(err, credentials.ErrOpen) {
+	if err := (secret.Files{TakeOpen: c.insecureFiles}).Check(file); errors.Is(err, secret.ErrOpen) {
 		return refused(fmt.Errorf("--%s: %w", option, err))
 	}
 	return nil
@@ -448,8 +387,6 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 				return m, usage("--ufm-cert is for --ufm-listen")
 			}
 			settings.UFM = nil
-		} else if err := c.refuseOpen("ufm-key", settings.UFM.Key); err != nil {
-			return m, err
 		} else {
 			settings.UFM.InsecureFiles = c.insecureFiles
 		}
@@ -468,16 +405,18 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		m.Network, m.Settle, m.Period = n.Network, n.Settle, n.Period
 		m.At = func() site.At { return site.At{Environment: n.Environment(), UFM: n.UFM(), GUIDs: n.GUIDs()} }
 	default:
-		if err := cmp.Or(c.refuseOpen("nmxc-key", c.nvlink.NMXC.Key), c.refuseOpen("bmcs", c.nvlink.bmcs)); err != nil {
+		if err := c.refuseOpen("bmcs", c.nvlink.bmcs); err != nil {
 			return m, err
 		}
-		config, err := c.nvlink.Config("")
+		settings := c.nvlink.Settings
+		settings.NMXC.InsecureFiles = c.insecureFiles
+		config, err := settings.Config("")
 		if err != nil {
 			return m, wrong(err)
 		}
 		config.Dir, config.Name, config.Version = dir, name, program.Version()
-		if config.BMC = closedBMCs(c.nvlink.bmcs, c.insecureFiles); c.nvlink.bmcs == "" {
-			config.BMC = func(string) (gpuid.BMC, error) { return gpuid.BMC{}, gpuid.ErrNoBMC }
+		if c.nvlink.bmcs != "" {
+			config.BMC = closedBMCs(c.nvlink.bmcs, c.insecureFiles)
 		}
 		n, err := nvlink.Open(ctx, in, config)
 		if err != nil {

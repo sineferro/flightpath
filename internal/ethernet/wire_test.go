@@ -12,8 +12,10 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/standin"
 )
 
 func TestPatterns(t *testing.T) {
@@ -39,11 +41,7 @@ func TestPatterns(t *testing.T) {
 }
 
 func TestSockets(t *testing.T) {
-	dir, err := os.MkdirTemp("", "s") // short, for the sockets' names
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := isolate.SocketDir(t)
 	path := filepath.Join(dir, "host-1-0")
 	listen := func(path string) *net.UnixConn {
 		t.Helper()
@@ -90,7 +88,7 @@ func TestSockets(t *testing.T) {
 		t.Helper()
 		came := make(chan string, 1)
 		go func() { b := make([]byte, 99); n, _ := from.Read(b); came <- string(b[:n]) }()
-		return standin.Wait(t, "a frame", came)
+		return await.Within(t, came, "a frame")
 	}
 	if _, err := c.Write([]byte("to the host")); err != nil || read(vm) != "to the host" {
 		t.Error(err)

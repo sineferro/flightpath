@@ -10,11 +10,9 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"io/fs"
 	"maps"
 	"math"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -23,110 +21,44 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sineferro/libhootl/testing/repocheck"
 )
 
 const sources = "docs/math/sources.md"
 
 var (
-	link    = regexp.MustCompile(`\]\(([^)\s]+)\)`)
-	heading = regexp.MustCompile(`(?m)^##+ (.+)$`)
-	fenced  = regexp.MustCompile("(?ms)^```.*?^```$")
-	inline  = regexp.MustCompile("`[^`\n]*`")
-	dropped = regexp.MustCompile(`[^a-z0-9 _-]`)
+	link   = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	fenced = regexp.MustCompile("(?ms)^```.*?^```$")
+	inline = regexp.MustCompile("`[^`\n]*`")
 )
 
-// pages has the text of every page that people write or read here, without code: what git tracks, or in an archive all there is.
+func TestRepository(t *testing.T) {
+	r := repocheck.Open(t, ".", "third_party")
+	r.Links(t)
+	r.Reached(t)
+	r.Wrapped(t, 130)
+	r.Plain(t)
+}
+
+// pages has the text of every page that people write or read here, without code.
 func pages(t *testing.T) map[string]string {
 	t.Helper()
 	all := map[string]string{}
-	read := func(file string) error {
+	for _, file := range repocheck.Open(t, ".").Files() {
 		if !strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "third_party/") {
-			return nil
+			continue
 		}
 		text, err := os.ReadFile(file)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // deleted, and git has not heard of it
+		if err != nil {
+			t.Fatal(err)
 		}
 		all[file] = fenced.ReplaceAllString(string(text), "")
-		return err
 	}
-	var err error
-	if _, none := os.Stat(".git"); none == nil {
-		var out []byte
-		out, err = exec.Command("git", "ls-files", "-z").Output()
-		for file := range strings.SplitSeq(string(out), "\x00") {
-			err = errors.Join(err, read(file))
-		}
-	} else {
-		err = filepath.WalkDir(".", func(file string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return err
-			}
-			return read(file)
-		})
-	}
-	if err != nil || len(all) < 20 {
-		t.Fatal(len(all), err)
+	if len(all) < 20 {
+		t.Fatalf("only %d pages", len(all))
 	}
 	return all
-}
-
-// anchors are the names that GitHub gives the headings of a page. Its title is none of them, as a website may give it none.
-func anchors(text string) (all []string) {
-	for _, h := range heading.FindAllStringSubmatch(text, -1) {
-		title := link.ReplaceAllString(strings.ToLower(h[1]), "")
-		all = append(all, strings.ReplaceAll(dropped.ReplaceAllString(title, ""), " ", "-"))
-	}
-	return all
-}
-
-func TestLinksLeadSomewhere(t *testing.T) {
-	all := pages(t)
-	for page, text := range all {
-		for _, m := range link.FindAllStringSubmatch(inline.ReplaceAllString(text, ""), -1) {
-			file, anchor, _ := strings.Cut(m[1], "#")
-			if strings.Contains(m[1], ":") {
-				continue
-			}
-			target := page
-			if file != "" {
-				target = path.Join(path.Dir(page), file)
-			}
-			if _, err := os.Stat(target); err != nil {
-				t.Errorf("%s: %v", page, err)
-			} else if anchor != "" && !slices.Contains(anchors(all[target]), anchor) {
-				t.Errorf("%s: %s has no heading %q", page, target, anchor)
-			}
-		}
-	}
-}
-
-// Prose is wrapped, so that a change shows as the lines that changed. Tables cannot be, nor can a long link.
-func TestProseIsWrapped(t *testing.T) {
-	for page, text := range pages(t) {
-		for l := range strings.Lines(text) {
-			if !wrapped(l) {
-				t.Errorf("%s: a line of %d columns: %.60s", page, len(l)-1, l)
-			}
-		}
-	}
-}
-
-func wrapped(l string) bool {
-	text := strings.TrimLeft(l, " -")
-	return len(l) <= 131 || l[0] == '|' || !strings.Contains(text[:min(len(text), 100)], " ")
-}
-
-func TestWrapped(t *testing.T) {
-	long := strings.Repeat("x", 131)
-	for l, want := range map[string]bool{
-		long[:130] + "\n": true, "two " + long + "\n": false, "- [a](" + long + ")\n": true, "| a | " + long + "\n": true,
-		strings.Repeat(" ", 80) + "two " + long[:60] + "\n": false, strings.Repeat(" ", 80) + long[:60] + "\n": true,
-	} {
-		if got := wrapped(l); got != want {
-			t.Errorf("wrapped(%q) = %t", l, got)
-		}
-	}
 }
 
 // Every source has a place where it can be found and is cited, and says what of it was read.
@@ -223,18 +155,6 @@ func declared(d ast.Decl) (names []string) {
 		}
 	}
 	return names
-}
-
-func TestPagesArePlain(t *testing.T) {
-	for page, text := range pages(t) {
-		for n, line := range strings.Split(text, "\n") {
-			for _, r := range line {
-				if r > 126 {
-					t.Errorf("%s:%d has %q", page, n+1, r)
-				}
-			}
-		}
-	}
 }
 
 // Each constant that docs/bounds.md names has a value that its row gives as the limit.

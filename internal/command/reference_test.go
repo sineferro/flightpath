@@ -8,15 +8,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/reference"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/sineferro/flightpath/internal/reference"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network/ether"
 	"github.com/sineferro/flightpath/network/ib"
 	"github.com/sineferro/flightpath/network/nvlink"
-	"github.com/sineferro/flightpath/program"
 )
 
 func TestReference(t *testing.T) {
@@ -25,7 +25,7 @@ func TestReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, text := range pages {
-		reference.Is(t, file, text)
+		reference.Matches(t, file, text)
 	}
 }
 

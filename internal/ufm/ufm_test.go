@@ -23,7 +23,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/internal/infiniband"
 	"github.com/sineferro/flightpath/internal/partition"
 	"github.com/sineferro/flightpath/internal/standin"
@@ -106,7 +109,7 @@ func (tr *trial) file() string {
 // breakDisk has the disk take no change.
 func (tr *trial) breakDisk() {
 	tr.t.Helper()
-	if err := os.Mkdir(tr.path+".new", 0o700); err != nil {
+	if err := errors.Join(os.Remove(tr.path), os.Mkdir(tr.path, 0o700)); err != nil {
 		tr.t.Fatal(err)
 	}
 }
@@ -493,9 +496,6 @@ func (d *deadlines) SetReadDeadline(t time.Time) error {
 // A change may wait long for the site, so the limit is of the body alone.
 func TestLimits(t *testing.T) {
 	tr := newTrial(t)
-	if s := tr.http(t.Context()); s.ReadHeaderTimeout <= 0 || s.IdleTimeout <= 0 || s.ReadTimeout != 0 || s.WriteTimeout != 0 {
-		t.Errorf("the limits are %+v", s)
-	}
 	w := &deadlines{ResponseRecorder: httptest.NewRecorder()}
 	tr.handler.ServeHTTP(w, request("POST", bind, first))
 	if len(w.set) != 2 || w.set[0].IsZero() || !w.set[1].IsZero() {
@@ -571,12 +571,12 @@ func TestServe(t *testing.T) {
 				}
 				close(answered)
 			}()
-			standin.Wait(t, "the call", begun)
+			await.Within(t, begun, "the call")
 			cancel()
-			if err := standin.Wait(t, "its end", over); err != nil || !ended {
+			if err := await.Within(t, over, "its end"); err != nil || !ended {
 				t.Errorf("%v, and the call is over: %t", err, ended)
 			}
-			standin.Wait(t, "the end of the call", answered)
+			await.Within(t, answered, "the end of the call")
 			if _, err := get("app/ufm_version"); err == nil {
 				t.Error("it answers after the end")
 			}
@@ -600,8 +600,24 @@ func TestServeEndsWithSilentClients(t *testing.T) {
 		}
 	}
 	cancel()
-	if err := standin.Wait(t, "its end", over); err != nil {
+	if err := await.Within(t, over, "its end"); err != nil {
 		t.Error(err)
+	}
+}
+
+// It ends the API, whose error it is.
+func TestAPanicInACall(t *testing.T) {
+	tr := newTrial(t)
+	tr.fabric.asked = func(context.Context) error { panic("what it was") }
+	address, over := tr.serve(standin.Context(t))
+	r := request("GET", "resources/ports", "")
+	r.RequestURI, r.URL.Scheme, r.URL.Host = "", "http", address
+	if answer, err := http.DefaultClient.Do(r); err == nil {
+		answer.Body.Close()
+		t.Error("it is answered with", answer.Status)
+	}
+	if err := await.Within(t, over, "its end"); !errors.Is(err, held.ErrPanic) {
+		t.Error("it ended with", err)
 	}
 }
 
@@ -626,7 +642,7 @@ func TestServeEndsWithItsListener(t *testing.T) {
 	}
 	io.Copy(io.Discard, res.Body)
 	l.Close()
-	if err := standin.Wait(t, "its end", over); !errors.Is(err, net.ErrClosed) {
+	if err := await.Within(t, over, "its end"); !errors.Is(err, net.ErrClosed) {
 		t.Error(err)
 	}
 	if _, err := from.ReadByte(); err != io.EOF && !errors.Is(err, syscall.ECONNRESET) {

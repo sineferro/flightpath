@@ -83,5 +83,9 @@ type Enclosure struct {
 	Run     Run
 }
 
-// Run is one life of the node that simulates an enclosure.
-type Run struct{ Incarnation, Life int }
+// Run is one life of the node that simulates an enclosure, with the hardware that is in it.
+type Run struct {
+	Incarnation, Life int
+	// Hardware counts how often that may have become other hardware, as a GPU that was swapped, whose numbers are others then.
+	Hardware int
+}

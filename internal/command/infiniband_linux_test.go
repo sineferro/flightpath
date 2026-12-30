@@ -28,6 +28,8 @@ import (
 
 	ibwire "github.com/sineferro/flightpath/internal/infiniband/wire"
 	"github.com/sineferro/flightpath/internal/standin"
+
+	"github.com/sineferro/libhootl/testing/isolate"
 )
 
 // twoRails has four hosts with a port at each of two leaves, and two spines.
@@ -308,7 +310,7 @@ const ufmToken = "a-token-of-a-test"
 // ufmArgs has the API over TLS, and the certificate that it shows.
 func ufmArgs(t *testing.T) (args []string, shown *issued) {
 	t.Helper()
-	address := standin.OwnAddress()
+	address := isolate.Loopback()
 	shown = issue(t, nil, x509.Certificate{IPAddresses: []net.IP{netip.MustParseAddrPort(address).Addr().AsSlice()}})
 	return []string{"--ufm-listen", address, "--ufm-token-file", networkFile(t, "ufm-token", ufmToken+"\n"),
 		"--ufm-cert", shown.cert, "--ufm-key", shown.key, "--ufm-version", "7.8.9"}, shown
@@ -629,6 +631,7 @@ func child(of int, program string) int {
 
 // What goes away while flightpath runs: OpenSM and the power.
 func TestInfinibandUFMOutlives(t *testing.T) {
+	t.Parallel()
 	ibsim, opensm := standin.Programs(t)
 	t.Run("on stand-ins", func(t *testing.T) { testOutlives(t, ibsim, opensm, os.DevNull) })
 	t.Run("on the real programs", func(t *testing.T) {

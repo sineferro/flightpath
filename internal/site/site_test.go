@@ -15,13 +15,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/libhootl/clock/duration"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/flightpath/operator"
 )
 
-// clock stands until the test has it go on.
-type clock struct {
+// standing is a clock that stands until the test has it go on.
+type standing struct {
 	mu     sync.Mutex
 	now    time.Time
 	timers []timer
@@ -32,13 +33,13 @@ type timer struct {
 	due chan time.Time
 }
 
-func (c *clock) Now() time.Time {
+func (c *standing) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now
 }
 
-func (c *clock) After(d time.Duration) <-chan time.Time {
+func (c *standing) After(d time.Duration) <-chan time.Time {
 	c.mu.Lock()
 	t := timer{c.now.Add(d), make(chan time.Time, 1)}
 	c.timers = append(c.timers, t)
@@ -47,7 +48,7 @@ func (c *clock) After(d time.Duration) <-chan time.Time {
 	return t.due
 }
 
-func (c *clock) advance(d time.Duration) {
+func (c *standing) advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
@@ -107,7 +108,7 @@ func (e *engine) change(all []fabric.Fault) error {
 type lab struct {
 	*testing.T
 	*Site
-	clock  *clock
+	clock  *standing
 	engine *engine
 	settle func()
 	stuck  bool // never settles
@@ -122,7 +123,7 @@ func try(t *testing.T, test func(*lab)) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		l := &lab{T: t, clock: &clock{now: time.Unix(1e9, 0)}, engine: &engine{end: make(chan error)}, settle: func() {}}
+		l := &lab{T: t, clock: &standing{now: time.Unix(1e9, 0)}, engine: &engine{end: make(chan error)}, settle: func() {}}
 		n, report := network.New(network.Site{Source: cables}, l.engine, nil)
 		l.engine.Report = report
 		if err := n.Start(); err != nil {
@@ -164,7 +165,7 @@ func (l *lab) advance(d time.Duration) { synctest.Wait(); l.clock.advance(d); sy
 
 // told is each event after a number as "ACT KIND KEY VALUE".
 func (l *lab) told(seq uint64) (all []string) {
-	events, _, _ := l.After(seq, kept)
+	events := l.After(seq, kept).Events
 	for _, e := range events {
 		all = append(all, fmt.Sprint(e.ActID, " ", e.Kind, " ", e.Key, " ", e.Value))
 	}
@@ -339,13 +340,13 @@ func TestAnActThatIsTakenBackAtItsInstant(t *testing.T) {
 // A loss leaves the delay as it is, and a delay the loss.
 func TestLossAndDelay(t *testing.T) {
 	try(t, func(l *lab) {
-		half, second, less := 0.5, operator.Duration{Duration: time.Second}, operator.Duration{Duration: time.Millisecond}
+		half, second, less := 0.5, duration.Of(time.Second), duration.Of(time.Millisecond)
 		for _, a := range []LinkAct{{Link: "a/1", Delay: &second}, {Link: "a/1", Loss: &half}, {Link: "a/1", Delay: &less}} {
 			if _, _, err := l.Do(time.Time{}, Act{Link: &a}); err != nil {
 				l.Fatal(err)
 			}
 		}
-		all, _, _ := l.After(0, kept)
+		all := l.After(0, kept).Events
 		var got []string
 		for _, e := range all {
 			got = append(got, fmt.Sprint(e.Loss, " ", e.Delay))
@@ -451,7 +452,7 @@ func TestAFailureBeforeTheSiteBegins(t *testing.T) {
 			l.Helper()
 			ctx, cancel := context.WithCancel(l.Context())
 			s := New(ctx, Config{Cables: l.Cables, Networks: l.Networks})
-			if all, _, _ := s.After(0, kept); len(all) != 1 || all[0].Kind != NetworkFailed || all[0].Key != "n" ||
+			if all := s.After(0, kept).Events; len(all) != 1 || all[0].Kind != NetworkFailed || all[0].Key != "n" ||
 				all[0].Value != string(network.Ended) || all[0].Error != "broken" {
 				l.Errorf("told of %+v", all)
 			}
@@ -563,7 +564,7 @@ func TestAnActIsOneThing(t *testing.T) {
 			{},
 			{FactAct: FactAct{Path: pull, Feed: feed}},
 			{FactAct: FactAct{Link: &LinkAct{Link: "a/1"}}},
-			{FactAct: FactAct{Link: &LinkAct{Link: "a/1", Loss: &half, Delay: new(operator.Duration)}}},
+			{FactAct: FactAct{Link: &LinkAct{Link: "a/1", Loss: &half, Delay: new(duration.Duration)}}},
 		} {
 			if _, _, err := l.Do(time.Time{}, a); err != ErrAct {
 				l.Errorf("%+v: %v", a, err)
@@ -600,8 +601,8 @@ func TestOldEventsAreDropped(t *testing.T) {
 			l.tell(Event{Kind: Accepted})
 		}
 		l.mu.Unlock()
-		if all, next, whole := l.After(0, 3*kept); len(all) != kept || next != 2*kept+1 || whole || all[0].Seq != kept+2 {
-			l.Error(len(all), next, whole, all[0].Seq)
+		if is := l.After(0, 3*kept); len(is.Events) != kept || is.Next != 2*kept+1 || is.Whole || is.Events[0].Seq != kept+2 {
+			l.Error(len(is.Events), is.Next, is.Whole)
 		}
 	})
 }

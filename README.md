@@ -1,5 +1,14 @@
 # Flightpath
 
+<img src="docs/flightpath.svg" alt="" width="150" align="right">
+
+[![unit tests][tests badge]][tests] [![release][release badge]][releases]
+
+[tests badge]: https://github.com/sineferro/flightpath/actions/workflows/unit.yml/badge.svg?branch=main
+[tests]: https://github.com/sineferro/flightpath/actions/workflows/unit.yml?query=branch%3Amain
+[release badge]: https://img.shields.io/github/v/release/sineferro/flightpath
+[releases]: https://github.com/sineferro/flightpath/releases
+
 Flightpath runs the networks between simulated machines: Ethernet, InfiniBand and NVLink. You say which port is cabled to which.
 Flightpath then carries what goes over the cables, and answers the tools that manage such networks. You can pull a cable, switch a
 machine off, or have a part of a network fail, and see what your software does.

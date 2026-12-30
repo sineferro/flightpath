@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/network"
@@ -37,11 +39,7 @@ func TestSettings(t *testing.T) {
 
 // The paths are short, as a socket's has a limit.
 func TestWhereSocketsAre(t *testing.T) {
-	root, err := os.MkdirTemp("", "e")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
+	root := isolate.SocketDir(t)
 	for _, name := range []string{"here", "of-%n", "100%", "all"} {
 		if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
 			t.Fatal(err)

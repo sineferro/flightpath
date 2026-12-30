@@ -20,8 +20,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
+
+	"github.com/sineferro/libhootl/files/dirlock"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
@@ -267,19 +268,15 @@ func (f *Fabric) silenced() error {
 	return errors.Join(ended...)
 }
 
-func (f *Fabric) lock() (*os.File, error) {
+func (f *Fabric) lock() (*dirlock.Held, error) {
 	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	dir, err := os.Open(f.Dir)
-	if err != nil {
-		return nil, err
+	dir, err := dirlock.Lock(f.Dir)
+	if errors.Is(err, dirlock.ErrHeld) {
+		err = fmt.Errorf("another process has the directory %s: stop it, or give another directory", f.Dir)
 	}
-	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil { //nolint:gosec // it is small
-		dir.Close()
-		return nil, fmt.Errorf("another process has the directory %s: stop it, or give another directory", f.Dir)
-	}
-	return dir, nil
+	return dir, err
 }
 
 // follow makes the cables what the site has. A host's port that is not to be had is left out, and an error: with a

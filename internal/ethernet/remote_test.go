@@ -18,8 +18,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/internal/ethernet/tunnel"
-	"github.com/sineferro/flightpath/internal/standin"
 )
 
 // network is what is between racks and flightpath, in memory.
@@ -90,7 +91,7 @@ func (n *network) moved(p *path) {
 // rack is a Carrier that is served in a bubble.
 type rack struct {
 	c     *Carrier
-	log   record
+	log   await.Output
 	paths []*path
 	none  atomic.Bool // no port can be opened
 	fresh chan func() // each has a card that was opened be one of the lab's
@@ -164,7 +165,7 @@ func (l *lab) rack(n *network, prefix string, names ...string) *rack {
 	return r
 }
 
-func (l *lab) logged(log *record, text string, times int) {
+func (l *lab) logged(log *await.Output, text string, times int) {
 	l.Helper()
 	if got := strings.Count(log.String(), text); got != times {
 		l.Errorf("the log has %q %d times, not %d:\n%s", text, got, times, log)
@@ -508,7 +509,7 @@ func TestClaimsAreBounded(t *testing.T) {
 }
 
 func TestPlainPort(t *testing.T) {
-	var log record
+	var log await.Output
 	f := New(Config{UDP: patterns(t, "host-%n/eth0=127.0.0.%n:0")}, slog.New(slog.NewTextHandler(&log, nil)))
 	at, err := f.connect(end("host-1/eth0"))
 	if err != nil {
@@ -542,7 +543,7 @@ func TestPlainPort(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got := standin.Wait(t, "a frame", came); got != large {
+		if got := await.Within(t, came, "a frame"); got != large {
 			t.Errorf("a frame of %d bytes came", len(got))
 		}
 		to := frame("b", "a", "to "+large)
@@ -559,11 +560,11 @@ func TestPlainPort(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := standin.Wait(t, "a frame", came); got != "from "+guests[1].LocalAddr().String() {
+	if got := await.Within(t, came, "a frame"); got != "from "+guests[1].LocalAddr().String() {
 		t.Errorf("it is not the last that has the port: %s", got)
 	}
 	f.real.Store(silence + 1)
-	if _, err := guests[0].Write(frame("a", "b", "again")); err != nil || standin.Wait(t, "a frame", came) != "again" {
+	if _, err := guests[0].Write(frame("a", "b", "again")); err != nil || await.Within(t, came, "a frame") != "again" {
 		t.Error("the first does not have it again")
 	}
 	if got := strings.Count(log.String(), "two have the same port"); got != 1 {
@@ -582,7 +583,7 @@ func halves(run uint64, letter string) (all [][]byte) {
 }
 
 func TestOnlyWhoHasThePortIsHeard(t *testing.T) {
-	var log record
+	var log await.Output
 	f := New(Config{}, slog.New(slog.NewTextHandler(&log, nil)))
 	port := f.desk.open(end(r1)).(*remote)
 	var from netip.AddrPort
@@ -637,7 +638,7 @@ func TestOnlyTheLastFlightpathIsHeard(t *testing.T) {
 }
 
 func TestAnotherVersionIsLoggedOnce(t *testing.T) {
-	var here, there record
+	var here, there await.Output
 	f := New(Config{}, slog.New(slog.NewTextHandler(&here, nil)))
 	c, err := NewCarrier("", []Port{{At: end(r1)}}, slog.New(slog.NewTextHandler(&there, nil)))
 	if err != nil {
@@ -656,7 +657,7 @@ func TestAnotherVersionIsLoggedOnce(t *testing.T) {
 		f.desk.take(other, netip.MustParseAddrPort("192.0.2.9:7"))
 		c.take(other)
 	}
-	for _, log := range []*record{&here, &there} {
+	for _, log := range []*await.Output{&here, &there} {
 		if got := strings.Count(log.String(), "another version"); got != 1 {
 			t.Errorf("it is logged %d times: %s", got, log)
 		}

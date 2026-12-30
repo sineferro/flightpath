@@ -61,7 +61,8 @@ type Status struct {
 	Err    error
 	// Failures is how often it did, since it was opened.
 	Failures int
-	// Trouble is what went wrong by itself in a network that is up. It is tried again, and nil once it is over.
+	// Trouble is what went wrong by itself in a network that is up, and nil once it is over. It is tried again, but for a
+	// tap that somebody removed: its cable has to be pulled and put back.
 	Trouble error
 	// Faults are those that were made and not mended.
 	Faults []fabric.Fault

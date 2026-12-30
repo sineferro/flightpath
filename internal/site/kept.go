@@ -7,51 +7,51 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io/fs"
-	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/sineferro/libhootl/files/bounded"
+	"github.com/sineferro/libhootl/files/sealed"
+
 	"github.com/sineferro/flightpath/fabric"
 )
 
-const (
-	keptKind  = "Kept"
-	keepAgain = time.Second // after it failed
-)
+const keepAgain = time.Second // after it failed
+
+var keptForm = sealed.Format{Program: "flightpath", Kind: "Kept", Version: 1, Most: maxSnapshot}
 
 // Why a run cannot go on from what the last one kept.
 var (
-	ErrKept      = errors.New("site: the file of what the last run was is damaged, or of another version")
+	ErrKept      = errors.New("site: the file of what the last run was is damaged, or of another version of flightpath")
 	ErrKeptOther = errors.New("site: cables or power were changed, or acts waited, in a run of other networks or cables")
 )
 
 // Kept is what a run leaves for the next to go on from. The partitions are kept by their networks.
 type Kept struct {
-	APIVersion string          `json:"apiVersion"`
-	Kind       string          `json:"kind"`
-	Cables     []savedCable    `json:"cables"`
-	Power      map[string]bool `json:"power"`
-	Waiting    []Waiting       `json:"waiting"`
-	Doubts     []string        `json:"doubts"`
-	Before     []string        `json:"before"`
-	Ended      bool            `json:"ended"` // in order, and not by a kill
+	Cables  []savedCable    `json:"cables"`
+	Power   map[string]bool `json:"power"`
+	Waiting []Waiting       `json:"waiting"`
+	Doubts  []string        `json:"doubts"`
+	Before  []string        `json:"before"`
+	Ended   bool            `json:"ended"` // in order, and not by a kill
 }
 
 // Resume reads what the last run kept, nil where there is no file, and has the cables and the power be so. It is for before the
 // networks start. Where they are of other files nothing of that is taken, and it is an error if anything was not in order: a name
 // may mean something else by now.
 func Resume(file string, cables *fabric.Cables) (*Kept, error) {
-	b, err := os.ReadFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
+	b, err := keptForm.Read(file)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return nil, nil
-	} else if err != nil {
+	case isNoState(err):
+		return nil, ErrKept
+	case err != nil:
 		return nil, err
 	}
 	k := new(Kept)
-	if json.Unmarshal(b, k, json.RejectUnknownMembers(true)) != nil || k.Kind != keptKind || k.APIVersion != apiVersion {
+	if json.Unmarshal(b, k, json.RejectUnknownMembers(true)) != nil {
 		return nil, ErrKept
 	}
 	switch err := cables.Restore(heldOf(k.Cables, k.Power)); {
@@ -63,6 +63,12 @@ func Resume(file string, cables *fabric.Cables) (*Kept, error) {
 		return nil, ErrKeptOther
 	}
 	return k, nil
+}
+
+// isNoState tells a file that can be read, and has no state of the form that was asked for, from one that cannot be read.
+func isNoState(err error) bool {
+	return errors.Is(err, sealed.ErrOther) || errors.Is(err, sealed.ErrVersion) || errors.Is(err, sealed.ErrDamaged) ||
+		errors.Is(err, bounded.ErrTooLong)
 }
 
 func (k *Kept) inOrder() bool {
@@ -79,13 +85,9 @@ func (k *Kept) inOrder() bool {
 func (s *Site) resume(k *Kept) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, word := range k.Before {
-		s.before[word] = true
-	}
+	s.doubts.AddEnded(k.Before...)
 	s.tell(Event{Kind: Resumed, Value: strings.Join(k.Doubts, " ")})
-	for _, word := range k.Doubts {
-		s.doubts[word] = s.last
-	}
+	s.doubts.Raise(s.log.Last(), k.Doubts...)
 	if !k.Ended {
 		s.tell(Event{Kind: CutShort})
 	}
@@ -113,7 +115,7 @@ func (s *Site) store(ended bool) {
 		return
 	}
 	if err == nil {
-		err = replace(s.Keep, b)
+		err = keptForm.Replace(s.Keep, func() ([]byte, error) { return b, nil })
 	}
 	s.stored = b
 	if err != nil {
@@ -133,8 +135,8 @@ func (s *Site) keeps(ended bool) *Kept {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	has := s.Cables.Save()
-	return &Kept{APIVersion: apiVersion, Kind: keptKind, Cables: savedOf(has), Power: has.Power, Waiting: s.waiting,
-		Doubts: slices.Sorted(maps.Keys(s.doubts)), Before: slices.Sorted(maps.Keys(s.before)), Ended: ended}
+	return &Kept{Cables: savedOf(has), Power: has.Power, Waiting: s.waiting, Doubts: s.doubts.Now(), Before: s.doubts.Ended(),
+		Ended: ended}
 }
 
 // retry is when to store again, and nil where nothing is to be.
@@ -145,29 +147,4 @@ func (s *Site) retry() <-chan time.Time {
 		return nil
 	}
 	return s.Clock.After(keepAgain)
-}
-
-// replace leaves the old file or the new one, whole, whenever the process or the computer ends.
-func replace(file string, b []byte) error {
-	f, err := os.OpenFile(file+".new", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(f.Name(), file); err != nil {
-		return err
-	}
-	return syncDir(file)
-}
-
-// syncDir has the disk know the name of a file.
-func syncDir(file string) error {
-	dir, err := os.Open(filepath.Dir(file))
-	if err != nil {
-		return err
-	}
-	return errors.Join(dir.Sync(), dir.Close())
 }

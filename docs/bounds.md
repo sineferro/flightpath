@@ -15,7 +15,7 @@ figure is given as two bounds, or is an error that says it is too large.
 | What | Limit | Constant | Past it |
 |---|---|---|---|
 | The file of a network | 16 MiB | `cabling.MaxBytes` | Refused. `flightpath make` writes none that is larger |
-| A snapshot | 1 GiB | `site.maxSnapshot` | Refused, and nothing changes |
+| A snapshot, and what a run keeps for the next | 1 GiB | `site.maxSnapshot` | Refused, and nothing changes. Flightpath writes none that is larger |
 | Cables in the file of a network | 2097152 | `cabling.maxCables` | Refused |
 | A line of a routes file | 4 KiB | `routes.maxLine` | Refused |
 | A routes file | 4 GiB | `routes.maxInput` | Refused |
@@ -33,12 +33,15 @@ figure is given as two bounds, or is an error that says it is too large.
 
 | What | Limit | Constant | Past it |
 |---|---|---|---|
-| The header of a request | 10 s | `api.headerIn`, `ufm.headerIn` | The connection is closed |
-| The body of a request | 64 KiB for the operator API, 1 MiB for UFM's, 30 s for both | `operator.usualBody`, `ufm.maxBody`, `operator.bodyIn`, `ufm.bodyIn` | Refused |
-| A connection without a request | 2 min | `api.idleFor`, `ufm.idleFor` | It is closed |
+| The header of a request | 10 s, and 64 KiB | those of libhootl's httpserver package | The connection is closed, or the request is refused |
+| The body of a request | 64 KiB for the operator API, 1 MiB for UFM's, 30 s for both | `ufm.maxBody`, `ufm.bodyIn`, and for the operator API those of libhootl's operator package | Refused |
+| A token, and its file | At least 16 characters for the operator API, 1 for UFM's, and 64 KiB for either file | those of libhootl's secret package | Refused at the start |
+| A connection without a request | 30 s | that of libhootl's httpserver package | It is closed |
+| Connections to one API | 64 | that of libhootl's httpserver package | More wait until one closes |
+| An answer of which the client reads nothing | 1 min | that of libhootl's httpserver package | The connection is closed |
 | A request of NMX-C | 4 MiB, and 2 min for the handshake, as gRPC has by itself | | Refused, or the connection is closed |
 | A question for changes that waits | 1 min | | Refused |
-| Events that are kept | The last 10000 at least, and 20000 at most | `site.kept` | The oldest are dropped, and `changes` says so by `whole: false` |
+| Events that are kept | The last 10000 | `site.kept` | The oldest are dropped, and `changes` says so by `whole: false` |
 | A network that is to confirm an act | 10 s | `site.answerLimit` | `no-answer`. The act may have been done |
 | The delay of a cable | 1 h | `site.maxDelay` | Refused |
 | A wait for `changes` | 1 min | | Refused |
@@ -98,6 +101,7 @@ an error:
 |---|---|---|
 | Cuts that are tried | 2^28 arcs | `topology.cutWork` |
 | Trees | 2^27 arcs | `topology.treeWork` |
+| Cables of the tree that a network would be repaired to, where past it no number says how far off the shape is | 2097152 | `topology.MaxLinks` |
 | Hop counts, and what is cut off | 2^30 arcs | `topology.pairWork` |
 | The spread over shortest ways | 2^22 fractions | `topology.spreadWork` |
 | The exact bisection of two tiers | 2^26 words | `topology.countWork` |
@@ -110,8 +114,8 @@ an error:
 
 ## What has no limit
 
-- **Files of flightpath's own and of credentials** are read whole: what is kept in `--dir`, what OpenSM writes there, tokens,
+- **Files of flightpath's own and of credentials** are read whole: the partitions in `--dir`, what OpenSM writes there,
   certificates, keys, and the file of `--bmcs`. Whoever can write them is trusted.
 - **Acts that wait** are as many as were given, and all of them are written again at each change.
 - **The partitions of an NVLink domain**, and their names but for the size of a request. Each change writes all of them again.
-- **Connections** to an API, as many as the system gives.
+- **Connections** to the operator API and to NMX-C, as many as the system gives.

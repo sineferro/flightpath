@@ -13,9 +13,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/standin"
-	"github.com/sineferro/flightpath/program"
 )
 
 func TestInfinibandExitCodes(t *testing.T) {
@@ -38,7 +39,7 @@ func TestInfinibandExitCodes(t *testing.T) {
 		{with("--ufm-cert", token), program.Usage, "ufm-key"},
 		{with("--data-port", "host-1/hca0"), program.Usage, "data-listen"},
 		{with("--data-listen", ":1"), program.Usage, "data-port"},
-		{with("--data-listen", "", "--data-port", "host-1/hca0"), program.Usage, "--data-listen: there are ports"},
+		{with("--data-listen", "", "--data-port", "host-1/hca0"), program.Usage, "--data-listen is given and empty"},
 		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--data-port", "host-1"), program.Usage,
 			`--data-port: "host-1" is not`},
 		{with("--cable-limit", "30MB/s"), program.Usage, "--cable-limit: a limit of cables is for the data of cards"},

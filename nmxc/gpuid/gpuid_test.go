@@ -23,6 +23,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/standin"
 )
@@ -125,7 +127,7 @@ func TestTheLoginIsNotSaid(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			over := make(chan struct{})
 			go func() { defer close(over); r.readAll(ctx, "tray", fabric.Run{}, []string{"0"}) }()
-			line := standin.Wait(t, "a line of the log", said)
+			line := await.Within(t, said, "a line of the log")
 			cancel()
 			<-over
 			_, err := r.ask(t.Context(), "tray")
@@ -175,6 +177,18 @@ func TestAnAnswerHasALimit(t *testing.T) {
 			`{"More":"`+strings.Repeat("x", size)+`","Members":[{"@odata.id":"/redfish/v1/Systems/s"}]}`)
 		if got, err := r.ask(t.Context(), "tray"); err != want || (len(got) == 1) != (want == nil) {
 			t.Errorf("%d bytes more: %v, %v", size, got, err)
+		}
+	}
+}
+
+// Two answers in one, or a part of another, are of a BMC that is broken.
+func TestAnAnswerWithMoreAfterItsEnd(t *testing.T) {
+	bmc := standin.NewBMC(t, "tray", map[string]string{"GPU_0": standin.GPU("10")})
+	const systems = `{"Members":[{"@odata.id":"/redfish/v1/Systems/s"}]}`
+	for after, want := range map[string]error{"\n \n": nil, systems: errRead, "}": errRead, "<html>": errRead} {
+		bmc.Set("/redfish/v1/Systems", systems+after)
+		if got, err := reader(bmc.File).ask(t.Context(), "tray"); err != want || (len(got) == 1) != (want == nil) {
+			t.Errorf("with %q after it: %v, %v", after, got, err)
 		}
 	}
 }
@@ -316,7 +330,7 @@ func follow(t *testing.T, do func(t *testing.T, s *tray, r *Reader)) {
 		synctest.Wait()
 		do(t, s, r)
 		cancel()
-		standin.Wait(t, "its end", over)
+		await.Within(t, over, "its end")
 	})
 }
 
@@ -359,6 +373,25 @@ func TestAReadIsTriedAgainUntilAllIsThere(t *testing.T) {
 		}
 		if got := s.since(again); !slices.Equal(got, []time.Duration{0, seconds}) {
 			t.Errorf("it read at %v of the second run", got)
+		}
+	})
+}
+
+func TestOtherHardwareInTheSameLifeIsReadAgain(t *testing.T) {
+	follow(t, func(t *testing.T, s *tray, r *Reader) {
+		has := func(id string) {
+			s.bodies["/redfish/v1/Systems"] = `{"Members":[{"@odata.id":"/s"}]}`
+			s.bodies["/s"] = `{"Processors":{"@odata.id":"/p"}}`
+			s.bodies["/p"] = `{"Members":[{"@odata.id":"/0"},{"@odata.id":"/1"}]}`
+			s.bodies["/0"], s.bodies["/1"] = `{"Id":"GPU_0"`+standin.GPU(id)+`}`, `{"Id":"GPU_1"`+standin.GPU("2")+`}`
+		}
+		s.set(func() { s.run.Life = 1; has("1") })
+		synctest.Wait()
+		s.set(func() { s.run.Hardware++; has("3") })
+		synctest.Wait()
+		want := map[string]uint64{"0": 3, "1": 2}
+		if got := r.Of("tray", fabric.Run{Life: 1, Hardware: 1}); !reflect.DeepEqual(got, want) {
+			t.Errorf("%v, not %v", got, want)
 		}
 	})
 }

@@ -320,16 +320,42 @@ func (f *Fabric) Throughput(w Ways) (t Throughput, err error) {
 	}
 	cuts := f.cuts(all)
 	for i, c := range cuts {
-		if !try(c.leaves, nil) {
-			return t, nil
-		}
+		more := try(c.leaves, nil)
 		for _, d := range cuts[:i] {
-			if !try(d.leaves, c.leaves) {
-				return t, nil
-			}
+			more = more && try(d.leaves, c.leaves)
+		}
+		if !more {
+			break
+		}
+	}
+	for _, h := range f.halves(all) { // few enough to be tried whatever the others took
+		if _, exact := t.Exact(); !exact {
+			try(h[0], h[1])
 		}
 	}
 	return t, nil
+}
+
+// halves has, for each two halves that Bisection looks at, cuts by whole switches of which one is as narrow, as the page
+// docs/math/topology.md proves: a switch that the halves share is on the one side, the other and neither. Where there is no
+// second side it is all others.
+func (f *Fabric) halves(all []subtree) (cuts [][2][]int32) {
+	for _, order := range f.orders(all) {
+		order = slices.DeleteFunc(order, func(s int32) bool { return f.count[s] == 0 })
+		n, room := 0, f.sum()/2
+		for ; f.count[order[n]] <= room; n++ {
+			room -= f.count[order[n]]
+		}
+		if n > 0 {
+			cuts = append(cuts, [2][]int32{order[:n]})
+		}
+		if room > 0 && n+1 < len(order) {
+			if cuts = append(cuts, [2][]int32{order[:n+1]}); n > 0 {
+				cuts = append(cuts, [2][]int32{order[:n], order[n+1:]})
+			}
+		}
+	}
+	return cuts
 }
 
 func (f *Fabric) named(switches []int32) (names []string) {

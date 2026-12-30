@@ -3,9 +3,9 @@
 package command
 
 import (
+	"github.com/sineferro/libhootl/files/secret"
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/flightpath/internal/credentials"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network/nvlink"
 	"github.com/sineferro/flightpath/nmxc/gpuid"
@@ -21,7 +21,7 @@ type nvlinkConfig struct {
 func closedBMCs(file string, insecure bool) func(enclosure string) (gpuid.BMC, error) {
 	read := gpuid.File(file)
 	return func(enclosure string) (gpuid.BMC, error) {
-		if err := credentials.Closed(file, insecure); err != nil {
+		if err := (secret.Files{TakeOpen: insecure}).Check(file); err != nil {
 			return gpuid.BMC{}, orInsecure(err)
 		}
 		return read(enclosure)

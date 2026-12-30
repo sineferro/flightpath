@@ -202,11 +202,13 @@ lanes, whatever the file says) and `primary-told` (the primary switch is the one
 ## Who can reach it
 
 The API is at a port of loopback, in plain text, that `--listen` or the system picks. At any other address it needs `--cert` and
-`--key`, and is refused without. The file of the key has to be closed to others, as with `chmod 600`. `--listen unix:/path` has it
-at a socket instead, which only your user can open. With `--client-ca` a client needs a certificate too, which one of those in
-that file has signed. Every call needs the token, which is made in `run/token` at the first start, for your user alone to read,
-and stays. Whoever has it can have flightpath write a new file wherever its user can, by `snapshot`, and read any file that its
-user can, by `restore`, which gives nothing of it away but whether it is there and is a snapshot.
+`--key`, and is refused without. The file of the key has to be closed to others, as with `chmod 600`. `--listen unix:/path` has
+it at a socket instead, which only your user can open. With `--client-ca` a client needs a certificate too, which one of those
+in that file has signed. Every call needs the token, which is made in `run/token` at the first start, for your user alone to
+read. The next runs have the same one. A new token, certificate, key or CA counts as soon as its file is replaced, without a
+restart. If the new file is broken, the last good one stays in use and the log says so. Whoever has the token can have
+flightpath write a new file wherever its user can, by `snapshot`, and read any file that its user can, by `restore`, which gives
+nothing of it away but whether it is there and is a snapshot.
 
 ## In a container
 

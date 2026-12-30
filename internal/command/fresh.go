@@ -14,16 +14,19 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/files/wholefile"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/flightpath/program"
 )
 
 // wrote is whatever flightpath and the programs that it runs write in the directory of a network, also what a kill leaves. It is
 // of all kinds, as a network of the same name may have been of another. The .vm beside a socket is the host's.
 var wrote = regexp.MustCompile(`^(?:` + strings.Join([]string{
-	`(?:partitions\.json|partitions\.conf|cards\.json|neighbours\.json)(?:\.new)?`,
+	`(?:partitions\.conf|cards\.json|neighbours\.json)(?:\.new)?`,
+	`partitions\.json|` + regexp.QuoteMeta(wholefile.Temp("partitions.json")),
 	`sockets|sockets/[^/]+\.sw`,
 	`ibsim\.(?:net|tables)|opensm\.conf|(?:ibsim|opensm)\.log(?:\.1)?`,
 	`routes(?:\.new)?|routes\.\d+(?:/(?:(?:opensm|ibnetdiscover|saquery)\.txt|opensm-(?:lfts|sl2vl)\.dump))?`,
@@ -62,16 +65,13 @@ func left(dir *os.Root, name string) (all []string, err error) {
 // erase takes away what the last run left, and nothing of others. Whatever can be refused before a network starts is so first,
 // and then nothing is erased: so the networks are made once in a directory of their own.
 func (c serveConfig) erase(ctx context.Context, all []wired, cables *fabric.Cables) error {
-	if _, err := ownToken(c.tokenFile, c.insecureFiles); err != nil {
-		return err
-	}
 	dir, err := os.OpenRoot(c.dir)
 	if err != nil {
 		return program.Usage.Of(err)
 	}
 	defer dir.Close()
 	kept := filepath.Base(c.kept())
-	last := []string{kept, kept + ".new"}
+	last := []string{kept, wholefile.Temp(kept)}
 	for _, w := range all {
 		names, err := left(dir, w.name)
 		if err != nil {

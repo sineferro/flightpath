@@ -67,14 +67,13 @@ func TestRestoreRefuses(t *testing.T) {
 		}
 	}
 	const empty = `{"format":1,"fabric":"f"}`
-	next := s.path + ".new"
-	if err := os.Mkdir(next, 0o700); err != nil {
+	if err := errors.Join(os.Remove(s.path), os.Mkdir(s.path, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Restore(t.Context(), []byte(empty)); !errors.Is(err, errDisk) || string(s.Save()) != saved {
 		t.Errorf("%v, and it is %s", err, s.Save())
 	}
-	if err := os.Remove(next); err != nil {
+	if err := os.Remove(s.path); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

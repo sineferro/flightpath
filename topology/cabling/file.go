@@ -12,8 +12,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/yamlfile"
+
 	"github.com/sineferro/flightpath/topology/rails"
-	"github.com/sineferro/flightpath/yamlfile"
 )
 
 // MaxBytes is the most that the file of a network may have.
@@ -141,8 +142,7 @@ func when(is bool, text string) string {
 var nameForm = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // Read reads the file of a network, also one that people have changed. Hosts and switches come in the order of their names. What
-// is broken in it is ErrBroken, and what is not YAML of these keys a *yamlfile.Error too; a network that is not what it was meant
-// to be is not broken.
+// is broken in it is ErrBroken; a network that is not what it was meant to be is not broken.
 func Read(r io.Reader) (*Design, error) {
 	var f file
 	if err := yamlfile.Read(r, MaxBytes, yamlfile.Head{Version: apiVersion, Kind: fileKind}, ErrBroken, &f); err != nil {

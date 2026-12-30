@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/files/wholefile"
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/flightpath/program"
 	"github.com/sineferro/flightpath/topology/cabling"
 )
 
@@ -145,7 +147,7 @@ func figures(w cabling.Worth) string {
 	return "blocking factor " + blocking + "; worst-case throughput " + through
 }
 
-// writeNew writes a file of a roost that is not there yet.
+// writeNew writes a file of a roost that is not there yet, whole or not at all.
 func writeNew(roost, kind, name string, text io.Reader) error {
 	r, err := os.OpenRoot(roost)
 	if err != nil {
@@ -158,12 +160,17 @@ func writeNew(roost, kind, name string, text io.Reader) error {
 	if err := r.Mkdir(kind, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
 		return program.Usage.Of(err)
 	}
-	f, err := r.OpenFile(kind+"/"+name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if errors.Is(err, os.ErrExist) {
-		return program.Refused.Of(err)
-	} else if err != nil {
+	began := false
+	err = wholefile.NewIn(r, kind+"/"+name, func(f *os.File) error {
+		began = true
+		_, err := io.Copy(f, text)
+		return errors.Join(err, f.Chmod(0o644)) // it holds no secret
+	})
+	switch {
+	case errors.Is(err, os.ErrExist):
+		return program.Refused.Of(fmt.Errorf("the file exists: %s", filepath.Join(roost, kind, name)))
+	case !began:
 		return program.Usage.Of(err)
 	}
-	_, err = io.Copy(f, text)
-	return errors.Join(err, f.Close())
+	return err
 }

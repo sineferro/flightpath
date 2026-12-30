@@ -13,11 +13,13 @@ You need Go 1.27, `make`, git, and Linux, macOS or a BSD. InfiniBand and the tap
 - `fabric`: the cables and the power, which every network reads.
 - `internal/ethernet`, `internal/infiniband`, `internal/nmxc`, `internal/ufm`: what each network does.
 - `network` and the packages below it: a network inside another program. `examples/embed` is the smallest use.
-- `internal/site`, `internal/api`, `operator`: the cables and the power of a run, and their API.
+- `internal/site`, `internal/api`: the cables and the power of a run, and their API.
 - `topology` and the packages below it: the figures. Read [their pages](math/figures.md) beside the code.
 
-For tests alone there are `internal/standin`, which stands in for a BMC and for what a program waits for, and
-`internal/reference`, which holds `docs/reference` to the code.
+For tests alone there is `internal/standin`, which stands in for a BMC and for what a program waits for.
+
+The frames of the command line and of the operator API, the reading of YAML files and the check that holds `docs/reference` to the
+code are packages of [libhootl](https://github.com/sineferro/libhootl).
 
 ## Make targets
 

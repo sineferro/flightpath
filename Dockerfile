@@ -6,7 +6,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/flightpath \
-  -ldflags "-X github.com/sineferro/flightpath/program.stamped=$(scripts/version.sh)" . \
+  -ldflags "-X main.stamped=$(scripts/version.sh)" . \
   && scripts/licenses.sh . > /out/flightpath.licenses
 
 FROM debian:13-slim AS ibsim

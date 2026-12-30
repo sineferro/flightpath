@@ -14,7 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/flightpath/internal/reference"
+	"github.com/sineferro/libhootl/testing/reference"
+
 	"github.com/sineferro/flightpath/internal/site"
 )
 
@@ -23,7 +24,7 @@ func TestReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reference.Is(t, "operator-api.json", string(b)+"\n")
+	reference.Matches(t, "operator-api.json", string(b)+"\n")
 }
 
 // The document is read in docs/reference and as the program serves it, so only a whole address leads somewhere from both.

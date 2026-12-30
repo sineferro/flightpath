@@ -15,6 +15,7 @@ import (
 // More than 100000 terminals: all figures. And 26406, with each rate unlike and cables down.
 func TestLarge(t *testing.T) {
 	sized(t)
+	t.Parallel()
 	r := rand.New(rand.NewPCG(5, 1))
 	unlike := of(classic(9, 18, 9, 163))
 	for i := range unlike.p.Terminals {
@@ -63,6 +64,7 @@ func TestLarge(t *testing.T) {
 // these.
 func TestPublishedUneven(t *testing.T) {
 	sized(t)
+	t.Parallel()
 	for name, c := range map[string]struct {
 		groups, between int
 		cables          int // between groups

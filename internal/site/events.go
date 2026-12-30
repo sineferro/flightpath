@@ -9,8 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/clock/duration"
+
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/flightpath/operator"
 )
 
 // Event is one thing that happened.
@@ -22,7 +25,7 @@ type Event struct {
 	Value string            `json:"value,omitempty" doc:"What that has become, or as the kind says."`
 	To    string            `json:"to,omitzero" doc:"Of a link: the port that its plug is in, where that is not 'b'."`
 	Loss  float64           `json:"loss,omitzero" doc:"Of a link: the part of the frames that is lost, each way."`
-	Delay operator.Duration `json:"delay,omitzero" doc:"Of a link: how long a frame takes, each way."`
+	Delay duration.Duration `json:"delay,omitzero" doc:"Of a link: how long a frame takes, each way."`
 	Error string            `json:"error,omitempty" doc:"What went wrong, for people. It is no fixed text."`
 	ActID int               `json:"actId,omitzero" doc:"The number of the act that made it, where that had to wait."`
 }
@@ -89,25 +92,19 @@ const (
 	WhyUnkept  = "not-kept" // the next run would go on from an older state
 )
 
-// kept is how many events there are at least, once there were as many.
+// kept is how many events there are at most.
 const kept = 10000
 
-// tell requires s.mu, and numbers events.
+// tell requires s.mu.
 func (s *Site) tell(all ...Event) {
+	for i := range all {
+		all[i].At, all[i].ActID = s.now(), s.doing
+	}
+	seq := s.log.Append(all...) - uint64(len(all))
 	for _, e := range all {
-		s.last++
-		e.Seq, e.At, e.ActID = s.last, s.now(), s.doing
-		if slices.Contains(Lasting, e.Kind) {
-			s.doubts[e.Kind] = s.last
+		if seq++; slices.Contains(Lasting, e.Kind) {
+			s.doubts.Raise(seq, e.Kind)
 		}
-		s.events = append(s.events, e)
-	}
-	if len(s.events) > 2*kept {
-		s.events = slices.Clone(s.events[len(s.events)-kept:])
-	}
-	if len(all) > 0 {
-		close(s.told)
-		s.told = make(chan struct{})
 	}
 }
 
@@ -119,34 +116,25 @@ func (s *Site) look() {
 	s.tell(now.since(was)...)
 }
 
-// After is the events after a number, at most so many of them, and the number to read on from. It is not whole where some after
-// that number are not kept, or where the number is past the last.
-func (s *Site) After(seq uint64, most int) (all []Event, next uint64, whole bool) {
+// Run is another text each time that the program starts.
+func (s *Site) Run() string { return s.log.Run() }
+
+// After is the events after a number, at most so many of them.
+func (s *Site) After(seq uint64, most int) eventlog.Changes[Event] {
+	s.catchUp()
+	return s.log.After(seq, most)
+}
+
+// Changes answers a client of the API.
+func (s *Site) Changes(ctx context.Context, q eventlog.Query) (eventlog.Changes[Event], error) {
+	s.catchUp()
+	return s.log.Answer(ctx, clock.Real(), q)
+}
+
+func (s *Site) catchUp() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
-	dropped := s.last - uint64(len(s.events))
-	from := min(max(seq, dropped), s.last)
-	all = s.events[from-dropped:]
-	all = slices.Clone(all[:min(len(all), most)])
-	return all, from + uint64(len(all)), seq >= dropped && seq <= s.last
-}
-
-// Await is until there is an event after a number, or until ctx ends.
-func (s *Site) Await(ctx context.Context, seq uint64) {
-	for {
-		s.mu.Lock()
-		last, told := s.last, s.told
-		s.mu.Unlock()
-		if last > seq {
-			return
-		}
-		select {
-		case <-told:
-		case <-ctx.Done():
-			return
-		}
-	}
 }
 
 // State is all as it is now.
@@ -154,8 +142,8 @@ func (s *Site) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
-	now := State{Now: s.now(), Seq: s.last, Facts: s.seen.facts, Enclosures: s.seen.boxes, Networks: s.seen.networks,
-		Why: s.why(), WhyBefore: slices.Sorted(maps.Keys(s.before))}
+	now := State{Now: s.now(), Seq: s.log.Last(), Facts: s.seen.facts, Enclosures: s.seen.boxes, Networks: s.seen.networks,
+		Why: s.why(), WhyBefore: s.doubts.Ended()}
 	now.Valid = len(now.Why) == 0
 	return now
 }
@@ -163,7 +151,7 @@ func (s *Site) State() State {
 // why requires s.mu.
 func (s *Site) why() []string {
 	words := map[string]bool{}
-	for word := range s.doubts {
+	for _, word := range s.doubts.Now() {
 		words[word] = true
 	}
 	if s.unkept {
@@ -186,15 +174,7 @@ func (s *Site) Accept(seq uint64) (why []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
-	var ended []string
-	for _, word := range slices.Sorted(maps.Keys(s.doubts)) {
-		if s.doubts[word] <= seq {
-			delete(s.doubts, word)
-			s.before[word] = true
-			ended = append(ended, word)
-		}
-	}
-	if ended != nil {
+	if ended := s.doubts.EndAll(seq); len(ended) > 0 {
 		s.tell(Event{Kind: Accepted, Value: strings.Join(ended, " ")})
 	}
 	return s.why()

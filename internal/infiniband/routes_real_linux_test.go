@@ -16,6 +16,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sineferro/libhootl/testing/await"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/topology/routes"
@@ -121,7 +123,7 @@ func TestRealRoutes(t *testing.T) {
 			}()
 			defer func() {
 				cancel()
-				if err := standin.Wait(t, "its end", over); err != nil {
+				if err := await.Within(t, over, "its end"); err != nil {
 					t.Error(err)
 				}
 			}()

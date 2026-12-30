@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/infiniband"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network/ib"
-	"github.com/sineferro/flightpath/program"
 )
 
 func infinibandCommand() *cobra.Command {

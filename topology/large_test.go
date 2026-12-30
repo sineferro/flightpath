@@ -13,6 +13,7 @@ import (
 
 // The fat-tree of radix 64 in 3 tiers: 65536 terminals, 5120 switches, and every figure of it.
 func TestRadix64(t *testing.T) {
+	t.Parallel()
 	p := tree3(32, 32, 64, 32, 32, 1)
 	f := build(t, p)
 	want := []HopCount{{1, 1015808}, {3, 32505856}, {5, 2113929216}}
@@ -39,6 +40,7 @@ func TestRadix64(t *testing.T) {
 
 // The same with something down: the figures stay exact, and the narrowest place is named.
 func TestRadix64Damaged(t *testing.T) {
+	t.Parallel()
 	cable := func(a, b string) func(Link) bool { return func(l Link) bool { return l.A == a && l.B == b } }
 	of := func(s string) func(Link) bool { return func(l Link) bool { return l.A == s || l.B == s } }
 	for name, c := range map[string]struct {
@@ -76,6 +78,7 @@ func TestRadix64Damaged(t *testing.T) {
 
 // A leaf without cables cuts off its terminals, and is no matter without them.
 func TestRadix64DeadLeaf(t *testing.T) {
+	t.Parallel()
 	p := tree3(32, 32, 64, 32, 32, 1)
 	for i, l := range p.Links {
 		p.Links[i].Down = l.A == "p7l3"
@@ -92,6 +95,7 @@ func TestRadix64DeadLeaf(t *testing.T) {
 
 // What is unkind but within the bounds of New is given up after so much work, and says so.
 func TestBoundedWork(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(1, 5))
 	odd := func() *big.Rat { return big.NewRat(1+r.Int64N(1<<40), 1) }
 	unlike := alike(times(60, 1), times(20, 1)...) // every cable with a rate of its own
@@ -202,5 +206,22 @@ func TestBoundedWork(t *testing.T) {
 	g, _ = f.graph(UpDown)
 	if low := f.packed(g, f.forest()); low.Cmp(q("2/25")) != 0 || g.work > 1<<17 {
 		t.Errorf("trees of many levels: %v after work of %d", low, g.work)
+	}
+}
+
+// Switches in a ring that are told as two levels would need a cable from each leaf to each spine. Where those are more cables
+// than a network may have, there is no repair, and nobody waits for one.
+func TestNoRepairPastTheMostCables(t *testing.T) {
+	t.Parallel()
+	// A ring of 3000 would need 2250000 cables. A much larger one takes all memory where nothing refuses it.
+	for n, want := range map[int]bool{200: true, 3000: false} {
+		var p Parts
+		for i := range n {
+			p.add(fmt.Sprint(i), 1+i%2, 1-i%2, one)
+			p.join(fmt.Sprint(i), fmt.Sprint((i+1)%n), 1, one)
+		}
+		if r, ok := build(t, p).Repair(0, 1); ok != want || ok != (r.Changes() > 0) {
+			t.Errorf("a ring of %d: %d changes, %t", n, r.Changes(), ok)
+		}
 	}
 }

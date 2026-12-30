@@ -261,6 +261,7 @@ func anyTree(t testing.TB, r *rand.Rand) *faulty {
 
 // One fault is one change in whatever is made, and two are two at most. A cable that is missing is always seen.
 func TestFaultsOfTheMade(t *testing.T) {
+	t.Parallel()
 	for kind, draw := range map[string]func(testing.TB, *rand.Rand) *faulty{"dragonfly": anyDragonfly, "tree": anyTree} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
@@ -296,6 +297,7 @@ func TestFaultsOfTheMade(t *testing.T) {
 
 // Where some groups have a cable more, a repair always mends too, and few are larger than they have to be.
 func TestFaultsOfTheUnlike(t *testing.T) {
+	t.Parallel()
 	r, above, all := rand.New(rand.NewPCG(7, 2)), 0, 0
 	for range 500 {
 		f, wrong, what := anyDragonfly(t, r), 1+r.IntN(2), ""
@@ -390,6 +392,7 @@ func (f *faulty) lose(name string, whole bool) {
 }
 
 func TestDragonflyRepairs(t *testing.T) {
+	t.Parallel()
 	const (
 		six = "0.0-1.0 1.0-2.0x2 0.1-2.1 0.0-3.0x2 2.0-3.0 1.1-3.1x2 0.1-4.0 1.0-4.0 3.0-4.0 0.1-4.1 2.1-4.1 3.1-4.1 0.0-5.0 " +
 			"2.0-5.0 4.0-5.0 4.1-5.0 0.1-5.1 1.1-5.1 2.1-5.1 3.1-5.1"
@@ -515,6 +518,7 @@ func TestDragonflyRepairs(t *testing.T) {
 
 // Each cable that is missing is one, and each two that changed places are two at most, or one where that mends it.
 func TestTreeRepairs(t *testing.T) {
+	t.Parallel()
 	for _, ask := range []cabling.Ask{{Hosts: 14, Radix: 11}, {Hosts: 45, Radix: 8}, {Hosts: 42, Radix: 6}, {Hosts: 29, Radix: 7},
 		{Hosts: 30, Radix: 6}} {
 		ask.Adapters = 1
@@ -595,6 +599,7 @@ func TestUnlikePlanes(t *testing.T) {
 
 // 751 of 18000 cables between groups are moved. To work that out takes no time that anybody would see.
 func TestManyChanges(t *testing.T) {
+	t.Parallel()
 	d := dragonfly.Design{Groups: 5, Routers: 8, Terminals: 1, Trunk: 1, Global: 900}
 	f, r, moved := laidOut(t, d, 2000), rand.New(rand.NewPCG(1, 2)), 0
 	for i := range f.Cables {
@@ -611,6 +616,7 @@ func TestManyChanges(t *testing.T) {
 
 // The counts that docs/math give of repairs which are larger than the damage. `make repairs` prints them.
 func TestRepairCounts(t *testing.T) {
+	t.Parallel()
 	tries, _ := strconv.Atoi(os.Getenv("FLIGHTPATH_REPAIRS"))
 	if tries == 0 {
 		t.Skip("FLIGHTPATH_REPAIRS says how many networks to damage")

@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/sineferro/libhootl/files/sealed"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/internal/standin"
@@ -41,12 +43,18 @@ type driven struct {
 	client  http.Client
 	doc     *jsonschema.Compiler
 	trusted *issued // that signed the certificate of the API, nil for plain text
-	known   *issued // the client's own certificate, with trusted
+	known   *issued // the client's own certificate, nil for none
 	paths   map[string]any
 	log     io.Writer            // that of the test where it is nil
-	at      map[string]site.At   // of the networks, by the line that the program printed
+	ready   ready                // the line that the program printed
+	at      map[string]site.At   // of the networks, by that line
 	pid     int                  // of the program as it was started last
 	end     func(syscall.Signal) // the same
+}
+
+type ready struct {
+	API, TokenFile string
+	Networks       map[string]site.At
 }
 
 // threeHosts is the file of a network of that name, with three hosts at one switch.
@@ -65,11 +73,8 @@ func threeHosts(network, technology string, lanes int) string {
 // drive runs an Ethernet and an InfiniBand of three hosts, or with alone the Ethernet, on stand-ins for ibsim and OpenSM.
 func drive(t *testing.T, alone bool) *driven {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "site") // a short one, for the sockets
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { allKnown(t, filepath.Join(dir, "run")); os.RemoveAll(dir) })
+	dir := isolate.SocketDir(t)
+	t.Cleanup(func() { allKnown(t, filepath.Join(dir, "run")) })
 	ibsim, opensm := standin.Programs(t)
 	d := &driven{T: t, ends: filepath.Join(filepath.Dir(ibsim), "ends"), args: []string{"serve", "--dir",
 		filepath.Join(dir, "run")}}
@@ -93,53 +98,41 @@ func drive(t *testing.T, alone bool) *driven {
 // no other test takes, as it closes its port and takes it again.
 func one(t *testing.T, command, name, text string, more ...string) *driven {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "one")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { allKnown(t, filepath.Join(dir, "run")); os.RemoveAll(dir) })
+	dir := isolate.SocketDir(t)
+	t.Cleanup(func() { allKnown(t, filepath.Join(dir, "run")) })
 	file := filepath.Join(dir, name+".yaml")
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{command, file, "--dir", filepath.Join(dir, "run")}
 	if command == "nvlink" {
-		args = append(args, "--nmxc-listen", standin.OwnAddress())
+		args = append(args, "--nmxc-listen", isolate.Loopback())
 	}
 	return &driven{T: t, args: append(args, more...)}
 }
 
 func (d *driven) start() (stop func()) {
 	d.Helper()
-	var line struct {
-		API, TokenFile string
-		Networks       map[string]site.At
-	}
 	if d.log == nil {
 		d.log = d.Output()
 	}
-	d.pid, d.end = launch(d.T, d.log, &line, d.args...)
-	d.at = line.Networks
+	d.ready = ready{}
+	d.pid, d.end = launch(d.T, d.log, &d.ready, d.args...)
+	d.at = d.ready.Networks
 	stop = func() { d.end(syscall.SIGTERM) }
-	token, err := os.ReadFile(line.TokenFile)
+	token, err := os.ReadFile(d.ready.TokenFile)
 	if err != nil {
 		d.Fatal(err)
 	}
-	d.api = line.API
-	if path, is := strings.CutPrefix(line.API, "unix:"); is {
+	d.api = d.ready.API
+	if path, is := strings.CutPrefix(d.ready.API, "unix:"); is {
 		d.api = "http://socket"
 		d.client.Transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "unix", path)
 		}}
 	}
 	if d.trusted != nil {
-		all := x509.NewCertPool()
-		all.AddCert(d.trusted.Certificate)
-		own, err := tls.LoadX509KeyPair(d.known.cert, d.known.key)
-		if err != nil {
-			d.Fatal(err)
-		}
-		d.client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: all, Certificates: []tls.Certificate{own}}}
+		d.trust()
 	}
 	d.token, d.doc = strings.TrimSpace(string(token)), nil
 	code, raw := d.send("GET", "/v0/openapi.json", "")
@@ -157,6 +150,21 @@ func (d *driven) start() (stop func()) {
 		d.Fatal(err)
 	}
 	return stop
+}
+
+// trust has the client connect anew, and take a certificate that trusted signed.
+func (d *driven) trust() {
+	d.Helper()
+	config := &tls.Config{RootCAs: x509.NewCertPool()}
+	config.RootCAs.AddCert(d.trusted.Certificate)
+	if d.known != nil {
+		own, err := tls.LoadX509KeyPair(d.known.cert, d.known.key)
+		if err != nil {
+			d.Fatal(err)
+		}
+		config.Certificates = []tls.Certificate{own}
+	}
+	d.client.Transport = &http.Transport{TLSClientConfig: config}
 }
 
 func (d *driven) send(method, path, body string) (code int, answer []byte) {
@@ -356,6 +364,7 @@ func bare(facts object) object {
 
 // The twelve are the contract of the operator APIs of this family of programs, by its names.
 func TestDriven(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		alone bool
@@ -366,9 +375,13 @@ func TestDriven(t *testing.T) {
 			if a := d.does("GET", "/v0/changes?after=1", ""); a["whole"] != false {
 				d.Error("a number that is past the last:", a)
 			}
-			for i := range 5010 { // each is two events, and the newest 10000 are kept, or twice as many at most
-				d.act("path", fmt.Sprintf(`{"path": "host-1/eth0", "out": %t}`, i%2 == 0))
-				d.act("path", fmt.Sprintf(`{"path": "host-2/eth0", "out": %t}`, i%2 == 0))
+			// Each is an event of the switch and one of each of its three cables. The newest 10000 are kept, or twice as many
+			// at most.
+			for i := range 5010 {
+				d.act("feed", fmt.Sprintf(`{"feed": "mgmt-leaf-1", "on": %t}`, i%2 == 1))
+			}
+			if n := d.seq(); n < 4*5010 {
+				d.Fatal("there were only", n, "events")
 			}
 			if a := d.does("GET", "/v0/changes?after=0", ""); a["whole"] != false {
 				d.Error("dropped events are not told of")
@@ -474,29 +487,43 @@ func TestDriven(t *testing.T) {
 			d.does("POST", "/v0/snapshot", fmt.Sprintf(`{"file": %q}`, good))
 			d.refused("POST", "/v0/snapshot", fmt.Sprintf(`{"file": %q}`, good), http.StatusConflict, "exists")
 			d.act("path", `{"path": "host-1/hca0", "out": false}`)
-			text, err := os.ReadFile(good)
+			form := sealed.Format{Program: "flightpath", Kind: "Snapshot", Version: 1, Most: 1 << 20}
+			whole, err := os.ReadFile(good)
+			if err != nil {
+				d.Fatal(err)
+			}
+			state, err := form.Read(good)
 			if err != nil {
 				d.Fatal(err)
 			}
 			before := d.status()
 			for _, c := range []struct {
+				text     []byte // the whole file, or its state, which is then sealed again
 				from, to string
 				status   int
 				word     string
 			}{
-				{string(text[len(text)/2:]), "", http.StatusBadRequest, "not-snapshot"},
-				{`"Snapshot"`, `"Network"`, http.StatusBadRequest, "not-snapshot"},
-				{`"flightpath/v0"`, `"flightpath/v1"`, http.StatusBadRequest, "other-version"},
-				{`\"format\": 1`, `\"format\": 9`, http.StatusBadRequest, "not-snapshot"},
-				{"host-3", "host-9", http.StatusConflict, "other-site"},
-				{`"compute":`, `"another":`, http.StatusConflict, "other-site"},
+				{whole, string(whole[len(whole)/2:]), "", http.StatusBadRequest, "not-snapshot"},
+				{whole, "host-3", "host-9", http.StatusBadRequest, "not-snapshot"},
+				{whole, " Snapshot ", " Network ", http.StatusBadRequest, "not-snapshot"},
+				{whole, " Snapshot 1 ", " Snapshot 2 ", http.StatusBadRequest, "other-version"},
+				{whole, string(whole[:bytes.IndexByte(whole, '\n')+1]), "", http.StatusBadRequest, "not-snapshot"},
+				{state, `\"format\": 1`, `\"format\": 9`, http.StatusBadRequest, "not-snapshot"},
+				{state, "host-3", "host-9", http.StatusConflict, "other-site"},
+				{state, `"compute":`, `"another":`, http.StatusConflict, "other-site"},
+				{state, `"doubts":`, `"more":1,"doubts":`, http.StatusBadRequest, "not-snapshot"},
 			} {
 				bad := filepath.Join(d.TempDir(), "bad")
-				changed := strings.ReplaceAll(string(text), c.from, c.to)
-				if changed == string(text) {
-					d.Fatalf("%s is not in %s", c.from, text)
+				changed := bytes.ReplaceAll(c.text, []byte(c.from), []byte(c.to))
+				if bytes.Equal(changed, c.text) {
+					d.Fatalf("%s is not in %s", c.from, c.text)
 				}
-				if err := os.WriteFile(bad, []byte(changed), 0o600); err != nil {
+				if &c.text[0] == &whole[0] {
+					err = os.WriteFile(bad, changed, 0o600)
+				} else {
+					err = form.New(bad, func() ([]byte, error) { return changed, nil })
+				}
+				if err != nil {
 					d.Fatal(err)
 				}
 				d.refused("POST", "/v0/restore", fmt.Sprintf(`{"file": %q}`, bad), c.status, c.word)
@@ -622,6 +649,7 @@ func refusedIsUnchanged(d *driven) {
 		{"facts/link", `{"link": "host-9/eth0", "loss": 1}`, 400, "invalid"},
 		{"facts/link", `{"link": "host-1/eth0"}`, 400, "bad-body"},
 		{"facts/link", `{"link": "host-1/eth0", "loss": 0, "delay": "0s"}`, 400, "bad-body"},
+		{"facts/link", `{"link": "host-1/eth0", "to": "mgmt-leaf-1/swp4", "loss": 0.5}`, 400, "bad-body"},
 		{"facts/link", `{"link": "host-1/eth0", "loss": 1.5}`, 400, "bad-body"},
 		{"facts/link", `{"link": "host-1/eth0", "delay": "1h0m1s"}`, 400, "bad-body"},
 		{"facts/link", `{"link": "host-1/eth0", "delay": "-1ms"}`, 400, "bad-body"},

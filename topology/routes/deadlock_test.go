@@ -151,6 +151,7 @@ func TestLoopIsACycle(t *testing.T) {
 
 // All lanes, levels and LMCs at random, against a graph made from the names and all its distances.
 func TestDeadlockBySearch(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(7, 8))
 	free, bound, replies := 0, 0, 0
 	for range 1500 {
