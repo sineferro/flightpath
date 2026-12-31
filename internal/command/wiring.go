@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/sineferro/libhootl/cli/program"
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/cli/exitcode"
+	"github.com/sineferro/libhootl/files/yamlfile"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/site"
@@ -29,7 +29,7 @@ var kinds = map[string]string{cabling.Ethernet: site.Ethernet, cabling.InfiniBan
 func readNetwork(path string) (w wired, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return w, program.Usage.Of(err)
+		return w, exitcode.Usage.Of(err)
 	}
 	defer f.Close()
 	family := ""
@@ -37,7 +37,7 @@ func readNetwork(path string) (w wired, err error) {
 		family, err = cabling.Family(w.Technology)
 	}
 	if err != nil {
-		return w, program.Usage.Of(yamlfile.At(path, err))
+		return w, exitcode.Usage.Of(yamlfile.At(path, err))
 	}
 	w.file, w.kind = path, kinds[family]
 	base := filepath.Base(path)

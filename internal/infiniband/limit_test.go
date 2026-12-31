@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
@@ -46,7 +46,7 @@ func newLimited(t testing.TB, of Limits, cables ...string) *limited {
 	n := &limited{managed: newManaged(t, cables...), arrived: map[string][]int64{}}
 	n.limiter = &limiter{limits: of, lines: map[port]*line{}, full: &n.lost, spent: func([]byte) { n.spent++ },
 		arrive: func(at *end, l *load) bool {
-			way := string([]byte{byte(l.SLID-10) + 'a', at.name[0]})
+			way := string([]byte{byte(l.From-10) + 'a', at.name[0]})
 			n.arrived[way] = append(n.arrived[way], n.now)
 			return true
 		}}
@@ -84,8 +84,8 @@ func (n *limited) at(name string, number int) *line {
 }
 
 func (n *limited) sends(way string, words int) {
-	n.limiter.send(n.at(way[:1], 1).end, wire.Packet{SLID: lidNamed(way), DLID: lidNamed(way[1:]), Key: 0xffff, Words: words,
-		Pair: 2}, []byte(way))
+	n.limiter.send(n.at(way[:1], 1).end, iblink.Packet{Local: iblink.Local{From: lidNamed(way), To: lidNamed(way[1:])},
+		Key: 0xffff, Words: words, Pair: 2}, []byte(way))
 }
 
 // sending has each way of a card take turns, with as much as the card has credits for: count packets each, or without an end.
@@ -307,8 +307,8 @@ func TestAGroupWithALimit(t *testing.T) {
 	n.join("spine-1", 1, 2)
 	n.join("leaf-2", 1, 2, 3)
 	toGroup := func() {
-		n.limiter.send(n.at("a", 1).end, wire.Packet{SLID: lidNamed("a"), DLID: aGroup, Key: 0xffff, Words: words, Pair: 2},
-			[]byte("g"))
+		n.limiter.send(n.at("a", 1).end, iblink.Packet{Local: iblink.Local{From: lidNamed("a"), To: aGroup},
+			Key: 0xffff, Words: words, Pair: 2}, []byte("g"))
 	}
 	toGroup()
 	n.drain()
@@ -525,8 +525,8 @@ func TestNoLimitTakesNoMemory(t *testing.T) {
 		h.cards[c.guid], h.at[n] = c, c
 	}
 	card := h.cards[uint64(m.node("a/hca0").portGUID())]
-	b := wire.Data(11, 10, 2, 4096, card.guid)
-	b = append(make([]byte, 0, wire.MaxSize+1), b...)
+	b := dataPacket(11, 10, 2, 4096, card.guid)
+	b = append(make([]byte, 0, iblink.MaxSize+1), b...)
 	send := func() {
 		if !h.take(b, card.to) {
 			t.Fatal("it is not on its way")

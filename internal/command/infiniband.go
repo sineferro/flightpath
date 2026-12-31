@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/spf13/cobra"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -87,7 +87,7 @@ or it says too much. It says nothing about a real network.`}
 			return err
 		}
 		if best == 0 {
-			return program.Findings.Of(errors.New("this computer does not hold even the lowest limit as it is now"))
+			return exitcode.Findings.Of(errors.New("this computer does not hold even the lowest limit as it is now"))
 		}
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), rate(best))
 		return err

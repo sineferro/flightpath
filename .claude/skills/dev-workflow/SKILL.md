@@ -40,6 +40,6 @@ Nothing here may need parliament, neither the code nor a test.
 ## Tests that need more
 
 - `docs/development.md` names the programs and variables for the tests on a real OpenSM and ibsim. Run
-  `make infiniband` after a change to `internal/infiniband`, `internal/ufm` or `third_party/ibsim`.
+  `make infiniband` after a change to `internal/infiniband`, `internal/ufm` or `third-party/ibsim`.
 - Keep `TMPDIR` short: some tests open unix sockets under it.
 - A flake is fixed, not rerun. Prove the fix with `-count=500 -run '^TestName$'`.

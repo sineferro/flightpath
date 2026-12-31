@@ -25,7 +25,7 @@ func TestReleaseBinary(t *testing.T) {
 		return file
 	}
 	check := func(file, want string) (string, error) {
-		out, err := exec.CommandContext(t.Context(), "scripts/check-release-binary.sh", file, want).CombinedOutput()
+		out, err := exec.CommandContext(t.Context(), "go", "tool", "release", "check", file, want).CombinedOutput()
 		return string(out), err
 	}
 	released := build("0")

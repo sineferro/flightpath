@@ -17,61 +17,62 @@ import (
 	"github.com/sineferro/libhootl/testing/repocheck"
 )
 
-const module = "github.com/sineferro/flightpath"
-
 const (
-	operator = "github.com/sineferro/libhootl/api/operator"
-	program  = "github.com/sineferro/libhootl/cli/program"
-	yamlfile = "github.com/sineferro/libhootl/cli/yamlfile"
+	module = "github.com/sineferro/flightpath"
+	hootl  = "github.com/sineferro/libhootl"
 )
 
-// layers has what each package may import of this module, from the lowest up, and of what lets it speak to the world.
-// CLAUDE.md says why.
+// layers has what each package may import of this module and of libhootl, from the lowest up, and of what lets it speak to the
+// world. CLAUDE.md says why.
 var layers = map[string][]string{
 	"internal/held":        {},
 	"fabric":               {},
-	"internal/partition":   {},
+	"internal/partition":   {hootl + "/files/dirlock", hootl + "/files/wholefile"},
 	"internal/union":       {},
-	"internal/credentials": {},
+	"internal/credentials": {hootl + "/files/secret"},
 	"topology":             {"internal/union"},
 	"topology/rails":       {"internal/union"},
 	"topology/dragonfly":   {"topology", "internal/union"},
 	"topology/routes":      {"topology"},
-	"topology/cabling":     {yamlfile, "topology", "topology/rails", "topology/dragonfly"},
+	"topology/cabling":     {"topology", "topology/rails", "topology/dragonfly", hootl + "/files/yamlfile"},
 	"topology/words":       {},
 	"topology/report": {"topology", "topology/rails", "topology/dragonfly", "topology/cabling", "topology/words",
 		"internal/union"},
 	"internal/ethernet/tunnel": {},
-	"internal/ethernet":        {"fabric", "internal/held", "internal/ethernet/tunnel", "golang.org/x/sys/unix"},
-	"internal/infiniband/wire": {},
-	"internal/infiniband": {"fabric", "internal/held", "internal/partition", "internal/infiniband/wire", "os/exec",
-		"golang.org/x/sys/unix"},
+	"internal/ethernet": {"fabric", "internal/held", "internal/ethernet/tunnel", "golang.org/x/sys/unix",
+		hootl + "/files/dirlock"},
+	"internal/infiniband": {"fabric", "internal/held", "internal/partition", "os/exec",
+		"golang.org/x/sys/unix", hootl + "/net/iblink", hootl + "/process/group"},
 	"internal/nmxc/pb": {"google.golang.org/grpc/..."},
-	"nmxc/gpuid":       {"fabric", "internal/held", "net/http"},
+	"nmxc/gpuid":       {"fabric", "internal/held", "net/http", hootl + "/files/bounded"},
 	"internal/nmxc":    {"fabric", "internal/held", "internal/partition", "internal/nmxc/pb", "google.golang.org/grpc/..."},
-	"internal/ufm":     {"fabric", "internal/held", "internal/partition", "internal/infiniband", "net/http"},
-	"internal/gate":    {"fabric", "internal/held"},
-	"network":          {"fabric", "internal/held"},
-	"network/ether":    {"fabric", "network", "internal/ethernet"},
+	"internal/ufm": {"fabric", "internal/held", "internal/partition", "internal/infiniband", "net/http",
+		hootl + "/net/httpserver"},
+	"internal/gate": {"fabric", "internal/held"},
+	"network":       {"fabric", "internal/held", hootl + "/files/secret"},
+	"network/ether": {"fabric", "network", "internal/ethernet"},
 	"network/ib": {"fabric", "network", "internal/infiniband", "internal/credentials", "internal/gate", "internal/held",
-		"internal/partition", "internal/ufm"},
+		"internal/partition", "internal/ufm", hootl + "/files/secret"},
 	"network/nvlink": {"fabric", "network", "internal/credentials", "internal/gate", "internal/held", "internal/nmxc",
-		"internal/partition", "nmxc/gpuid"},
-	"internal/site": {"fabric", "network", "internal/held"},
-	"api":           {"internal/api"},
-	"internal/api": {"fabric", "network", "internal/site", "internal/held", operator, "net/http",
-		"github.com/danielgtaylor/huma/v2"},
-	"examples/embed":   {"fabric", "network", "network/ether"}, // public packages alone
-	"internal/standin": {"net/http/..."},                       // for tests
+		"internal/partition", "nmxc/gpuid", hootl + "/files/secret"},
+	"internal/site": {"fabric", "network", "internal/held", hootl + "/api/eventlog", hootl + "/api/validity", hootl + "/clock",
+		hootl + "/clock/duration", hootl + "/files/bounded", hootl + "/files/sealed"},
+	"api": {"internal/api"},
+	"internal/api": {"fabric", "network", "internal/site", "internal/held", "net/http",
+		"github.com/danielgtaylor/huma/v2", hootl + "/api/endpoint", hootl + "/api/eventlog", hootl + "/api/operator"},
+	"examples/embed":   {"fabric", "network", "network/ether"},       // public packages alone
+	"internal/standin": {"net/http/...", hootl + "/testing/isolate"}, // for tests
 	".":                {"internal/command"},
 	"internal/command": {"fabric", "internal/ethernet", "internal/infiniband", "network",
-		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api", program,
-		"topology/cabling", "topology/report", yamlfile},
+		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api",
+		"topology/cabling", "topology/report", hootl + "/api/endpoint", hootl + "/cli/exitcode", hootl + "/cli/program",
+		hootl + "/files/yamlfile",
+		hootl + "/files/dirlock", hootl + "/files/secret", hootl + "/files/wholefile"},
 }
 
 // guarded are the imports from outside the module that only a layer that names them has.
 var guarded = []string{"net/http", "os/exec", "google.golang.org/grpc", "golang.org/x/sys/unix",
-	"github.com/danielgtaylor/huma/v2", operator, program, yamlfile}
+	"github.com/danielgtaylor/huma/v2", hootl}
 
 // loose is what a library may not have, as it can end the whole program: a goroutine that internal/held does not start, and an
 // exit.
@@ -168,5 +169,48 @@ func TestLayers(t *testing.T) {
 	// Parliament embeds packages of this module.
 	if mod, err := os.ReadFile("go.mod"); err != nil || strings.Contains(string(mod), "github.com/sineferro/parliament") {
 		t.Errorf("go.mod must not need parliament: %v", err)
+	}
+}
+
+// make check runs every step of CI, but for these.
+func TestWorkflows(t *testing.T) {
+	repocheck.Open(t, ".").Workflows(t, repocheck.Workflows{
+		Skip: map[string]string{
+			"container.yml":   "it only publishes the image of a release",
+			"integration.yml": "it needs checkouts of parliament and cuckoo",
+			"release.yml":     "it only publishes a release",
+		},
+		Except: map[string]string{
+			"make ibsim":                   "it needs the libraries of InfiniBand",
+			"make infiniband":              "it needs ibsim and OpenSM",
+			"make test-image":              "it needs containers",
+			"install OpenSM and the tools": "it sets up the runner",
+		},
+		RollUp: "verdict",
+	})
+}
+
+// The patches to ibsim name the licence of ibsim, whose text is beside them.
+func TestEveryFileNamesItsLicense(t *testing.T) {
+	r := repocheck.Open(t, ".")
+	r.SPDX(t, "Apache-2.0")
+	const dir = "third-party/ibsim"
+	patches := 0
+	for _, file := range append(r.Files(), dir+"/LICENSE") {
+		want := "\nLicense: the OpenIB.org BSD license"
+		switch {
+		case file == dir+"/LICENSE":
+			want = "Redistribution and use in source and binary forms"
+		case path.Dir(file) == dir && strings.HasSuffix(file, ".patch"):
+			patches++
+		default:
+			continue
+		}
+		if text, err := os.ReadFile(file); err != nil || !strings.Contains("\n"+string(text), want) {
+			t.Errorf("%s has no %q: %v", file, want, err)
+		}
+	}
+	if patches == 0 {
+		t.Error("there is no patch, so nothing was looked at")
 	}
 }

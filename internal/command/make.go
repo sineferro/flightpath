@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/files/wholefile"
 	"github.com/spf13/cobra"
 
@@ -151,14 +151,14 @@ func figures(w cabling.Worth) string {
 func writeNew(roost, kind, name string, text io.Reader) error {
 	r, err := os.OpenRoot(roost)
 	if err != nil {
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	defer r.Close()
 	if _, err := r.Stat("roost.yaml"); err != nil {
-		return program.Usage.Of(fmt.Errorf("%s is no roost: %w", roost, err))
+		return exitcode.Usage.Of(fmt.Errorf("%s is no roost: %w", roost, err))
 	}
 	if err := r.Mkdir(kind, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	began := false
 	err = wholefile.NewIn(r, kind+"/"+name, func(f *os.File) error {
@@ -168,9 +168,9 @@ func writeNew(roost, kind, name string, text io.Reader) error {
 	})
 	switch {
 	case errors.Is(err, os.ErrExist):
-		return program.Refused.Of(fmt.Errorf("the file exists: %s", filepath.Join(roost, kind, name)))
+		return exitcode.Refused.Of(fmt.Errorf("the file exists: %s", filepath.Join(roost, kind, name)))
 	case !began:
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	return err
 }

@@ -211,9 +211,11 @@ lost.
 
 For more speed set `net.core.rmem_max` and `net.core.wmem_max` to 32 MiB, and use an MTU of 9000 in the network between.
 
-[internal/infiniband/wire](../../internal/infiniband/wire) has the format of the datagrams, for a program that is another kind of
-card. Such a card says that it is there by its GUID, answers a manager's datagrams for its port, and sends its packets.
-[datagrams.txt](../../internal/infiniband/wire/testdata/datagrams.txt) has examples, for a test on the card's side.
+libhootl's [iblink](https://github.com/sineferro/libhootl/blob/main/net/iblink/doc.go) has the format of the
+datagrams, for a program that is another kind of card. Such a card says that it is there by its GUID, answers a manager's
+datagrams for its port, and sends its packets.
+[datagrams.txt](https://github.com/sineferro/libhootl/blob/main/net/iblink/testdata/datagrams.txt) has examples, for a
+test on the card's side.
 
 ### Limit the cables
 
@@ -314,7 +316,7 @@ something may be busy. Have the computer do nothing else.
 ## ibsim with patches
 
 Flightpath runs with the ibsim of a distribution, but [cards of guests](#cards-that-send-data) do not work with it: the log says
-so, and with more than eight cards flightpath ends at the start. The [patches](../../third_party/ibsim) change this, and more:
+so, and with more than eight cards flightpath ends at the start. The [patches](../../third-party/ibsim) change this, and more:
 
 - There is room for 998 cards beside OpenSM and one more program.
 - Both ends of a link count when it goes down (`LinkDownedCounter`).
@@ -335,7 +337,7 @@ make ibsim     # into local/ibsim: ibsim, libumad2sim.so and their licence
 
 It fetches ibsim's source at one commit, by its hash. It needs `git`, `make`, a C compiler, and the headers of libibmad and
 libibumad (on Debian `libibmad-dev libibumad-dev`). ibsim gives a choice between the GPL and the OpenIB.org BSD license.
-Flightpath uses it and gives its patches under the [OpenIB.org BSD license](../../third_party/ibsim/LICENSE).
+Flightpath uses it and gives its patches under the [OpenIB.org BSD license](../../third-party/ibsim/LICENSE).
 
 ## Partitions
 

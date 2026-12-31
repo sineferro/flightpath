@@ -2,8 +2,9 @@
 
 A cable with [a limit](../guides/infiniband.md#limit-the-cables) makes packets wait. This page is how flightpath tells a card to
 wait, for whoever writes a card. It has all that a card needs beside [the format of the
-datagrams](../../internal/infiniband/wire). Examples of the two commands, with those that a reader has to drop, are in
-[datagrams.txt](../../internal/infiniband/wire/testdata/datagrams.txt).
+datagrams](https://github.com/sineferro/libhootl/blob/main/net/iblink/doc.go). Examples of the two commands,
+with those that a reader has to drop, are in
+[datagrams.txt](https://github.com/sineferro/libhootl/blob/main/net/iblink/testdata/datagrams.txt).
 
 A card without this goes on working. With a limit it loses packets where its cable is full. A card with this also works with a
 flightpath that does not know it.
@@ -16,14 +17,7 @@ harm. The count begins where the card says that it does, so either side may star
 
 ## The two commands
 
-Both are datagrams of 28 bytes, in the format's version 0. All numbers are big-endian.
-
-| Bytes | What | Value |
-|---|---|---|
-| 0 to 7 | The LRH, as in every command of the link | `ff ff 00 00 ff ff 00 05`: two permissive LIDs, version 0, no transport, 5 words |
-| 8 to 11 | The command | 6 for `WAITS`, 7 for `CREDIT` |
-| 12 to 19 | A total in bytes, 64 bits | As below |
-| 20 to 27 | The GUID of the card's port, as in every datagram | |
+Both are commands of the link with a total in bytes, and have the GUID of the card's port, as every datagram has.
 
 - **`WAITS`**, from the card: "I keep to credits, and have sent so many bytes."
 - **`CREDIT`**, from flightpath: "you may have sent so many bytes in all." With all bits set, `ff ff ff ff ff ff ff ff`, it is
@@ -34,9 +28,9 @@ older card and an older flightpath do that with these two, which is why the vers
 
 ## What counts
 
-- **A packet counts 4 times the length field of its LRH**: from the LRH to the ICRC, without the GUID at the end of the datagram.
-- **Only packets for a queue pair above 1 count**, multicast too. Management, for the queue pairs 0 and 1, is never counted
-  and never waits, and nor do commands.
+- **Which packets count, and how many bytes**, is
+  [in the format](https://github.com/sineferro/libhootl/blob/main/net/iblink/doc.go). Multicast counts too. What does not count
+  never waits.
 - **The total is of 64 bits** and starts at any number below 2^63 that the card likes, such as 0 when the driver starts. It may
   start anew with every `CONNECT`. From there a total never comes near its end, where all bits set would mean that there is no
   limit.

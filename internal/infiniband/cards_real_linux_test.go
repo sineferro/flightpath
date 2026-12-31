@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
 	"github.com/sineferro/flightpath/internal/partition"
 	"github.com/sineferro/flightpath/internal/standin"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 func (c *aCard) lid() uint16 {
@@ -35,7 +35,7 @@ func (c *aCard) arrives(what string, to *aCard, text string) {
 		c.send(to.lid(), text)
 		select {
 		case p := <-to.got:
-			if string(p.Payload[8:8+len(text)]) == text {
+			if string(p.Body[20:20+len(text)]) == text {
 				return
 			}
 		case <-time.After(50 * time.Millisecond):
@@ -51,7 +51,7 @@ func (c *aCard) asks(lid uint16, mad []byte) []byte {
 	c.asked++
 	binary.BigEndian.PutUint32(mad[12:], c.asked)
 	for limit := time.After(standin.Limit); ; {
-		c.conn.Write(wire.Management(lid, c.lid(), pairOf(mad), mad, c.guid))
+		c.conn.Write(iblink.Management(lid, c.lid(), pairOf(mad), mad, c.guid))
 		select {
 		case p := <-c.got:
 			if got, _ := p.MAD(); got != nil && got[3]&isResponse != 0 && binary.BigEndian.Uint32(got[12:]) == c.asked {
@@ -114,7 +114,7 @@ func brought(t *testing.T, f *Fabric, src *site) *partition.Subnet {
 	return partitions
 }
 
-// realCards is a fabric of two leaves on the real programs, with an ibsim that has the patches of third_party, and with cards.
+// realCards is a fabric of two leaves on the real programs, with an ibsim that has the patches of third-party, and with cards.
 // Each is of the enclosure ENCLOSURE, or ENCLOSURE=GUID.
 func realCards(t *testing.T, manager string, names ...string) (*Fabric, *site, *partition.Subnet, []*aCard) {
 	t.Helper()
@@ -317,7 +317,7 @@ func TestLinksOnTheRealPrograms(t *testing.T) {
 
 	// As ibping asks, of the port of OpenSM: it has no answer, and OpenSM outlives it.
 	manager := childOf(t, "opensm")
-	b.conn.Write(wire.Management(a.lid(), b.lid(), 1, datagram(0x32, methodGet, 0), b.guid))
+	b.conn.Write(iblink.Management(a.lid(), b.lid(), 1, datagram(0x32, methodGet, 0), b.guid))
 	b.counters(leaf, leafPort) // so ibsim has had the question before it
 	cutAndBack("after a question to OpenSM")
 	if now := childOf(t, "opensm"); now != manager {

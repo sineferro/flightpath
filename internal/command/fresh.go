@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/files/wholefile"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -67,7 +67,7 @@ func left(dir *os.Root, name string) (all []string, err error) {
 func (c serveConfig) erase(ctx context.Context, all []wired, cables *fabric.Cables) error {
 	dir, err := os.OpenRoot(c.dir)
 	if err != nil {
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	defer dir.Close()
 	kept := filepath.Base(c.kept())
@@ -75,7 +75,7 @@ func (c serveConfig) erase(ctx context.Context, all []wired, cables *fabric.Cabl
 	for _, w := range all {
 		names, err := left(dir, w.name)
 		if err != nil {
-			return program.Usage.Of(err)
+			return exitcode.Usage.Of(err)
 		}
 		last = append(last, names...)
 	}
@@ -89,13 +89,13 @@ func (c serveConfig) erase(ctx context.Context, all []wired, cables *fabric.Cabl
 			err = errors.Join(err, e)
 		}
 	}
-	return program.Usage.Of(err)
+	return exitcode.Usage.Of(err)
 }
 
 // try makes the networks, and starts none.
 func (c *serveConfig) try(ctx context.Context, all []wired, cables *fabric.Cables) (err error) {
 	if err := os.RemoveAll(c.dir); err != nil { // a kill may have left it
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	members := []site.Member{}
 	defer func() { err = errors.Join(err, closeAll(members), os.RemoveAll(c.dir)) }()

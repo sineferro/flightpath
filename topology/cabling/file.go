@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/files/yamlfile"
 
 	"github.com/sineferro/flightpath/topology/rails"
 )
@@ -172,10 +172,10 @@ func (f *file) design() (*Design, error) {
 	if d.Tolerance.Blocking, ok = ReadRatio(f.Tolerance.Blocking); !ok && f.Tolerance.Blocking != "" {
 		return nil, fmt.Errorf("%w: tolerance.blocking %q is no ratio as 2:1", ErrBroken, f.Tolerance.Blocking)
 	}
-	if d.Throughput, ok = readPart(f.Throughput); !ok && f.Throughput != "" {
+	if d.Throughput, ok = ReadPart(f.Throughput); !ok && f.Throughput != "" {
 		return nil, fmt.Errorf("%w: throughput %q is no part of 1 as 1/2", ErrBroken, f.Throughput)
 	}
-	if d.Tolerance.Throughput, ok = readPart(f.Tolerance.Throughput); !ok && f.Tolerance.Throughput != "" {
+	if d.Tolerance.Throughput, ok = ReadPart(f.Tolerance.Throughput); !ok && f.Tolerance.Throughput != "" {
 		return nil, fmt.Errorf("%w: tolerance.throughput %q is no part of 1 as 1/2", ErrBroken, f.Tolerance.Throughput)
 	}
 	switch t := d.Tolerance; {
@@ -278,8 +278,8 @@ func ReadRatio(text string) (*big.Rat, bool) {
 	return big.NewRat(int64(x), int64(y)), true
 }
 
-// readPart reads a worst-case throughput, which is above 0 and at most 1: 1/2 or 1.
-func readPart(text string) (*big.Rat, bool) {
+// ReadPart reads a worst-case throughput, which is above 0 and at most 1: 1/2 or 1.
+func ReadPart(text string) (*big.Rat, bool) {
 	part, of, divided := strings.Cut(text, "/")
 	x, okX := number(part)
 	y, okY := number(of)

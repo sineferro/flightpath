@@ -9,11 +9,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
-	// ibsim's own, by a patch of third_party. It answers simTables once there is a change, and has written the file by then.
+	// ibsim's own, by a patch of third-party. It answers simTables once there is a change, and has written the file by then.
 	simTables = 11
 	simCount  = 12
 
@@ -60,7 +60,7 @@ type nodeTables struct {
 
 // group says whether what is for a LID of a group goes out at a port.
 func (n *nodeTables) group(lid uint16, port int) bool {
-	l := int(lid - wire.Multicast)
+	l := int(lid - iblink.Multicast)
 	at := (l/groupBlock*n.masks+port/16)*blockSize + l%groupBlock*2
 	return port/16 < n.masks && at < len(n.groups) && binary.BigEndian.Uint16(n.groups[at:])>>(port%16)&1 != 0
 }

@@ -9,8 +9,8 @@ import (
 	"errors"
 	"io"
 
-	"github.com/sineferro/libhootl/cli/program"
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/cli/exitcode"
+	"github.com/sineferro/libhootl/files/yamlfile"
 	"github.com/spf13/cobra"
 
 	"github.com/sineferro/flightpath/topology/report"
@@ -43,7 +43,7 @@ somebody has accepted that, by deviationAcceptedBy in the file or by --accepted-
 		w.AcceptedBy = cmp.Or(accepted, w.AcceptedBy)
 		n, err := report.Of(report.Cabled(w.name, w.Design))
 		if err != nil {
-			return program.Usage.Of(yamlfile.At(args[0], err))
+			return exitcode.Usage.Of(yamlfile.At(args[0], err))
 		}
 		r := report.Report{APIVersion: "flightpath/v0", Kind: report.Kind, Networks: []report.Network{*n}}
 		if asJSON {
@@ -55,7 +55,7 @@ somebody has accepted that, by deviationAcceptedBy in the file or by --accepted-
 			err = r.Write(cmd.OutOrStdout())
 		}
 		if err == nil && !r.Met() {
-			return program.Findings.Of(errFindings)
+			return exitcode.Findings.Of(errFindings)
 		}
 		return err
 	}

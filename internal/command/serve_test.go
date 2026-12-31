@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
 	"google.golang.org/grpc"
@@ -148,7 +148,7 @@ func TestServeGoesOn(t *testing.T) {
 	refused := func(want string) {
 		t.Helper()
 		var stdout, stderr strings.Builder
-		if code := run(standin.Context(t), d.args, &stdout, &stderr); code != program.Usage || stdout.Len() > 0 ||
+		if code := run(standin.Context(t), d.args, &stdout, &stderr); code != exitcode.Usage || stdout.Len() > 0 ||
 			!strings.Contains(stderr.String(), want) || !strings.Contains(stderr.String(), "--fresh") {
 			t.Errorf("%d, %q; want %s", code, stderr.String(), want)
 		}
@@ -173,7 +173,7 @@ func TestServeGoesOn(t *testing.T) {
 		t.Errorf("anew it is %v\n%v", now["why"], now["facts"])
 	}
 	var stderr strings.Builder
-	if code := run(standin.Context(t), d.args, io.Discard, &stderr); code != program.Usage ||
+	if code := run(standin.Context(t), d.args, io.Discard, &stderr); code != exitcode.Usage ||
 		!strings.Contains(stderr.String(), "another process has the directory "+d.args[2]+
 			": stop it, or give another directory") {
 		t.Errorf("a second one in the directory: %d, %q", code, stderr.String())
@@ -193,7 +193,7 @@ func TestADirectoryThatCannotBeLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := (&serveConfig{dir: dir}).enter()
-	if program.CodeOf(err) != program.Usage || !errors.Is(err, fs.ErrPermission) ||
+	if exitcode.Of(err) != exitcode.Usage || !errors.Is(err, fs.ErrPermission) ||
 		strings.Contains(err.Error(), "another process") {
 		t.Error(err)
 	}
@@ -210,7 +210,7 @@ func TestTheOperatorAPI(t *testing.T) {
 		name   string
 		more   []string
 		serves string // how its address begins, or "" where it is refused
-		code   program.Code
+		code   exitcode.Code
 		says   string
 	}{
 		{"by itself", nil, "http://127.0.0.1:", 0, ""},
@@ -218,11 +218,11 @@ func TestTheOperatorAPI(t *testing.T) {
 		{"a socket", []string{"--listen", "unix:" + filepath.Join(dir, "api")}, "unix:" + filepath.Join(dir, "api"), 0, ""},
 		{"a certificate, for other computers too", []string{"--listen", "0.0.0.0:0", "--cert", own.cert, "--key", own.key},
 			"https://0.0.0.0:", 0, ""},
-		{"other computers in plain text", []string{"--listen", "0.0.0.0:0"}, "", program.Usage,
+		{"other computers in plain text", []string{"--listen", "0.0.0.0:0"}, "", exitcode.Usage,
 			"other computers can reach this address: give a certificate"},
-		{"a file that others can read", []string{"--token-file", openFile(t)}, "", program.Refused,
+		{"a file that others can read", []string{"--token-file", openFile(t)}, "", exitcode.Refused,
 			"is open to its group or others: chmod 600, or give --insecure-files"},
-		{"no token in the file", []string{"--token-file", networkFile(t, "token", "short\n")}, "", program.Usage,
+		{"no token in the file", []string{"--token-file", networkFile(t, "token", "short\n")}, "", exitcode.Usage,
 			"at least 16 characters"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -306,7 +306,7 @@ func TestServeAtASocket(t *testing.T) {
 	var stderr strings.Builder
 	args := append([]string{}, d.args...)
 	args[2] = t.TempDir()
-	if code := run(standin.Context(t), args, &stderr, &stderr); code != program.Usage ||
+	if code := run(standin.Context(t), args, &stderr, &stderr); code != exitcode.Usage ||
 		!strings.Contains(stderr.String(), path+": another program has the socket open") {
 		t.Errorf("a second one ended with %d, %s", code, &stderr)
 	}
@@ -323,7 +323,7 @@ func TestServeAtASocket(t *testing.T) {
 	d.start()()
 	gone("at its end")
 	stderr.Reset()
-	if code := run(standin.Context(t), append(d.args, "--tap", "x"), io.Discard, &stderr); code != program.Usage {
+	if code := run(standin.Context(t), append(d.args, "--tap", "x"), io.Discard, &stderr); code != exitcode.Usage {
 		t.Errorf("without a network it ended with %d, %s", code, &stderr)
 	}
 	gone("after a start that was refused")
@@ -345,29 +345,29 @@ func TestServeRefuses(t *testing.T) {
 	broken := networkFile(t, "broken.yaml", "apiVersion: flightpath/v0\nkind: Site\nzz: 1\n")
 	for _, c := range []struct {
 		args []string
-		code program.Code
+		code exitcode.Code
 		says string
 	}{
-		{nil, program.Usage, "requires at least 1 arg"},
-		{[]string{broken}, program.Usage, broken + ` has the wrong kind: line 2: /kind: "Site", expected Network`},
-		{[]string{eth, file("storage.yaml", "Ethernet 100")}, program.Usage, "both of ethernet"},
-		{[]string{eth, networkFile(t, "nvl.yaml", threeHosts("mgmt", "NVLink", 1))}, program.Usage,
+		{nil, exitcode.Usage, "requires at least 1 arg"},
+		{[]string{broken}, exitcode.Usage, broken + ` has the wrong kind: line 2: /kind: "Site", expected Network`},
+		{[]string{eth, file("storage.yaml", "Ethernet 100")}, exitcode.Usage, "both of ethernet"},
+		{[]string{eth, networkFile(t, "nvl.yaml", threeHosts("mgmt", "NVLink", 1))}, exitcode.Usage,
 			"nvl.yaml each have a switch mgmt-leaf-1: change one"},
-		{[]string{eth, called}, program.Usage, "called.yaml has the switch host-3, and " + eth + " a host of that name"},
-		{[]string{called, eth}, program.Usage, "called.yaml has the switch host-3, and " + eth + " a host of that name"},
-		{[]string{file("Upper.yaml", "Ethernet 25")}, program.Usage, "its name from its file"},
-		{[]string{file("token.yaml", "Ethernet 25")}, program.Usage,
+		{[]string{eth, called}, exitcode.Usage, "called.yaml has the switch host-3, and " + eth + " a host of that name"},
+		{[]string{called, eth}, exitcode.Usage, "called.yaml has the switch host-3, and " + eth + " a host of that name"},
+		{[]string{file("Upper.yaml", "Ethernet 25")}, exitcode.Usage, "its name from its file"},
+		{[]string{file("token.yaml", "Ethernet 25")}, exitcode.Usage,
 			"token would have its directory where the API's token is"},
-		{[]string{file("ib.yaml", "NDR")}, program.Usage, "--ibsim"},
-		{[]string{file("ib.yaml", "XDR"), "--ibsim", "x", "--umad2sim", "x", "--opensm", "x"}, program.Usage, "EDR, HDR or NDR"},
-		{[]string{file("odd.yaml", "Tin cans")}, program.Usage, "Tin cans"},
-		{[]string{eth, "--listen", taken.Addr().String()}, program.Usage, "address already in use"},
-		{[]string{eth, "--client-ca", short}, program.Usage, "needs a certificate of the server too"},
-		{[]string{eth, "--cert", short, "--key", short, "--client-ca", ""}, program.Usage, "--client-ca is given and empty"},
-		{[]string{eth, "--seed", "1", "--nmxc-listen", "127.0.0.1:0"}, program.Usage,
+		{[]string{file("ib.yaml", "NDR")}, exitcode.Usage, "--ibsim"},
+		{[]string{file("ib.yaml", "XDR"), "--ibsim", "x", "--umad2sim", "x", "--opensm", "x"}, exitcode.Usage, "EDR, HDR or NDR"},
+		{[]string{file("odd.yaml", "Tin cans")}, exitcode.Usage, "Tin cans"},
+		{[]string{eth, "--listen", taken.Addr().String()}, exitcode.Usage, "address already in use"},
+		{[]string{eth, "--client-ca", short}, exitcode.Usage, "needs a certificate of the server too"},
+		{[]string{eth, "--cert", short, "--key", short, "--client-ca", ""}, exitcode.Usage, "--client-ca is given and empty"},
+		{[]string{eth, "--seed", "1", "--nmxc-listen", "127.0.0.1:0"}, exitcode.Usage,
 			"--nmxc-listen is for a network of nvlink, and no file has one"},
-		{[]string{eth, file("nvl.yaml", "NVLink"), "--routes=false"}, program.Usage, "--routes is for a network of infiniband"},
-		{[]string{file("nvl.yaml", "NVLink"), "--tap", "x"}, program.Usage, "--tap is for a network of ethernet"},
+		{[]string{eth, file("nvl.yaml", "NVLink"), "--routes=false"}, exitcode.Usage, "--routes is for a network of infiniband"},
+		{[]string{file("nvl.yaml", "NVLink"), "--tap", "x"}, exitcode.Usage, "--tap is for a network of ethernet"},
 	} {
 		var stdout, stderr strings.Builder
 		code := run(standin.Context(t), append([]string{"serve", "--dir", t.TempDir()}, c.args...), &stdout, &stderr)
@@ -417,7 +417,7 @@ func TestANetworkFailsWhileAnotherStarts(t *testing.T) {
 	}
 	members := []site.Member{{Name: "a", Network: a}, {Name: "b", Network: b}}
 	defer closeAll(members)
-	if err := startAll(standin.Context(t), members); program.CodeOf(err) != stopped || !errors.Is(err, io.ErrUnexpectedEOF) {
+	if err := startAll(standin.Context(t), members); exitcode.Of(err) != stopped || !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("the start ended with %v", err)
 	}
 }
@@ -446,7 +446,7 @@ func TestFreshErasesNothingIfRefused(t *testing.T) {
 		}
 		var stderr strings.Builder
 		code := run(standin.Context(t), slices.Concat([]string{"serve", eth, "--fresh", "--dir", dir}, args), io.Discard, &stderr)
-		if code != program.Usage && code != program.Refused {
+		if code != exitcode.Usage && code != exitcode.Refused {
 			t.Errorf("%v: %d, %q", args, code, stderr.String())
 		}
 		var is []string

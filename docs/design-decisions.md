@@ -10,7 +10,7 @@ no machine. So this module runs by itself, and inside other programs.
 
 **InfiniBand runs the real subnet manager.** What a fabric does when a cable fails is for the most part what its subnet manager
 does. OpenSM is open, so flightpath runs it unchanged on a simulated fabric rather than imitating it. ibsim simulates the fabric.
-It lacks some things, so there are [patches](../third_party/ibsim), and flightpath also runs with an ibsim that has none.
+It lacks some things, so there are [patches](../third-party/ibsim), and flightpath also runs with an ibsim that has none.
 
 **NMX-C and UFM are only the calls that a client was seen to need.** Their software is not open, and a guess would look like
 knowledge. What flightpath assumes about them is in [stand-ins](stand-ins.md).

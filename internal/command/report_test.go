@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/flightpath/internal/standin"
 )
@@ -44,11 +44,11 @@ func TestFabricCommand(t *testing.T) {
 	for _, c := range []struct {
 		name           string
 		args           []string
-		code           program.Code
+		code           exitcode.Code
 		stdout, stderr string // what they hold
 	}{
 		{"as wanted", []string{right}, 0, "right: InfiniBand NDR, 8 hosts, 12 switches, 64 cables, as the file has it\n", ""},
-		{"not as wanted", []string{off}, program.Findings, bare + "\n", "nobody has accepted that"},
+		{"not as wanted", []string{off}, exitcode.Findings, bare + "\n", "nobody has accepted that"},
 		{"within the tolerance", []string{file("within.yaml", cable, without, "rails: 4\n",
 			"rails: 4\ntolerance: {cables: 1}\n")}, 0,
 			bare + "; within the tolerance of 1 cable\n", ""},
@@ -56,20 +56,20 @@ func TestFabricCommand(t *testing.T) {
 			"rails: 4\n", "rails: 4\ndeviationAcceptedBy: Kim\n")}, 0,
 			"deviation accepted by: Kim\n", ""},
 		{"accepted for one call", []string{off, "--accepted-by", "a pillar"}, 0, "deviation accepted by: a pillar\n", ""},
-		{"accepted by nobody", []string{off, "--accepted-by", ""}, program.Usage, "", "--accepted-by is given and empty"},
-		{"JSON", []string{off, "--json"}, program.Findings,
+		{"accepted by nobody", []string{off, "--accepted-by", ""}, exitcode.Usage, "", "--accepted-by is given and empty"},
+		{"JSON", []string{off, "--json"}, exitcode.Findings,
 			`{"apiVersion":"flightpath/v0","kind":"FabricReport","networks":[{"name":"off",`,
 			"not as intended"},
 		{"JSON of what there is none of", []string{right, "--json"}, 0, `"cutOff":[],"misfits":[],"intended":[{`, ""},
-		{"a port with two cables", []string{file("twice.yaml", cable, cable+"\n"+cable)}, program.Usage, "",
+		{"a port with two cables", []string{file("twice.yaml", cable, cable+"\n"+cable)}, exitcode.Usage, "",
 			"two cables in port"},
-		{"an unknown technology", []string{file("unknown.yaml", "NDR", "NRD")}, program.Usage, "", `technology "NRD"`},
-		{"another extension", []string{file("net.yml")}, program.Usage, "", "the file of a network ends in .yaml, and"},
+		{"an unknown technology", []string{file("unknown.yaml", "NDR", "NRD")}, exitcode.Usage, "", `technology "NRD"`},
+		{"another extension", []string{file("net.yml")}, exitcode.Usage, "", "the file of a network ends in .yaml, and"},
 		{"a rate that is too large", []string{networkFile(t, "large.yaml", threeHosts("large", "NDR", math.MaxInt))},
-			program.Usage, "", "/large.yaml: "},
-		{"no network's name", []string{file("No.yaml")}, program.Usage, "", "has its name from its file"},
-		{"no file", []string{filepath.Join(dir, "nothing.yaml")}, program.Usage, "", "no such file"},
-		{"nothing", nil, program.Usage, "", "accepts 1 arg"},
+			exitcode.Usage, "", "/large.yaml: "},
+		{"no network's name", []string{file("No.yaml")}, exitcode.Usage, "", "has its name from its file"},
+		{"no file", []string{filepath.Join(dir, "nothing.yaml")}, exitcode.Usage, "", "no such file"},
+		{"nothing", nil, exitcode.Usage, "", "accepts 1 arg"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -100,9 +100,9 @@ func TestReportingOnANetwork(t *testing.T) {
 			all = append(all, strings.TrimSuffix(reason, `"`))
 		}
 		var out bytes.Buffer
-		code, want := run(t.Context(), all, &out, &out), program.Done
+		code, want := run(t.Context(), all, &out, &out), exitcode.Done
 		if strings.Contains(m[2], "nobody has accepted") {
-			want = program.Findings
+			want = exitcode.Findings
 		}
 		if code != want || out.String() != m[2] {
 			t.Errorf("%s: exit %d; the page has\n%sand it is\n%s", m[1], code, m[2], &out)
@@ -126,11 +126,11 @@ func TestPlanesWithoutRails(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		text string
-		code program.Code
+		code exitcode.Code
 		says string
 	}{
 		"whole":     {made.String(), 0, "shape fat-tree: yes, off by 0 cables\n"},
-		"one split": {uplinks.ReplaceAllString(made.String(), ""), program.Findings, "shape fat-tree: no"},
+		"one split": {uplinks.ReplaceAllString(made.String(), ""), exitcode.Findings, "shape fat-tree: no"},
 	} {
 		file := filepath.Join(t.TempDir(), "m.yaml")
 		if err := os.WriteFile(file, []byte(c.text), 0o600); err != nil {
@@ -168,7 +168,7 @@ func TestReportedNamesRun(t *testing.T) {
 			file := d.args[1]
 			var out, stderr bytes.Buffer
 			for _, args := range [][]string{{"report", file}, {"report", file, "--json"}} {
-				if code := run(t.Context(), args, &out, &stderr); code != program.Findings {
+				if code := run(t.Context(), args, &out, &stderr); code != exitcode.Findings {
 					t.Fatalf("exit %d: %s", code, &stderr)
 				}
 			}

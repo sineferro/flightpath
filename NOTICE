@@ -4,5 +4,5 @@ Copyright 2026 Nick Cammorato
 Parts of the source are the work of others:
 - internal/nmxc/pb/nmx_c.proto is NVIDIA's, under the Apache License 2.0, and the .pb.go files beside it are generated from it.
   Its copyright notice is in the file.
-- third_party/ibsim has patches with lines of ibsim, under the OpenIB.org BSD license. third_party/ibsim/LICENSE has its text and
+- third-party/ibsim has patches with lines of ibsim, under the OpenIB.org BSD license. third-party/ibsim/LICENSE has its text and
   the copyright notices.

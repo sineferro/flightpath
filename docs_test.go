@@ -34,7 +34,7 @@ var (
 )
 
 func TestRepository(t *testing.T) {
-	r := repocheck.Open(t, ".", "third_party")
+	r := repocheck.Open(t, ".", "third-party")
 	r.Links(t)
 	r.Reached(t)
 	r.Wrapped(t, 130)
@@ -46,7 +46,7 @@ func pages(t *testing.T) map[string]string {
 	t.Helper()
 	all := map[string]string{}
 	for _, file := range repocheck.Open(t, ".").Files() {
-		if !strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "third_party/") {
+		if !strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "third-party/") {
 			continue
 		}
 		text, err := os.ReadFile(file)

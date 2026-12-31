@@ -17,9 +17,9 @@ import (
 	"github.com/sineferro/libhootl/testing/await"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
 	"github.com/sineferro/flightpath/internal/partition"
 	"github.com/sineferro/flightpath/internal/standin"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
@@ -142,7 +142,7 @@ func (a *asker) table() (keys []uint16) {
 	for block := range byte(2) {
 		mad := datagram(classManagement, methodGet, 0)
 		mad[17], mad[23] = attrPKeys, block
-		answer, status := a.ask(wire.Permissive, mad)
+		answer, status := a.ask(iblink.Permissive, mad)
 		if status != 0 {
 			a.Fatalf("its table is refused: %x", status)
 		}
@@ -183,7 +183,7 @@ func realFabric(t *testing.T) (*Fabric, *site, *partition.Subnet) {
 	return f, src, brought(t, f, src)
 }
 
-// A list of OpenSM's comes in segments, as a guest's kernel takes them, in an ibsim that has the patches of third_party.
+// A list of OpenSM's comes in segments, as a guest's kernel takes them, in an ibsim that has the patches of third-party.
 func TestLongAnswerOnTheRealPrograms(t *testing.T) {
 	f, _, _ := realFabric(t)
 	a := newAsker(t, f, "a/hca0", firstClient)

@@ -23,8 +23,8 @@ import (
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
 	"github.com/sineferro/flightpath/internal/partition"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
@@ -245,7 +245,7 @@ func (h *hub) leave() {
 	defer h.mu.Unlock()
 	for _, m := range h.cards {
 		if m.addr.IsValid() {
-			h.conn.WriteToUDPAddrPort(wire.Link(wire.Shutdown, m.guid), m.addr) //nolint:errcheck // the card may be gone too
+			h.conn.WriteToUDPAddrPort(iblink.Link(iblink.Shutdown, m.guid), m.addr) //nolint:errcheck // the card may be gone too
 		}
 	}
 	h.conn.Close()
@@ -299,7 +299,7 @@ func firstKeys(p *portTables) []byte {
 func (h *hub) read(ctx context.Context) {
 	messages := make([]ipv4.Message, burst)
 	for i := range messages {
-		messages[i].Buffers = [][]byte{make([]byte, wire.MaxSize+1)}
+		messages[i].Buffers = [][]byte{make([]byte, iblink.MaxSize+1)}
 		messages[i].OOB = make([]byte, 64)
 	}
 	for lost := uint32(0); ; {
@@ -341,7 +341,7 @@ func (h *hub) takeAll(messages []ipv4.Message, lost uint32) uint32 {
 func (h *hub) buffer() []byte {
 	last := len(h.spare) - 1
 	if last < 0 {
-		return make([]byte, wire.MaxSize+1)
+		return make([]byte, iblink.MaxSize+1)
 	}
 	b := h.spare[last]
 	h.spare = h.spare[:last]
@@ -350,46 +350,46 @@ func (h *hub) buffer() []byte {
 
 // spend gives a buffer back.
 func (h *hub) spend(b []byte) {
-	if cap(b) == wire.MaxSize+1 && len(h.spare) < maxSpare {
+	if cap(b) == iblink.MaxSize+1 && len(h.spare) < maxSpare {
 		h.spare = append(h.spare, b[:cap(b)])
 	}
 }
 
 // take acts on what a card sent, and says whether it keeps the buffer.
 func (h *hub) take(b []byte, from *net.UDPAddr) (kept bool) {
-	p, err := wire.Parse(b)
+	p, err := iblink.Parse(b)
 	if err != nil {
-		if at := from.AddrPort(); errors.Is(err, wire.ErrVersion) && !h.foreign[at] && len(h.foreign) < maxNodes {
+		if at := from.AddrPort(); errors.As(err, new(iblink.VersionError)) && !h.foreign[at] && len(h.foreign) < maxNodes {
 			h.foreign[at] = true
 			h.log.Warn("what a card sends is dropped, as the card and flightpath are not of the same version", "from", from,
 				"error", err)
 		}
 		return false
 	}
-	m := h.cards[p.Port]
+	m := h.cards[p.Sender]
 	if m == nil {
-		if !h.refused[p.Port] && len(h.refused) < maxNodes {
-			h.refused[p.Port] = true
-			h.log.Warn("a card is refused, as its GUID is of no port for data", "guid", partition.GUID(p.Port), "from", from)
+		if !h.refused[p.Sender] && len(h.refused) < maxNodes {
+			h.refused[p.Sender] = true
+			h.log.Warn("a card is refused, as its GUID is of no port for data", "guid", partition.GUID(p.Sender), "from", from)
 		}
 		return false
 	}
 	at := from.AddrPort()
 	said, old := m.before[at]
 	switch {
-	case p.Command == wire.Disconnect:
+	case p.Command == iblink.Disconnect:
 		if at == m.addr { // else it comes late, or from a guest that has its place no more
 			h.moved(m, netip.AddrPort{})
 		}
 		delete(m.before, at)
-		h.out.manage(wire.Link(wire.DisconnectAck, m.guid), from)
+		h.out.manage(iblink.Link(iblink.DisconnectAck, m.guid), from)
 		return false
 	case at == m.addr:
 		if m.silent >= silentLooks {
 			h.log.Info("a card is heard again", "card", m.name)
 		}
 		m.silent = 0
-		if p.Command == wire.Connect {
+		if p.Command == iblink.Connect {
 			m.waits = false // it is another life of it, or another card
 			h.look(m)
 		}
@@ -405,8 +405,8 @@ func (h *hub) take(b []byte, from *net.UDPAddr) (kept bool) {
 		h.look(m)
 	}
 	if p.Command != 0 {
-		if p.Command == wire.Waits {
-			h.waits(m, p.Bytes)
+		if p.Command == iblink.Waits {
+			h.waits(m, p.Total)
 		}
 		return false
 	}
@@ -420,9 +420,9 @@ func (h *hub) take(b []byte, from *net.UDPAddr) (kept bool) {
 		}
 		return false
 	}
-	m.sent += uint64(4 * p.Words) //nolint:gosec // it has 11 bits
+	m.sent += iblink.Counted(b)
 	if e := h.plan[m.port]; e != nil && e.line != nil {
-		if kept = 2*len(b) > wire.MaxSize; !kept { // else small packets would take many times the memory that they need
+		if kept = 2*len(b) > iblink.MaxSize; !kept { // else small packets would take many times the memory that they need
 			b = bytes.Clone(b)
 		}
 		h.limits.send(e, p, b)
@@ -537,11 +537,11 @@ func (h *hub) look(m *member) {
 		return
 	}
 	if !want.info.linkUp() {
-		h.tell(m, wire.Link(wire.Shutdown, m.guid))
+		h.tell(m, iblink.Link(iblink.Shutdown, m.guid))
 		return
 	}
 	m.sets = 0
-	h.tell(m, wire.Link(wire.ConnectAck, m.guid))
+	h.tell(m, iblink.Link(iblink.ConnectAck, m.guid))
 	h.question(m, methodGet, attrPortInfo, nil)
 	h.question(m, methodGet, attrPKeys, nil)
 }
@@ -549,7 +549,7 @@ func (h *hub) look(m *member) {
 func (h *hub) tell(m *member, b []byte) { h.out.manage(b, m.to) }
 
 func (h *hub) question(m *member, method, about byte, content []byte) {
-	mad := make([]byte, wire.MADSize)
+	mad := make([]byte, iblink.MADSize)
 	copy(mad, []byte{1, classDirected, 1, method})
 	binary.BigEndian.PutUint32(mad[8:], ownQuestion)
 	mad[6], mad[7] = 1, 1 // one hop, and done: a kernel keeps the answer to itself where there was none
@@ -558,7 +558,7 @@ func (h *hub) question(m *member, method, about byte, content []byte) {
 	copy(mad[32:], []byte{0xff, 0xff, 0xff, 0xff})
 	copy(mad[attribute:], content)
 	m.open |= 1 << about
-	h.tell(m, wire.Management(wire.Permissive, wire.Permissive, 0, mad, m.guid))
+	h.tell(m, iblink.Management(iblink.Permissive, iblink.Permissive, 0, mad, m.guid))
 }
 
 // answered takes the answers to question, and has the card set to what it has not.
@@ -649,7 +649,7 @@ func (h *hub) counted() (messages [][]byte) {
 
 // toSim gives ibsim a management datagram of a card.
 func (h *hub) toSim(m *member, packet []byte) {
-	p, err := wire.Parse(packet)
+	p, err := iblink.Parse(packet)
 	if err != nil {
 		return
 	}
@@ -661,7 +661,7 @@ func (h *hub) toSim(m *member, packet []byte) {
 	if mad[1] == classDirected {
 		mad[6] = 0 // the kernel has done the first hop, and ibsim does all
 	}
-	m.send(p.DLID, from, mad) //nolint:errcheck // a datagram may be lost, and an ibsim that is gone ends the fabric elsewhere
+	m.send(p.To, from, mad) //nolint:errcheck // a datagram may be lost, and an ibsim that is gone ends the fabric elsewhere
 }
 
 // fromSim passes on what comes to a card, and never waits, as ibsim would wait too.
@@ -685,11 +685,11 @@ func (h *hub) fromSim(m *member) {
 func (h *hub) pass(m *member, r request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if to := uint16(wire.Permissive); m.addr.IsValid() {
-		if r.lid != wire.Permissive {
+	if to := uint16(iblink.Permissive); m.addr.IsValid() {
+		if r.lid != iblink.Permissive {
 			to = h.want(m).info.lid()
 		}
-		h.tell(m, wire.Management(to, r.lid, min(r.pair, 1), r.mad, m.guid))
+		h.tell(m, iblink.Management(to, r.lid, min(r.pair, 1), r.mad, m.guid))
 	}
 }
 

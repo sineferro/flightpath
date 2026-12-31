@@ -9,7 +9,7 @@ import (
 	"net"
 	"syscall"
 
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // What ibsim's clients say to it, by its header ibsim.h: control messages, each with an answer, and datagrams.
@@ -20,7 +20,7 @@ const (
 	controlSize = controlHead + 64
 
 	requestHead = 32
-	requestSize = requestHead + wire.MADSize
+	requestSize = requestHead + iblink.MADSize
 
 	// ibsim takes it for a process. No process has such a number.
 	firstClient = 1 << 30
@@ -122,12 +122,12 @@ func (c *client) ask(kind uint32, content []byte) ([]byte, error) {
 func (c *client) send(lid uint16, from uint32, mad []byte) error {
 	m := make([]byte, requestSize)
 	binary.BigEndian.PutUint16(m, lid)
-	if lid == wire.Permissive {
+	if lid == iblink.Permissive {
 		binary.BigEndian.PutUint16(m[4:], lid) // else the answer has no way back
 	}
 	binary.BigEndian.PutUint32(m[8:], pairOf(mad))
 	binary.BigEndian.PutUint32(m[12:], from)
-	binary.BigEndian.PutUint64(m[24:], wire.MADSize)
+	binary.BigEndian.PutUint64(m[24:], iblink.MADSize)
 	copy(m[requestHead:], mad)
 	_, err := c.data.Write(m)
 	return err

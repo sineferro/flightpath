@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	github.com/sineferro/libhootl v0.1.0
+	github.com/sineferro/libhootl v0.2.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	golang.org/x/net v0.65.0
@@ -23,3 +23,5 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5 // indirect
 )
+
+tool github.com/sineferro/libhootl/cmd/release

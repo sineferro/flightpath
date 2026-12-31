@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // maxHops is how many switches pass a packet on, all copies of one for a group together. A real switch drops what it has held for
@@ -101,18 +101,18 @@ func (e *end) active() bool {
 
 // journey is one packet on its way.
 type journey struct {
-	wire.Packet
+	iblink.Packet
 	hops   int
 	arrive func(at *end, delay time.Duration) bool // at an adapter's port, and whether there is room for it
 }
 
 // send carries a packet from an adapter's port to where the tables lead, and counts at each port on the way.
-func (e *end) send(p wire.Packet, arrive func(at *end, delay time.Duration) bool) {
+func (e *end) send(p iblink.Packet, arrive func(at *end, delay time.Duration) bool) {
 	j := &journey{Packet: p, arrive: arrive}
 	if !e.active() {
 		return
 	}
-	if e.own(p.DLID) {
+	if e.own(p.To) {
 		if e.live {
 			arrive(e, 0) // an adapter sends itself nothing over the cable
 		}
@@ -142,7 +142,7 @@ func (j *journey) pass(e *end, delay time.Duration, l *load) {
 		e.discards = more(e.discards)
 		return
 	}
-	if j.DLID >= wire.Multicast {
+	if j.To >= iblink.Multicast {
 		group = 1
 	}
 	e.sent, e.sentWords, e.sentGroup = e.sent+1, e.sentWords+uint64(j.Words), e.sentGroup+group //nolint:gosec // it has 11 bits
@@ -162,15 +162,15 @@ func (j *journey) pass(e *end, delay time.Duration, l *load) {
 	}
 	if group == 1 {
 		for _, out := range at.ends[1:] {
-			if out != at && at.tables.group(j.DLID, out.number) {
+			if out != at && at.tables.group(j.To, out.number) {
 				j.leave(out, delay, l)
 			}
 		}
 		return
 	}
 	to := math.MaxUint8
-	if int(j.DLID) < len(at.tables.unicast) {
-		to = int(at.tables.unicast[j.DLID])
+	if int(j.To) < len(at.tables.unicast) {
+		to = int(at.tables.unicast[j.To])
 	}
 	switch {
 	case to == 0: // for the switch itself, where no program is

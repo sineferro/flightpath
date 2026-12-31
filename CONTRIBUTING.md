@@ -35,7 +35,7 @@ A pull request is complete: it includes the tests for what it changes, and CI pa
 ## Checks
 
 ```
-make check          # build, lint, SPDX headers, other systems, generated code, tests, race
+make check          # all that CI runs but what needs other programs or a container, which it names at its end
 ```
 
 CI also runs tests with a real OpenSM and builds [the image](docs/guides/container.md). [Development](docs/development.md) says

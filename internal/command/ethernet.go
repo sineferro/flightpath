@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
 
@@ -61,7 +62,7 @@ func (w wired) ownSockets(dir string) (all []string, err error) {
 		return nil, usage("--dir has a % in it: say where the hosts' sockets are by --sockets, or give another directory")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, program.Usage.Of(err)
+		return nil, exitcode.Usage.Of(err)
 	}
 	for _, port := range w.hostPorts() {
 		all = append(all, "%h/"+port+"="+dir+"/%h-"+port)

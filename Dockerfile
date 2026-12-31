@@ -5,15 +5,15 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /out/flightpath \
-  -ldflags "-X main.stamped=$(scripts/version.sh)" . \
-  && scripts/licenses.sh . > /out/flightpath.licenses
+RUN version=$(scripts/version.sh) \
+  && CGO_ENABLED=0 go build -trimpath -o /out/flightpath -ldflags "-X main.stamped=$version" . \
+  && go tool release licenses . > /out/flightpath.licenses
 
 FROM debian:13-slim AS ibsim
 RUN apt-get update && apt-get install --yes --no-install-recommends \
   ca-certificates gcc git libc6-dev libibmad-dev libibumad-dev make patch
 COPY scripts/build-ibsim.sh /src/scripts/
-COPY third_party/ibsim /src/third_party/ibsim
+COPY third-party/ibsim /src/third-party/ibsim
 RUN /src/scripts/build-ibsim.sh /out
 
 FROM debian:13-slim

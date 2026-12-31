@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Builds ibsim and its library from the source at a commit, with the patches of third_party/ibsim.
+# Builds ibsim and its library from the source at a commit, with the patches of third-party/ibsim.
 # Usage: scripts/build-ibsim.sh DIRECTORY, which gets ibsim, libumad2sim.so and ibsim.licenses.
 # It needs git, make, a C compiler, and libibmad and libibumad with their headers. CPPFLAGS and LDFLAGS say where these are, if
 # they are not where the compiler looks. ibsim and its library are under the OpenIB.org BSD license, by the choice that each of
@@ -9,7 +9,7 @@
 set -euo pipefail
 commit=db9c0e46bf23802e92cea5c72b5eea6d9075169a
 source=${IBSIM_SOURCE:-https://github.com/linux-rdma/ibsim}
-patches=$(cd "$(dirname "$0")/../third_party/ibsim" && pwd)
+patches=$(cd "$(dirname "$0")/../third-party/ibsim" && pwd)
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 work=$(mktemp -d)
