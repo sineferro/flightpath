@@ -102,10 +102,10 @@ dependency gets its line there, after somebody has looked at its licence. `TestR
 
 ### The projects around it
 
-`integration.yml` tries the latest releases of the projects that use this one with the change at hand: on every pull request, once
-a day on `main` and by hand. A change may break such a project on purpose, so branch protection does not require it and no release
-waits for it. Red says what the next release of that project must change. It runs two scripts, to which you can give any source of
-the project, as a clone beside this one:
+`integration.yml` tries the latest releases of the projects that use this one with the change at hand: on every pull request, at
+each push to `main` and by hand. A change may break such a project on purpose, so branch protection does not require it and no
+release waits for it. Red says what the next release of that project must change. It runs two scripts, to which you can give any
+source of the project, as a clone beside this one:
 
 | Script | What it does |
 |---|---|
