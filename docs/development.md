@@ -23,8 +23,10 @@ code are packages of [libhootl](https://github.com/sineferro/libhootl).
 
 ## Make targets
 
-`make help` lists them. `make build` writes `./flightpath`. `make check` runs what needs nothing else: the build, lint, the
-systems that it is built for, SPDX headers, the generated code, the tests, and the tests under the race detector.
+`make help` lists them. `make build` writes `./flightpath`. `make check` runs what CI does but for what needs other
+programs, a container or another project, and names that at its end. It is the build, lint, the systems that it is built for, SPDX
+headers, the generated code, the tests, also under the race detector, and the programs of a release. It runs every test again.
+`make check -j2` runs two of these parts at a time.
 
 ## Tests on real programs
 
@@ -68,12 +70,17 @@ A test compares each with the code. Read the difference before you keep it.
 
 ## CI and releases
 
-CI lints every push, and runs `scripts/test-image-names.sh`. On every pull request and every push to `main` it runs the tests,
-also on a real OpenSM (`unit.yml`), the race detector (`race.yml`), and the build of each system, of the programs of a release and
-of the image (`build.yml`). On a pull request the job `full suite` passes only when all three do.
+`ci.yml` runs on every pull request, on every push to `main` and by hand. Its last job, `ci`, passes only if every other did, and
+is the one that branch protection requires. The name of each other begins with its group: `lint` runs no program of the project,
+`unit` has the Go tests, and `functional` runs what is built:
+
+- `lint`: `make lint test-image-names generated cross`
+- `unit / tests`: `make test`
+- `unit / race`: `make race`
+- `functional / e2e, release`: the programs of a release, the tests on a real OpenSM (`make ibsim infiniband`), and the image
 
 A release starts with a pushed tag, `vX.Y.Z`. `release.yml` runs no test again, but refuses unless the tagged commit is on `main`
-and all four workflows passed there. It puts the programs, an SBOM and the licences of what they hold, and the checksums on a
+and `ci` passed there. It puts the programs, an SBOM and the licences of what they hold, and the checksums on a
 draft release, which somebody then publishes by hand. It builds the image and fetches its source too and pushes neither, so that
 what can fail in that fails before there is a draft. A run that failed can be run again. A tag such as `vX.Y.Z-rc.1` rehearses it
 on a draft that is marked as a pre-release. Publish that draft too to rehearse the image. Push the tag once `main` has passed:
@@ -88,28 +95,29 @@ the workflow by hand, on `main`, for a release that has none, or whose run faile
 only what is missing is done. `scripts/image-names.sh` decides that. Nothing else pushes an image, and nothing of ours relies on
 `latest`: files that a program or a lab reads name a release.
 
-`scripts/check-release-binary.sh` refuses a program that links a module which `scripts/release-modules.txt` does not list. A new
-dependency gets its line there, after somebody has looked at its licence.
+`go tool release check`, a tool of [libhootl](https://github.com/sineferro/libhootl/blob/main/docs/guides/release.md), refuses a
+program that links a module which `scripts/release-modules.txt` does not list, and a list with a module that is not linked. A new
+dependency gets its line there, after somebody has looked at its licence. `TestReleaseBinary` fails otherwise.
+`scripts/version.sh`, which gives the version, runs a script of libhootl. Both are of the version that `go.mod` names.
 
 ### The projects around it
 
-Two workflows try the latest release of a project that uses this one with the change at hand: on every pull request, on every push
-to `main` and by hand. A change may break such a project on purpose, so they are no part of `full suite` and no release waits for
-them. Red says what the next release of that project must change. Each runs a script, to which you can give any source of the
-project, as a clone beside this one:
+`integration.yml` tries the latest releases of the projects that use this one with the change at hand: on every pull request, once
+a day on `main` and by hand. A change may break such a project on purpose, so branch protection does not require it and no release
+waits for it. Red says what the next release of that project must change. It runs two scripts, to which you can give any source of
+the project, as a clone beside this one:
 
-| Workflow | Script | What it does |
-|---|---|---|
-| `parliament.yml` | `scripts/check-parliament.sh ../parliament` | Builds and vets parliament on this module, by a workspace, and runs the tests of its packages that import it |
-| `cuckoo.yml` | `scripts/check-cuckoo.sh ../cuckoo` | Has cuckoo's card at a cable of `flightpath ethernet`, which is pulled and put back. The datagrams of InfiniBand have to be the same on both sides |
+| Script | What it does |
+|---|---|
+| `scripts/check-parliament.sh ../parliament` | Builds and vets parliament on this module, by a workspace, and runs the tests of its packages that import it |
+| `scripts/check-cuckoo.sh ../cuckoo` | Runs cuckoo's own `scripts/check-flightpath.sh`: a card at a cable of `flightpath ethernet`, and one of `flightpath infiniband`, each pulled and put back. Without `FLIGHTPATH_IBSIM`, `FLIGHTPATH_UMAD2SIM` and `FLIGHTPATH_OPENSM` it says `NOT RUN` of the second |
 
 ### Before the first release
 
 These are settings of the repository on GitHub, or can only be seen there, so nothing in the code holds them:
 
 - [ ] Private vulnerability reporting is on, as [SECURITY.md](../SECURITY.md) sends people there.
-- [ ] The rules for `main` require the jobs `full suite` and `lint`, as the first does not include the second, and a review by a
-  code owner.
+- [ ] The rules for `main` require the job `ci`, and a review by a code owner.
 - [ ] A rule for tags `v*` lets nobody move or delete one.
 - [ ] A rehearsal, `vX.Y.Z-rc.1`, went through all of `release.yml`, was published, and went through `container.yml`.
 - [ ] After it `docker pull ghcr.io/sineferro/flightpath:vX.Y.Z-rc.1` works on a computer that is not logged in. If it does not,

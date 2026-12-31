@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // Limits is how much each cable carries at most, in bytes a second and in each direction. The zero is for no limit.
@@ -236,13 +236,13 @@ func (l *line) settle() {
 }
 
 // send is that of an end, for a card's packet that may wait. It has the datagram from then on.
-func (r *limiter) send(e *end, p wire.Packet, datagram []byte) {
-	p.Payload = nil
+func (r *limiter) send(e *end, p iblink.Packet, datagram []byte) {
+	p.Header, p.Body = nil, nil
 	l := r.newLoad(p, datagram)
 	l.first = l
 	switch {
 	case !e.active():
-	case !e.own(p.DLID):
+	case !e.own(p.To):
 		l.cross(e, 0, l)
 	case e.live:
 		l.arrive(e, 0)
@@ -252,7 +252,7 @@ func (r *limiter) send(e *end, p wire.Packet, datagram []byte) {
 	}
 }
 
-func (r *limiter) newLoad(p wire.Packet, datagram []byte) *load {
+func (r *limiter) newLoad(p iblink.Packet, datagram []byte) *load {
 	l := &load{journey: journey{Packet: p}, datagram: datagram}
 	l.arrive = func(at *end, _ time.Duration) bool {
 		room := r.arrive(at, l)

@@ -26,8 +26,8 @@ import (
 	"testing"
 	"time"
 
-	ibwire "github.com/sineferro/flightpath/internal/infiniband/wire"
 	"github.com/sineferro/flightpath/internal/standin"
+	"github.com/sineferro/libhootl/net/iblink"
 
 	"github.com/sineferro/libhootl/testing/isolate"
 )
@@ -743,15 +743,15 @@ func isActive(t *testing.T, card net.Conn, guid uint64) {
 	t.Helper()
 	const answer, set, portInfo, state, active = 0x81, 2, 0x15, 32, 4
 	card.SetDeadline(time.Now().Add(standin.Limit))
-	card.Write(ibwire.Link(ibwire.Connect, guid))
+	card.Write(iblink.Link(iblink.Connect, guid))
 	has := make([]byte, 64)
 	has[state] = 2 // there is a link
-	for b := make([]byte, ibwire.MaxSize); ; {
+	for b := make([]byte, iblink.MaxSize); ; {
 		n, err := card.Read(b)
 		if err != nil {
 			t.Fatal("the card is never active:", err)
 		}
-		p, err := ibwire.Parse(b[:n])
+		p, err := iblink.Parse(b[:n])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -770,6 +770,6 @@ func isActive(t *testing.T, card net.Conn, guid uint64) {
 		}
 		mad[3], mad[4] = answer, 0x80
 		copy(data, has)
-		card.Write(ibwire.Management(ibwire.Permissive, ibwire.Permissive, 0, mad, guid))
+		card.Write(iblink.Management(iblink.Permissive, iblink.Permissive, 0, mad, guid))
 	}
 }

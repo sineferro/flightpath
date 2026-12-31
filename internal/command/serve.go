@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/api/endpoint"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/sineferro/libhootl/files/dirlock"
 	"github.com/sineferro/libhootl/files/secret"
@@ -170,13 +171,13 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	links, ports := wire(all)
 	cables, err := fabric.NewCables(links)
 	if err != nil {
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	if c.dir, err = filepath.Abs(c.dir); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	dir, err := c.enter()
 	if err != nil {
@@ -258,7 +259,7 @@ func (c *serveConfig) enter() (*dirlock.Held, error) {
 	if errors.Is(err, dirlock.ErrHeld) {
 		err = fmt.Errorf("another process has the directory %s: stop it, or give another directory", c.dir)
 	}
-	return dir, program.Usage.Of(err)
+	return dir, exitcode.Usage.Of(err)
 }
 
 // resume has what the last run left, for the cables too.
@@ -267,7 +268,7 @@ func (c *serveConfig) resume(cables *fabric.Cables) (*site.Kept, error) {
 	if errors.Is(err, site.ErrKept) || errors.Is(err, site.ErrKeptOther) {
 		err = fmt.Errorf("%w: %s. --fresh begins anew", err, c.kept())
 	}
-	return was, program.Usage.Of(err)
+	return was, exitcode.Usage.Of(err)
 }
 
 // startAll is over once every network is up, or with the error of one that failed.
@@ -329,9 +330,9 @@ func wrong(err error) error {
 // refused gives an error of what the command line says its code.
 func refused(err error) error {
 	if errors.Is(err, secret.ErrOpen) {
-		return program.Refused.Of(orInsecure(err))
+		return exitcode.Refused.Of(orInsecure(err))
 	}
-	return program.Usage.Of(err)
+	return exitcode.Usage.Of(err)
 }
 
 // orInsecure says of a file that is open how to have it taken all the same.
@@ -376,7 +377,7 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		config.Dir = dir
 		n, err := ether.New(in, config)
 		if err != nil {
-			return m, program.Usage.Of(err)
+			return m, exitcode.Usage.Of(err)
 		}
 		m.Network, m.Settle = n.Network, n.Settle
 		m.At = func() site.At { return site.At{Neighbours: n.Neighbours(), Listen: n.Listen()} }
@@ -391,7 +392,7 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 			settings.UFM.InsecureFiles = c.insecureFiles
 		}
 		if err := ib.CheckTechnology(w.Technology); err != nil {
-			return m, program.Usagef("the network %s: %w", w.name, err)
+			return m, exitcode.Usagef("the network %s: %w", w.name, err)
 		}
 		config, err := settings.Config("")
 		if err != nil {
@@ -400,7 +401,7 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		config.Dir, config.Speed = dir, w.Technology
 		n, err := ib.Open(ctx, in, config)
 		if err != nil {
-			return m, program.Usage.Of(err)
+			return m, exitcode.Usage.Of(err)
 		}
 		m.Network, m.Settle, m.Period = n.Network, n.Settle, n.Period
 		m.At = func() site.At { return site.At{Environment: n.Environment(), UFM: n.UFM(), GUIDs: n.GUIDs()} }
@@ -420,7 +421,7 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		}
 		n, err := nvlink.Open(ctx, in, config)
 		if err != nil {
-			return m, program.Usage.Of(err)
+			return m, exitcode.Usage.Of(err)
 		}
 		// NMX-C reads the cables at each call, so there is nothing to wait for.
 		m.Network = n.Network

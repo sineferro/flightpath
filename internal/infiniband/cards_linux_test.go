@@ -25,9 +25,9 @@ import (
 	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
 	"github.com/sineferro/flightpath/internal/partition"
 	"github.com/sineferro/flightpath/internal/standin"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // aCard is a card, by what wire says and by the rules that a port has for its state.
@@ -35,9 +35,9 @@ type aCard struct {
 	*testing.T
 	guid  uint64
 	conn  *net.UDPConn
-	got   chan wire.Packet // what is neither a command nor a question of a manager
-	key   uint16           // the P_Key that it sends with, 0 for the default one
-	asked uint32           // the last question of its guest
+	got   chan iblink.Packet // what is neither a command nor a question of a manager
+	key   uint16             // the P_Key that it sends with, 0 for the default one
+	asked uint32             // the last question of its guest
 
 	mu         sync.Mutex
 	changed    chan struct{}
@@ -60,7 +60,7 @@ func newCard(t *testing.T, guid uint64, hub string) *aCard {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &aCard{T: t, guid: guid, got: make(chan wire.Packet, 10000), changed: make(chan struct{})}
+	c := &aCard{T: t, guid: guid, got: make(chan iblink.Packet, 10000), changed: make(chan struct{})}
 	if c.conn, err = net.DialUDP("udp4", nil, at); err != nil {
 		t.Fatal(err)
 	}
@@ -71,21 +71,21 @@ func newCard(t *testing.T, guid uint64, hub string) *aCard {
 }
 
 func (c *aCard) read() {
-	for b := make([]byte, wire.MaxSize); ; {
+	for b := make([]byte, iblink.MaxSize); ; {
 		n, err := c.conn.Read(b)
 		if n == 0 && strings.Contains(fmt.Sprint(err), "closed") {
 			return
 		} else if err != nil {
 			continue // nobody was there yet
 		}
-		p, err := wire.Parse(bytes.Clone(b[:n]))
+		p, err := iblink.Parse(bytes.Clone(b[:n]))
 		if err != nil {
 			c.Errorf("a card gets %x", b[:n])
 			continue
 		}
 		c.mu.Lock()
 		if mad, _ := p.MAD(); p.Command != 0 {
-			c.command(p.Command, p.Bytes)
+			c.command(p.Command, p.Total)
 		} else if mad != nil && mad[1] == classDirected && mad[3]&isResponse == 0 {
 			if c.deaf--; c.deaf < 0 {
 				c.manage(mad)
@@ -99,14 +99,14 @@ func (c *aCard) read() {
 	}
 }
 
-func (c *aCard) command(command wire.Command, bytes uint64) {
-	if command == wire.Credit {
+func (c *aCard) command(command iblink.Command, bytes uint64) {
+	if command == iblink.Credit {
 		if c.may, c.credits = bytes, c.credits+1; !c.waits {
 			c.Error("a card that never said that it waits is told of credits")
 		}
 		return
 	}
-	switch up := command == wire.ConnectAck; {
+	switch up := command == iblink.ConnectAck; {
 	case up && !c.up:
 		c.up, c.info[32] = true, stateInit
 	case !up && c.up:
@@ -146,7 +146,7 @@ func (c *aCard) manage(mad []byte) {
 	}
 	mad[3], mad[4] = 0x81, 0x80
 	copy(data, has)
-	c.conn.Write(wire.Management(wire.Permissive, wire.Permissive, 0, mad, c.guid))
+	c.conn.Write(iblink.Management(iblink.Permissive, iblink.Permissive, 0, mad, c.guid))
 }
 
 // until waits for something to be so.
@@ -172,11 +172,11 @@ func (c *aCard) isActive(lid uint16) {
 	c.until("it is active", func() bool { return c.info.state() == stateActive && c.info.lid() == lid })
 }
 
-func (c *aCard) connect() { c.conn.Write(wire.Link(wire.Connect, c.guid)) }
+func (c *aCard) connect() { c.conn.Write(iblink.Link(iblink.Connect, c.guid)) }
 
 // send gives a packet to a queue pair that is no manager's, with some text.
 func (c *aCard) send(to uint16, text string) {
-	b := wire.Management(to, 1, 1, []byte(text), c.guid)
+	b := iblink.Management(to, 1, 1, []byte(text), c.guid)
 	b[8+7] = 77
 	if c.key != 0 {
 		binary.BigEndian.PutUint16(b[8+2:], c.key)
@@ -187,8 +187,8 @@ func (c *aCard) send(to uint16, text string) {
 func (c *aCard) gets(text string) {
 	c.Helper()
 	p := await.Within(c, c.got, text)
-	if !bytes.Contains(p.Payload, []byte(text)) {
-		c.Fatalf("it gets %q, want %q", p.Payload[8:30], text)
+	if !bytes.Contains(p.Body, []byte(text)) {
+		c.Fatalf("it gets %q, want %q", p.Body[20:42], text)
 	}
 }
 
@@ -438,7 +438,7 @@ func TestASetThatIsLost(t *testing.T) {
 	h := &hub{log: quiet, tables: m.tables, plan: plan{}, out: *newOutbox()}
 	asked := func() (all [][]byte) { // about PortInfo
 		for len(h.out.first) > 0 {
-			packet, err := wire.Parse(pop(&h.out.first).b)
+			packet, err := iblink.Parse(pop(&h.out.first).b)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -514,7 +514,7 @@ func TestStrangersWithoutEnd(t *testing.T) {
 	h := &hub{log: slog.New(slog.NewTextHandler(&said, nil)), refused: map[uint64]bool{}, foreign: map[netip.AddrPort]bool{}}
 	for i := range maxNodes + 10 {
 		from := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1).To4(), Port: i + 1}
-		b := wire.Link(wire.Connect, uint64(i))
+		b := iblink.Link(iblink.Connect, uint64(i))
 		h.take(b, from)
 		b[2] = 1 // of another version
 		h.take(b, from)
@@ -531,7 +531,7 @@ func TestACardOfAnotherVersion(t *testing.T) {
 	for _, version := range []byte{1, 2} {
 		c := newCard(t, uint64(l.node("a/hca0").portGUID()), l.address())
 		others = append(others, c)
-		b := wire.Link(wire.Connect, c.guid)
+		b := iblink.Link(iblink.Connect, c.guid)
 		b[2] = version
 		for range 3 {
 			c.conn.Write(b)
@@ -611,7 +611,7 @@ func TestCopiesAreApart(t *testing.T) {
 	l.hub.mu.Lock()
 	defer l.hub.mu.Unlock()
 	h := &hub{log: quiet, cards: l.hub.cards, at: l.hub.at, plan: l.hub.plan, out: *newOutbox()}
-	b := wire.Management(aGroup, 10, 1, []byte("to all"), a.guid)
+	b := iblink.Management(aGroup, 10, 1, []byte("to all"), a.guid)
 	b[8+7] = 77
 	from := net.UDPAddrFromAddrPort(h.cards[a.guid].addr)
 	kept := h.take(b, from)
@@ -701,7 +701,7 @@ func TestBuffersComeBack(t *testing.T) {
 		t.Fatalf("%d are there", n)
 	}
 	for _, b := range l.hub.spare {
-		if len(b) != wire.MaxSize+1 {
+		if len(b) != iblink.MaxSize+1 {
 			t.Errorf("one has %d bytes", len(b))
 		}
 	}
@@ -786,7 +786,7 @@ func TestTwoCardsWithOneGUID(t *testing.T) {
 func TestLateGoodbye(t *testing.T) {
 	l := newLab(t, nil)
 	c, old, b := l.active("c/hca0"), l.active("b/hca0"), l.active("b/hca0")
-	old.conn.Write(wire.Link(wire.Disconnect, old.guid))
+	old.conn.Write(iblink.Link(iblink.Disconnect, old.guid))
 	old.until("it is let go", func() bool { return old.downs == 1 })
 	c.send(11, "to the new one")
 	b.gets("to the new one")
@@ -901,20 +901,20 @@ func TestCardsManage(t *testing.T) {
 	c := l.active("b/hca0")
 	question := datagram(0x03, 1, 9)
 	copy(question[8:], []byte{0xaa, 0xbb, 1, 2, 3, 4, 5, 6})
-	c.conn.Write(wire.Management(33, 11, 1, question, c.guid))
+	c.conn.Write(iblink.Management(33, 11, 1, question, c.guid))
 	want := fmt.Sprintf("b/hca0 0021 00000001 00000001 %x", question)
 	if came := await.Within(t, l.came, "the question"); came != want {
 		t.Errorf("ibsim gets\n%s, want\n%s", came, want)
 	}
 	directed := datagram(classDirected, 1, 9)
 	directed[6], directed[7] = 1, 2
-	c.conn.Write(wire.Management(wire.Permissive, wire.Permissive, 0, directed, c.guid))
+	c.conn.Write(iblink.Management(iblink.Permissive, iblink.Permissive, 0, directed, c.guid))
 	directed[6] = 0
 	if came, want := await.Within(t, l.came, "the way"), fmt.Sprintf("b/hca0 ffff 00000000 00000000 %x", directed); came != want {
 		t.Errorf("ibsim gets\n%s, want\n%s", came, want)
 	}
 	routed := datagram(0x01, 1, 9) // management that goes by a LID, as that of ibportstate
-	c.conn.Write(wire.Management(33, 11, 0, routed, c.guid))
+	c.conn.Write(iblink.Management(33, 11, 0, routed, c.guid))
 	want = fmt.Sprintf("b/hca0 0021 00000000 00000000 %x", routed)
 	if came := await.Within(t, l.came, "the question by LID"); came != want {
 		t.Errorf("ibsim gets\n%s, want\n%s", came, want)
@@ -924,14 +924,14 @@ func TestCardsManage(t *testing.T) {
 	gets := func(dlid, slid uint16, pair uint32, mad []byte) {
 		t.Helper()
 		got := await.Within(t, c.got, "a datagram")
-		if has, _ := got.MAD(); got.DLID != dlid || got.SLID != slid || got.Pair != pair || !bytes.Equal(has, mad) {
+		if has, _ := got.MAD(); got.To != dlid || got.From != slid || got.Pair != pair || !bytes.Equal(has, mad) {
 			t.Errorf("it gets %+v\n%x, want\n%x", got, has, mad)
 		}
 	}
 	// An answer of b's own has the ID of whoever asked, here one that ends like that of the question that is open.
 	own := datagram(0x32, 0x81, 7)
 	copy(own[8:], []byte{0, 5, 9, 9, 9, 9, 5, 6})
-	c.conn.Write(wire.Management(44, 11, 1, own, c.guid))
+	c.conn.Write(iblink.Management(44, 11, 1, own, c.guid))
 	await.Within(t, l.came, "an answer to another")
 	answer := bytes.Clone(question)
 	answer[3], answer[8], answer[9] = 0x81, 0, 1 // b has the second place
@@ -947,15 +947,15 @@ func TestCardsManage(t *testing.T) {
 	l.sockets.send(p, 44, 1, 0, asked)
 	gets(11, 44, 1, asked)
 	directed[3], directed[4], directed[9] = 0x81, 0x80, 1
-	l.sockets.send(p, wire.Permissive, 0, 0, directed)
+	l.sockets.send(p, iblink.Permissive, 0, 0, directed)
 	directed[6], directed[9] = 1, 0
-	gets(wire.Permissive, wire.Permissive, 0, directed)
+	gets(iblink.Permissive, iblink.Permissive, 0, directed)
 }
 
 func TestCardsComeBack(t *testing.T) {
 	l := newLab(t, nil)
 	a, b, c := l.active("a/hca0"), l.active("b/hca0"), l.active("c/hca0")
-	c.conn.Write(wire.Link(wire.Disconnect, c.guid))
+	c.conn.Write(iblink.Link(iblink.Disconnect, c.guid))
 	c.until("it has left", func() bool { return c.downs == 1 })
 	kept := l.keeps("a/hca0", "b/hca0")
 	l.fabric.Data.Listen = l.address()
@@ -968,7 +968,7 @@ func TestCardsComeBack(t *testing.T) {
 
 	// It was killed, and the cards heard nothing.
 	for _, c := range []*aCard{a, b} {
-		c.command(wire.ConnectAck, 0)
+		c.command(iblink.ConnectAck, 0)
 	}
 	if err := os.WriteFile(l.hub.file(), kept, 0o600); err != nil {
 		t.Fatal(err)

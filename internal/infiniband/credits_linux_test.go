@@ -12,7 +12,7 @@ import (
 	"github.com/sineferro/libhootl/testing/await"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const sentText = 4 * 72 // bytes of a packet of aCard.send
@@ -34,7 +34,7 @@ func (c *aCard) says(sent uint64) uint64 {
 	before := c.credits
 	c.waits = true
 	c.mu.Unlock()
-	c.conn.Write(wire.Count(wire.Waits, sent, c.guid))
+	c.conn.Write(iblink.Total(iblink.Waits, sent, c.guid))
 	c.until("it is told of its credits", func() bool { return c.credits > before })
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -88,7 +88,7 @@ func TestCreditsOfACard(t *testing.T) {
 }
 
 func TestCreditsWithoutALimit(t *testing.T) {
-	if got := newLab(t, nil).active("a/hca0").says(5); got != wire.NoLimit {
+	if got := newLab(t, nil).active("a/hca0").says(5); got != iblink.NoLimit {
 		t.Errorf("it may have sent %x", got)
 	}
 }

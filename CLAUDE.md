@@ -21,9 +21,9 @@ Read `docs/concepts.md` first, then `docs/architecture.md` and the package comme
 - **Flightpath needs no parliament.** Parliament imports packages of this module and runs the networks in its own process, and
   nothing here imports one of parliament's.
 - **A vendor's protocol**, and what it calls things, stays in its own package, as `internal/nmxc` and `internal/ufm`.
-  `internal/ethernet` and `internal/infiniband/wire` know no vendor and no product.
+  `internal/ethernet` knows no vendor and no product.
 - **OpenSM runs unchanged.** LIDs, routes, port states and the ports' tables are its own: read them, never work them out. ibsim
-  runs with the patches of `third_party/ibsim`, or without, where it does what it can.
+  runs with the patches of `third-party/ibsim`, or without, where it does what it can.
 - **What a real network does and nobody has shown** is in `docs/stand-ins.md`, never presented as known.
 
 ## Figures (hard rules)
@@ -59,7 +59,7 @@ go test $PKGS                                # each changed package and those th
 go test -race $PKGS                          # where the change touches concurrency
 ```
 
-- `make check` is all that needs no other program, with every system that it is built for: before a merge.
+- `make check` is all that CI runs but what needs other programs or a container, which it names at its end: before a merge.
 - `docs/development.md` has the tests on real programs, and the files that are generated.
 - Fuzz only the targets whose code changed: `go test -run '^$' -fuzz '^FuzzX$' <pkg>`.
 - A flaky test is a bug. Fix it, and prove the fix with `-count=500` on that test alone (`-run`).

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/flightpath/topology/cabling"
 )
@@ -68,7 +68,7 @@ func TestMakingANetwork(t *testing.T) {
 func TestMakeCommand(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "roost.yaml"), nil, 0o600)
-	do := func(line string) (code program.Code, stdout, stderr string) {
+	do := func(line string) (code exitcode.Code, stdout, stderr string) {
 		var out, err bytes.Buffer
 		code = run(t.Context(), strings.Fields(line), &out, &err)
 		return code, out.String(), err.String()
@@ -103,18 +103,18 @@ func TestMakeCommand(t *testing.T) {
 	}
 	for _, c := range []struct {
 		line string
-		code program.Code
+		code exitcode.Code
 		says string
 	}{
-		{small + " --roost " + dir, program.Refused, "file exists"},
-		{small + " --roost " + dir + "/networks", program.Usage, "is no roost"},
-		{"make small", program.Usage, `"hosts" not set`},
-		{"make ../small --hosts 4", program.Usage, "a name is of"},
-		{small + " --blocking 2", program.Usage, "--blocking is a ratio"},
-		{small + " --technology ndr", program.Usage,
+		{small + " --roost " + dir, exitcode.Refused, "file exists"},
+		{small + " --roost " + dir + "/networks", exitcode.Usage, "is no roost"},
+		{"make small", exitcode.Usage, `"hosts" not set`},
+		{"make ../small --hosts 4", exitcode.Usage, "a name is of"},
+		{small + " --blocking 2", exitcode.Usage, "--blocking is a ratio"},
+		{small + " --technology ndr", exitcode.Usage,
 			`--technology "ndr" is not known: it is as HDR, NDR, XDR, NVLink or "Ethernet 100"`},
-		{small + " --lanes 0", program.Usage, "--lanes is 1 or more, and not 0"},
-		{small + " --rails 2 --shape dragonfly", program.Usage, "change rails"},
+		{small + " --lanes 0", exitcode.Usage, "--lanes is 1 or more, and not 0"},
+		{small + " --rails 2 --shape dragonfly", exitcode.Usage, "change rails"},
 	} {
 		if code, out, stderr := do(c.line); code != c.code || out != "" || !strings.Contains(stderr, c.says) {
 			t.Errorf("%s: exit %d, %q, %s", c.line, code, out, stderr)
@@ -131,7 +131,7 @@ func TestAFileOfARoostIsWhole(t *testing.T) {
 	if left, _ := os.ReadDir(filepath.Join(dir, "networks")); !errors.Is(err, full) || len(left) > 0 {
 		t.Errorf("%v, and there is %v", err, left)
 	}
-	if code := program.CodeOf(err); code == program.Usage || code == program.Refused {
+	if code := exitcode.Of(err); code == exitcode.Usage || code == exitcode.Refused {
 		t.Errorf("a full disk has the exit code %d", code)
 	}
 	if err := writeNew(dir, "networks", "a.yaml", strings.NewReader("all")); err != nil {

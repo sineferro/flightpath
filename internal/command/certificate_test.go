@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/testing/isolate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -172,7 +172,7 @@ func TestCertificateFiles(t *testing.T) {
 		var stderr strings.Builder
 		code := run(ctx, line, writer(func(b []byte) { cancel() }), &stderr)
 		cancel()
-		if got := stderr.String(); code != program.Usage || !strings.Contains(got, c.file) || !strings.Contains(got, c.says) {
+		if got := stderr.String(); code != exitcode.Usage || !strings.Contains(got, c.file) || !strings.Contains(got, c.says) {
 			t.Errorf("%+v: %d, %q", c, code, got)
 		}
 	}

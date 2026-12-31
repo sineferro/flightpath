@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // managed is a fabric as a subnet manager would leave it: every link active, a LID for each adapter's port, and a way to it from
@@ -27,7 +27,7 @@ type managed struct {
 	full     bool // there is room for nothing
 }
 
-const aGroup = wire.Multicast + 37
+const aGroup = iblink.Multicast + 37
 
 func newManaged(t testing.TB, cables ...string) *managed {
 	t.Helper()
@@ -82,7 +82,7 @@ func (m *managed) of(name string) *nodeTables { return m.tables[m.node(name).gui
 
 // join has a switch send a group's packets out at ports.
 func (m *managed) join(name string, ports ...int) {
-	const at = (aGroup - wire.Multicast) * 2 // there is one mask
+	const at = (aGroup - iblink.Multicast) * 2 // there is one mask
 	groups := m.of(name).groups
 	for _, p := range ports {
 		binary.BigEndian.PutUint16(groups[at:], binary.BigEndian.Uint16(groups[at:])|1<<p)
@@ -90,7 +90,7 @@ func (m *managed) join(name string, ports ...int) {
 }
 
 // send gives where a packet arrives, as NAME by LAST/PORT after DELAY.
-func (m *managed) send(from string, p wire.Packet) []string {
+func (m *managed) send(from string, p iblink.Packet) []string {
 	all := []string{}
 	m.topology.newPlan(m.tables, m.links, m.tallies)[port{m.node(from), 1}].send(p, func(at *end, delay time.Duration) bool {
 		last := at.other
@@ -205,7 +205,8 @@ func TestSend(t *testing.T) {
 			if c.change != nil {
 				c.change(m)
 			}
-			if got := strings.Join(m.send("a/hca0", wire.Packet{DLID: c.to, Key: c.key, Words: words}), ", "); got != c.arrives {
+			p := iblink.Packet{Local: iblink.Local{To: c.to}, Key: c.key, Words: words}
+			if got := strings.Join(m.send("a/hca0", p), ", "); got != c.arrives {
 				t.Errorf("it arrives at %q, want %q", got, c.arrives)
 			}
 			want := maps.Clone(c.counts)
@@ -224,7 +225,7 @@ func TestLoops(t *testing.T) {
 	for _, s := range []string{"s1", "s2", "s3"} {
 		m.of(s).unicast[20] = 2
 	}
-	if got := m.send("a/hca0", wire.Packet{DLID: 20, Key: 0xffff, Words: 1}); len(got) > 0 {
+	if got := m.send("a/hca0", iblink.Packet{Local: iblink.Local{To: 20}, Key: 0xffff, Words: 1}); len(got) > 0 {
 		t.Errorf("it arrives at %q", got)
 	}
 	sent, discards := 0, 0
@@ -237,7 +238,8 @@ func TestLoops(t *testing.T) {
 	for _, s := range []string{"s1", "s2", "s3"} {
 		m.join(s, 1, 2, 3)
 	}
-	if got := m.send("a/hca0", wire.Packet{DLID: aGroup, Key: 0xffff, Words: 1}); len(got) == 0 || len(got) > maxHops {
+	toGroup := iblink.Packet{Local: iblink.Local{To: aGroup}, Key: 0xffff, Words: 1}
+	if got := m.send("a/hca0", toGroup); len(got) == 0 || len(got) > maxHops {
 		t.Errorf("%d arrive", len(got))
 	}
 }
@@ -247,7 +249,7 @@ func TestLosesAShare(t *testing.T) {
 		m := newManaged(t, twoLeaves...)
 		m.links[cable].Loss = 0.25
 		for range 4000 {
-			all = append(all, len(m.send("a/hca0", wire.Packet{DLID: lidNamed(to), Words: 1})) == 1)
+			all = append(all, len(m.send("a/hca0", iblink.Packet{Local: iblink.Local{To: lidNamed(to)}, Words: 1})) == 1)
 		}
 		if c := m.counts()[to+"/1"]; int(c.got)+int(c.errors) != 4000 {
 			t.Errorf("of 4000 it counts %+v", c)
@@ -296,7 +298,7 @@ func TestGroup(t *testing.T) {
 	// LID 37 is the fifth of the second block, and port 33 the second of the third mask.
 	n.groups[(1*3+2)*64+5*2+1] = 2
 	for port := range 255 {
-		for _, lid := range []uint16{wire.Multicast + 5, aGroup, aGroup + 1, aGroup + allGroups} {
+		for _, lid := range []uint16{iblink.Multicast + 5, aGroup, aGroup + 1, aGroup + allGroups} {
 			if got, want := n.group(lid, port), lid == aGroup && port == 33; got != want {
 				t.Errorf("group %x goes out at %d: %t", lid, port, got)
 			}

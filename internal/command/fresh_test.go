@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/site"
@@ -162,7 +162,7 @@ func TestFreshFollowsNoLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr strings.Builder
-	if code := run(standin.Context(t), d.args, &stdout, &stderr); code != program.Usage || stdout.Len() > 0 ||
+	if code := run(standin.Context(t), d.args, &stdout, &stderr); code != exitcode.Usage || stdout.Len() > 0 ||
 		!strings.Contains(stderr.String(), "/net, which is a link or a file: take it away yourself") {
 		t.Errorf("%d, %q", code, stderr.String())
 	}

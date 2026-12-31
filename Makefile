@@ -1,5 +1,5 @@
-# Local targets that mirror CI (.github/workflows). Plain `make` only builds; `make check` runs the checks that need nothing else,
-# and `make help` lists all targets.
+# What CI runs (.github/workflows), and more. Plain `make` only builds; `make check` runs all that CI does but what needs other
+# programs or a container, and `make help` lists all targets.
 
 SHELL    := bash
 GO       ?= go
@@ -8,9 +8,12 @@ FUZZTIME ?= 30s
 CROSS_OS ?= linux darwin freebsd netbsd openbsd
 # Empty where neither git nor the archive says it, which leaves the version to what Go knows.
 STAMP     = $(shell scripts/version.sh 2>/dev/null)
+# COUNT=1 runs every test again. Without it, Go keeps the result of a test whose package and inputs have not changed.
+COUNT    ?=
+TESTFLAGS = $(if $(COUNT),-count=$(COUNT))
 
 .PHONY: build test infiniband repairs race fuzz fmt lint cross spdx generate generated reference check ibsim opensm test-image \
-	dist clean help
+	test-image-names verdict dist clean help
 
 ## build: every package, and the program as ./flightpath
 build:
@@ -19,7 +22,7 @@ build:
 
 ## test: every test. Those on real programs are skipped where the environment names none
 test:
-	$(GO) test ./...
+	$(GO) test $(TESTFLAGS) ./...
 
 ## infiniband: the tests on a real ibsim and OpenSM. docs/development.md has the variables
 infiniband:
@@ -34,7 +37,7 @@ repairs:
 
 ## race: the same as test, under the race detector
 race:
-	$(GO) test -race ./...
+	$(GO) test -race $(TESTFLAGS) ./...
 
 ## fuzz: run each fuzz target for FUZZTIME (default 30s); test runs only their seeds
 fuzz:
@@ -63,23 +66,24 @@ cross:
 	@set -e; for os in $(CROSS_OS); do echo "cross: $$os"; export GOOS=$$os GOARCH=amd64; \
 		$(GO) build ./...; $(GO) vet ./...; done
 
-## spdx: every .go file and script has its SPDX line
+## spdx: every source file names its licence
 spdx:
-	scripts/check-spdx.sh
+	$(GO) test -count=1 -run '^TestEveryFileNamesItsLicense$$' .
 
 ## generate: the code of nmx_c.proto
 generate:
 	scripts/generate.sh
 
-## generated: fails where the generated code in git is not what nmx_c.proto gives, and leaves the right one in its place
-generated: generate
-	git diff --exit-code -- internal/nmxc/pb
+## generated: fails where the generated code is not what nmx_c.proto gives. make generate writes the right one
+generated:
+	@new=$$(mktemp -d) && trap 'rm -rf -- "$$new"' EXIT && scripts/generate.sh "$$new" && \
+		for f in nmx_c.pb.go nmx_c_grpc.pb.go; do diff -u "internal/nmxc/pb/$$f" "$$new/$$f" || exit 1; done
 
 ## reference: docs/reference, of the code. The tests fail where it is not what this writes
 reference:
 	$(GO) test -count=1 -run '^TestReference$$' ./internal/command ./internal/api ./internal/nmxc ./internal/ufm -update
 
-## ibsim: ibsim with the patches of third_party/ibsim. The script says what it needs
+## ibsim: ibsim with the patches of third-party/ibsim. The script says what it needs
 ibsim:
 	scripts/build-ibsim.sh local/ibsim
 
@@ -97,8 +101,23 @@ test-image:
 dist:
 	scripts/build-release.sh local/dist
 
-## check: the checks that need nothing else
-check: build lint cross spdx generated test race
+## check: all that CI runs but what needs other programs or a container, with no test result from the cache
+check: COUNT := 1
+check: build lint cross test-image-names generated test race dist
+	@echo 'check: passed. CI also runs, and this did not:'
+	@echo '  make ibsim infiniband  needs OpenSM and the libraries of ibsim'
+	@echo '  make test-image        needs docker or nerdctl'
+	@echo '  integration.yml        needs checkouts of parliament and cuckoo:'
+	@echo '                         scripts/check-parliament.sh, scripts/check-cuckoo.sh'
+
+## test-image-names: the script that says which release the image tag latest is of
+test-image-names:
+	scripts/test-image-names.sh
+
+## verdict: fail unless each word of RESULTS is success. The job "ci" judges the other jobs so
+verdict:
+	@[ -n "$$RESULTS" ] || { echo 'verdict: RESULTS is empty'; exit 1; }
+	@for r in $$RESULTS; do [ "$$r" = success ] || { echo "a run ended $$r"; exit 1; }; done
 
 ## clean: remove the built binary and the test cache
 clean:

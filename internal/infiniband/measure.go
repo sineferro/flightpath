@@ -17,7 +17,7 @@ import (
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // steps are the limits that Measure tries, in bytes a second. Each has so many runs.
@@ -167,16 +167,29 @@ func newProbe(hub net.Addr, guid uint64, lid, to uint16) (*probe, error) {
 	}
 	conn.SetReadBuffer(readBuffer)  //nolint:errcheck // it gets what there is
 	conn.SetWriteBuffer(readBuffer) //nolint:errcheck // as above
-	c := &probe{conn: conn, packets: ipv4.NewPacketConn(conn), guid: guid, data: wire.Data(to, lid, pairOfData, probeData, guid),
-		ack: wire.Data(to, lid, pairOfAck, 8, guid), in: make([]ipv4.Message, burst), out: make([]ipv4.Message, 0, burst)}
+	c := &probe{conn: conn, packets: ipv4.NewPacketConn(conn), guid: guid, data: dataPacket(to, lid, pairOfData, probeData, guid),
+		ack: dataPacket(to, lid, pairOfAck, 8, guid), in: make([]ipv4.Message, burst), out: make([]ipv4.Message, 0, burst)}
 	for i := range c.in {
-		c.in[i].Buffers = [][]byte{make([]byte, wire.MaxSize)}
+		c.in[i].Buffers = [][]byte{make([]byte, iblink.MaxSize)}
 	}
-	if _, err := conn.Write(wire.Link(wire.Connect, guid)); err != nil {
+	if _, err := conn.Write(iblink.Link(iblink.Connect, guid)); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	return c, nil
+}
+
+const baseSize = 12 // of the header that each packet's body starts with
+
+// dataPacket is one with so many bytes of zeros behind that header, for a queue pair that is no manager's.
+func dataPacket(to, from uint16, pair uint32, size int, sender uint64) []byte {
+	const sendOnly, everybody = 0x64, 0xffff
+	b := make([]byte, iblink.Room+baseSize+size, iblink.Room+baseSize+size+iblink.Behind)
+	body := b[iblink.Room:]
+	body[0] = sendOnly
+	binary.BigEndian.PutUint16(body[2:], everybody)
+	binary.BigEndian.PutUint32(body[4:], pair)
+	return iblink.Wrap(b, iblink.Local{To: to, From: from}, nil, sender)
 }
 
 func (c *probe) serve() {
@@ -189,26 +202,26 @@ func (c *probe) serve() {
 			return
 		}
 		if n <= 0 { // what it knows may be out of date, as a datagram was lost
-			c.conn.Write(wire.Count(wire.Waits, c.sent, c.guid)) //nolint:errcheck // it asks again
+			c.conn.Write(iblink.Total(iblink.Waits, c.sent, c.guid)) //nolint:errcheck // it asks again
 		}
 		for _, m := range c.in[:max(n, 0)] {
-			if p, err := wire.Parse(m.Buffers[0][:m.N]); err == nil {
+			if p, err := iblink.Parse(m.Buffers[0][:m.N]); err == nil {
 				c.take(p)
 			}
 		}
 	}
 }
 
-func (c *probe) take(p wire.Packet) {
+func (c *probe) take(p iblink.Packet) {
 	switch {
-	case p.Command == wire.ConnectAck:
-		c.conn.Write(wire.Count(wire.Waits, c.sent, c.guid)) //nolint:errcheck // it asks again
-	case p.Command == wire.Credit:
-		c.may = p.Bytes
+	case p.Command == iblink.ConnectAck:
+		c.conn.Write(iblink.Total(iblink.Waits, c.sent, c.guid)) //nolint:errcheck // it asks again
+	case p.Command == iblink.Credit:
+		c.may = p.Total
 	case p.Pair == pairOfData:
 		c.got++
 	case p.Pair == pairOfAck:
-		c.base = binary.BigEndian.Uint64(p.Payload)
+		c.base = binary.BigEndian.Uint64(p.Body[baseSize:])
 	}
 }
 
@@ -227,8 +240,7 @@ func (c *probe) fill() {
 }
 
 func (c *probe) push(datagram []byte) bool {
-	const footer = 8
-	size := uint64(len(datagram) - footer) //nolint:gosec // it is a size
+	size := iblink.Counted(datagram)
 	if c.sent+size > c.may {
 		return false
 	}

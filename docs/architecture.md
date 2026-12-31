@@ -44,8 +44,8 @@ package gets its place there first.
    network. `topology/report` puts all figures into one report, and holds the rule by which a network is scored against what it is
    meant to be. `topology/words` is how reports read. They start nothing, and know neither a site nor the rest of this module, but
    for `internal/union`, which keeps sets of numbers, and libhootl's `yamlfile`.
-3. **Formats and engines.** `internal/infiniband/wire` and `internal/ethernet/tunnel` are each a format alone.
-   `internal/infiniband` is the one package that runs programs, and `internal/ethernet` the one that opens taps.
+3. **Formats and engines.** `internal/ethernet/tunnel` is a format alone, and so is libhootl's `iblink`, which InfiniBand's
+   cards speak too. `internal/infiniband` is the one package that runs programs, and `internal/ethernet` the one that opens taps.
 4. **Views.** `internal/nmxc` and `internal/ufm` show a fabric, each in one protocol. They keep nothing, and do not know each
    other.
 5. **Networks.** `network` runs one network, which may fail alone, and knows no kind of network. `network/ether`, `network/ib` and

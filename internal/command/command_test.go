@@ -16,13 +16,14 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 
 	"github.com/sineferro/flightpath/internal/standin"
 )
 
 // run does a command line of the program.
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) program.Code {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) exitcode.Code {
 	return program.Run(ctx, commands(), args, stdout, stderr)
 }
 
@@ -59,7 +60,7 @@ func TestOneNetwork(t *testing.T) {
 			d.act("feed", `{"feed": "host-3", "on": false}`)
 			facts := d.status()["facts"]
 			var stderr strings.Builder
-			if code := run(standin.Context(t), d.args, io.Discard, &stderr); code != program.Usage ||
+			if code := run(standin.Context(t), d.args, io.Discard, &stderr); code != exitcode.Usage ||
 				!strings.Contains(stderr.String(), "another process has the directory") {
 				t.Errorf("a second one in the directory: %d, %q", code, stderr.String())
 			}
@@ -105,13 +106,13 @@ func TestInsecureFiles(t *testing.T) {
 		}
 		args := slices.Concat(c.args, []string{"--dir", t.TempDir()})
 		var stdout, stderr strings.Builder
-		if code := run(standin.Context(t), args, &stdout, &stderr); code != program.Refused {
+		if code := run(standin.Context(t), args, &stdout, &stderr); code != exitcode.Refused {
 			t.Errorf("%v: %d, %q; want it refused", args, code, stderr.String())
 		}
 		stderr.Reset()
 		code := run(standin.Context(t), append(args, "--insecure-files"), &stdout, &stderr)
-		if code != program.Usage || !strings.Contains(stderr.String(), c.says) {
-			t.Errorf("%v with --insecure-files: %d, %q; want %d, %q", args, code, stderr.String(), program.Usage, c.says)
+		if code != exitcode.Usage || !strings.Contains(stderr.String(), c.says) {
+			t.Errorf("%v with --insecure-files: %d, %q; want %d, %q", args, code, stderr.String(), exitcode.Usage, c.says)
 		}
 	}
 }
@@ -127,28 +128,28 @@ func TestOneNetworkRefuses(t *testing.T) {
 	const open = " is open to its group or others: chmod 600, or give --insecure-files"
 	for _, c := range []struct {
 		args []string
-		code program.Code
+		code exitcode.Code
 		says string
 	}{
-		{[]string{"ethernet"}, program.Usage, "accepts 1 arg(s), received 0"},
-		{[]string{"nvlink", nvl, nvl}, program.Usage, "accepts 1 arg(s), received 2"},
-		{[]string{"ethernet", nvl}, program.Usage, "is of nvlink: run flightpath nvlink, or flightpath serve"},
-		{[]string{"nvlink", ib}, program.Usage, "is of infiniband: run flightpath infiniband, or flightpath serve"},
-		{append([]string{"infiniband", eth}, programs...), program.Usage, "is of ethernet: run flightpath ethernet, or"},
-		{[]string{"infiniband", ib}, program.Usage, "required flag"},
-		{[]string{"nvlink", "/nowhere.yaml"}, program.Usage, "no such file"},
-		{[]string{"nvlink", nvl, "--ibsim", "x"}, program.Usage, "unknown flag"},
-		{[]string{"ethernet", eth, "--bmcs", "x"}, program.Usage, "unknown flag"},
-		{append([]string{"infiniband", ib, "--tap", "x"}, programs...), program.Usage, "unknown flag"},
-		{[]string{"nvlink", nvl, "--primary", "nobody"}, program.Usage, "nobody"},
-		{[]string{"nvlink", nvl, "--nmxc-listen", "0.0.0.0:0"}, program.Usage,
+		{[]string{"ethernet"}, exitcode.Usage, "accepts 1 arg(s), received 0"},
+		{[]string{"nvlink", nvl, nvl}, exitcode.Usage, "accepts 1 arg(s), received 2"},
+		{[]string{"ethernet", nvl}, exitcode.Usage, "is of nvlink: run flightpath nvlink, or flightpath serve"},
+		{[]string{"nvlink", ib}, exitcode.Usage, "is of infiniband: run flightpath infiniband, or flightpath serve"},
+		{append([]string{"infiniband", eth}, programs...), exitcode.Usage, "is of ethernet: run flightpath ethernet, or"},
+		{[]string{"infiniband", ib}, exitcode.Usage, "required flag"},
+		{[]string{"nvlink", "/nowhere.yaml"}, exitcode.Usage, "no such file"},
+		{[]string{"nvlink", nvl, "--ibsim", "x"}, exitcode.Usage, "unknown flag"},
+		{[]string{"ethernet", eth, "--bmcs", "x"}, exitcode.Usage, "unknown flag"},
+		{append([]string{"infiniband", ib, "--tap", "x"}, programs...), exitcode.Usage, "unknown flag"},
+		{[]string{"nvlink", nvl, "--primary", "nobody"}, exitcode.Usage, "nobody"},
+		{[]string{"nvlink", nvl, "--nmxc-listen", "0.0.0.0:0"}, exitcode.Usage,
 			"flightpath nvlink: --nmxc-listen: without a certificate it is IP:PORT of a loopback address, " +
 				"as it is in plain text\n"},
-		{[]string{"ethernet", eth, "--cert", own.cert, "--key", key}, program.Refused, "the operator API: " + key + open},
-		{[]string{"nvlink", nvl, "--nmxc-cert", own.cert, "--nmxc-key", key}, program.Refused, "--nmxc-key: " + key + open},
-		{[]string{"nvlink", nvl, "--bmcs", key}, program.Refused, "--bmcs: " + key + open},
+		{[]string{"ethernet", eth, "--cert", own.cert, "--key", key}, exitcode.Refused, "the operator API: " + key + open},
+		{[]string{"nvlink", nvl, "--nmxc-cert", own.cert, "--nmxc-key", key}, exitcode.Refused, "--nmxc-key: " + key + open},
+		{[]string{"nvlink", nvl, "--bmcs", key}, exitcode.Refused, "--bmcs: " + key + open},
 		{append([]string{"infiniband", ib, "--ufm-listen", "127.0.0.1:0", "--ufm-token-file", own.key, "--ufm-cert", own.cert,
-			"--ufm-key", key}, programs...), program.Refused, "--ufm-key: " + key + open},
+			"--ufm-key", key}, programs...), exitcode.Refused, "--ufm-key: " + key + open},
 	} {
 		dir := t.TempDir()
 		kept := filepath.Join(dir, "kept.json")
@@ -169,7 +170,7 @@ func TestOneNetworkRefuses(t *testing.T) {
 	for _, dir := range [][]string{nil, {"--dir", ""}, {"--dir", "", "--fresh"}} {
 		var stderr strings.Builder
 		code := run(standin.Context(t), append([]string{"ethernet", eth}, dir...), io.Discard, &stderr)
-		if code != program.Usage || !strings.Contains(stderr.String(), "dir") {
+		if code != exitcode.Usage || !strings.Contains(stderr.String(), "dir") {
 			t.Errorf("with %q it ended with %d, %q", dir, code, &stderr)
 		}
 	}

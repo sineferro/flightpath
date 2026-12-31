@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -27,28 +28,28 @@ func TestInfinibandExitCodes(t *testing.T) {
 	xdr := append([]string{"infiniband", networkFile(t, "ib.yaml", threeHosts("ib", "XDR", 4))}, good[2:]...)
 	type refused struct {
 		args []string
-		code program.Code
+		code exitcode.Code
 		says string
 	}
 	cases := []refused{
-		{xdr, program.Usage, "EDR, HDR or NDR"},
-		{with("--manager", "tray"), program.Usage, "--manager"},
-		{with("--routing-engine", "updn\nqos TRUE"), program.Usage, "--routing-engine"},
-		{with("--routing-engine", "updn,"), program.Usage, "--routing-engine"},
-		{with("--ufm-listen", "127.0.0.1:0"), program.Usage, "ufm-token-file"},
-		{with("--ufm-cert", token), program.Usage, "ufm-key"},
-		{with("--data-port", "host-1/hca0"), program.Usage, "data-listen"},
-		{with("--data-listen", ":1"), program.Usage, "data-port"},
-		{with("--data-listen", "", "--data-port", "host-1/hca0"), program.Usage, "--data-listen is given and empty"},
-		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--data-port", "host-1"), program.Usage,
+		{xdr, exitcode.Usage, "EDR, HDR or NDR"},
+		{with("--manager", "tray"), exitcode.Usage, "--manager"},
+		{with("--routing-engine", "updn\nqos TRUE"), exitcode.Usage, "--routing-engine"},
+		{with("--routing-engine", "updn,"), exitcode.Usage, "--routing-engine"},
+		{with("--ufm-listen", "127.0.0.1:0"), exitcode.Usage, "ufm-token-file"},
+		{with("--ufm-cert", token), exitcode.Usage, "ufm-key"},
+		{with("--data-port", "host-1/hca0"), exitcode.Usage, "data-listen"},
+		{with("--data-listen", ":1"), exitcode.Usage, "data-port"},
+		{with("--data-listen", "", "--data-port", "host-1/hca0"), exitcode.Usage, "--data-listen is given and empty"},
+		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--data-port", "host-1"), exitcode.Usage,
 			`--data-port: "host-1" is not`},
-		{with("--cable-limit", "30MB/s"), program.Usage, "--cable-limit: a limit of cables is for the data of cards"},
-		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--cable-limit", "30"), program.Usage,
+		{with("--cable-limit", "30MB/s"), exitcode.Usage, "--cable-limit: a limit of cables is for the data of cards"},
+		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--cable-limit", "30"), exitcode.Usage,
 			`--cable-limit: "30" is no limit`},
-		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--cable-limit", "30MB/s", "--qos"), program.Usage,
+		{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--cable-limit", "30MB/s", "--qos"), exitcode.Usage,
 			"one lane"},
 		{[]string{"serve", networkFile(t, "eth.yaml", threeHosts("eth", "Ethernet 25", 1)), "--dir", t.TempDir(), "--cable-limit",
-			"30MB/s"}, program.Usage, "--cable-limit is for a network of infiniband, and no file has one"},
+			"30MB/s"}, exitcode.Usage, "--cable-limit is for a network of infiniband, and no file has one"},
 	}
 	if runtime.GOOS == "linux" {
 		taken, err := net.Listen("tcp", "127.0.0.1:0")
@@ -59,13 +60,13 @@ func TestInfinibandExitCodes(t *testing.T) {
 		api := func(address string, more ...string) []string {
 			return with(append([]string{"--ufm-listen", address, "--ufm-token-file", token}, more...)...)
 		}
-		cases = append(cases, refused{api("0.0.0.0:0"), program.Usage, "--ufm-listen: without a certificate it is"},
-			refused{api("localhost"), program.Usage, "--ufm-listen: without a certificate it is IP:PORT"},
-			refused{with("--ufm-cert", token, "--ufm-key", token), program.Usage, "--ufm-cert is for --ufm-listen"},
-			refused{api("0.0.0.0:0", "--ufm-cert", token, "--ufm-key", token), program.Usage, "no certificate in " + token},
-			refused{api("127.0.0.1:0", "--ufm-token-file", networkFile(t, "none", "")), program.Usage, "there is no token in"},
-			refused{api("127.0.0.1:0", "--ufm-token-file", openFile(t)), program.Refused, "is open to its group or others"},
-			refused{api(taken.Addr().String()), program.Usage, "address already in use"})
+		cases = append(cases, refused{api("0.0.0.0:0"), exitcode.Usage, "--ufm-listen: without a certificate it is"},
+			refused{api("localhost"), exitcode.Usage, "--ufm-listen: without a certificate it is IP:PORT"},
+			refused{with("--ufm-cert", token, "--ufm-key", token), exitcode.Usage, "--ufm-cert is for --ufm-listen"},
+			refused{api("0.0.0.0:0", "--ufm-cert", token, "--ufm-key", token), exitcode.Usage, "no certificate in " + token},
+			refused{api("127.0.0.1:0", "--ufm-token-file", networkFile(t, "none", "")), exitcode.Usage, "there is no token in"},
+			refused{api("127.0.0.1:0", "--ufm-token-file", openFile(t)), exitcode.Refused, "is open to its group or others"},
+			refused{api(taken.Addr().String()), exitcode.Usage, "address already in use"})
 		ibsim, _ := standin.Programs(t)
 		ends := filepath.Join(t.TempDir(), "opensm")
 		if err := os.WriteFile(ends, []byte("#!/bin/sh\necho no such port\nexit 7\n"), 0o700); err != nil {
@@ -75,12 +76,12 @@ func TestInfinibandExitCodes(t *testing.T) {
 			refused{with("--ibsim", ibsim, "--opensm", ends), stopped, `exit status 7: see `},
 			refused{with("--ibsim", ibsim, "--opensm", ends), stopped, `which says "no such port"`},
 			refused{good, stopped, "/nowhere/ibsim"},
-			refused{with("--manager", "host-1/hca1"), program.Usage, "host-1/hca1"},
-			refused{with("--data-listen", ":1", "--data-port", "host-1/hca1"), program.Usage, "port host-1/hca1, for a card"},
+			refused{with("--manager", "host-1/hca1"), exitcode.Usage, "host-1/hca1"},
+			refused{with("--data-listen", ":1", "--data-port", "host-1/hca1"), exitcode.Usage, "port host-1/hca1, for a card"},
 			refused{with("--data-listen", ":1", "--data-port", "host-1/hca0", "--cable-limit", "30MB/s", "--cable-limit",
-				"host-1/eth0=10MB/s"), program.Usage, "no cable of InfiniBand is meant for the port host-1/eth0"})
+				"host-1/eth0=10MB/s"), exitcode.Usage, "no cable of InfiniBand is meant for the port host-1/eth0"})
 	} else {
-		cases = append(cases, refused{good, program.Usage, "Linux only"})
+		cases = append(cases, refused{good, exitcode.Usage, "Linux only"})
 	}
 	for _, c := range cases {
 		var stderr strings.Builder
@@ -95,9 +96,10 @@ func TestMeasureLimit(t *testing.T) {
 	for _, c := range []struct {
 		best   int64
 		err    error
-		code   program.Code
+		code   exitcode.Code
 		stdout string
-	}{{30_000_000, nil, program.Done, "30MB/s\n"}, {0, nil, program.Findings, ""}, {0, errors.New("no"), program.Internal, ""}} {
+	}{{30_000_000, nil, exitcode.Done, "30MB/s\n"}, {0, nil, exitcode.Findings, ""},
+		{0, errors.New("no"), exitcode.Internal, ""}} {
 		var stdout, stderr strings.Builder
 		cmd := measuring(func(_ context.Context, tell func(int64, fabric.Period)) (int64, error) {
 			tell(50_000_000, fabric.Period{Verdict: fabric.NotKept, Because: []string{"late", "lost"}})

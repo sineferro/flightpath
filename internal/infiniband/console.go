@@ -37,7 +37,7 @@ type console struct {
 
 const unsaidPlaces = 10
 
-// Only an ibsim with the patches of third_party says it.
+// Only an ibsim with the patches of third-party says it.
 var saidPlaces = regexp.MustCompile(`(?m)^MaxClients += (\d{1,6})$`)
 
 // ready waits until ibsim serves the fabric, and gives how many programs it has a place for. It prints its first prompt before

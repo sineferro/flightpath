@@ -6,7 +6,7 @@ import (
 	"maps"
 	"time"
 
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // shortest is the least that the alarm is set to, so that not every packet wakes flightpath by itself.
@@ -70,7 +70,7 @@ func (h *hub) arrive(at *end, l *load) (room bool) {
 		h.spend(l.datagram)
 		return true
 	}
-	return h.out.push(parcel{b: l.datagram, to: to.to, from: &h.cards[l.Port].data, last: l.last, left: h.limits.now})
+	return h.out.push(parcel{b: l.datagram, to: to.to, from: &h.cards[l.Sender].data, last: l.last, left: h.limits.now})
 }
 
 // wrote is told when the last batch was sent, and how many datagrams that was.
@@ -97,7 +97,7 @@ func (h *hub) credit(m *member, asks bool) {
 	if !m.waits {
 		return
 	}
-	may := uint64(wire.NoLimit)
+	may := uint64(iblink.NoLimit)
 	if h.limits != nil {
 		may = m.sent + room
 		if e := h.plan[m.port]; e != nil {
@@ -108,7 +108,7 @@ func (h *hub) credit(m *member, asks bool) {
 		}
 	}
 	m.may = may
-	h.tell(m, wire.Count(wire.Credit, may, m.guid))
+	h.tell(m, iblink.Total(iblink.Credit, may, m.guid))
 }
 
 // lookAtLimits says what goes wrong for as long as it does, and ends it where nothing else would. It is told how long programs

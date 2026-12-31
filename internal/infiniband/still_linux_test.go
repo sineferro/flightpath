@@ -13,7 +13,7 @@ import (
 	"golang.org/x/net/ipv4"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/internal/infiniband/wire"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
@@ -46,7 +46,7 @@ func newStill(t *testing.T) *still {
 	h.clock = func() int64 { return s.now }
 	h.waited = func() strain { return strain{each: []usage{{}}} }
 	for card := range 4 {
-		s.reads(1000+card, wire.Link(wire.Connect, s.guid(card)))
+		s.reads(1000+card, iblink.Link(iblink.Connect, s.guid(card)))
 	}
 	s.writes(0)
 	s.period()
@@ -71,11 +71,11 @@ func (s *still) reads(port int, datagrams ...[]byte) {
 }
 
 func (s *still) says(card int, sent uint64) {
-	s.reads(1000+card, wire.Count(wire.Waits, sent, s.guid(card)))
+	s.reads(1000+card, iblink.Total(iblink.Waits, sent, s.guid(card)))
 }
 
 func (s *still) sends(from, to, count int) {
-	b := wire.Data(probeLID(to), probeLID(from), pairOfData, probeData, s.guid(from))
+	b := dataPacket(probeLID(to), probeLID(from), pairOfData, probeData, s.guid(from))
 	s.reads(1000+from, slices.Collect(func(yield func([]byte) bool) {
 		for range count {
 			if !yield(bytes.Clone(b)) {
@@ -92,11 +92,11 @@ func (s *still) writes(took int64) (packets int, may uint64) {
 			return packets, may
 		}
 		for _, m := range s.messages[:s.written] {
-			switch p, err := wire.Parse(m.Buffers[0]); {
+			switch p, err := iblink.Parse(m.Buffers[0]); {
 			case err != nil:
 				s.Error(err)
-			case p.Command == wire.Credit:
-				may = p.Bytes
+			case p.Command == iblink.Credit:
+				may = p.Total
 			case p.Pair > 1:
 				packets++
 			}
@@ -188,7 +188,7 @@ func TestACardThatMovesDoesNotWait(t *testing.T) {
 	s := newStill(t)
 	s.says(0, 0)
 	s.writes(0)
-	b := wire.Data(probeLID(0), probeLID(0), pairOfData, probeData, s.guid(0))
+	b := dataPacket(probeLID(0), probeLID(0), pairOfData, probeData, s.guid(0))
 	for range 20 {
 		s.reads(2000, bytes.Clone(b))
 	}
@@ -209,8 +209,8 @@ func TestWhatIsReadIsOfNow(t *testing.T) {
 
 func TestSmallPacketsTakeLittle(t *testing.T) {
 	s := newStill(t)
-	b := make([]byte, wire.MaxSize+1)
-	n := copy(b, wire.Data(probeLID(2), probeLID(0), pairOfData, 8, s.guid(0)))
+	b := make([]byte, iblink.MaxSize+1)
+	n := copy(b, dataPacket(probeLID(2), probeLID(0), pairOfData, 8, s.guid(0)))
 	all := []ipv4.Message{{Buffers: [][]byte{b}, N: n, Addr: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1000}}}
 	s.takeAll(all, 0)
 	if kept := s.line(0).sending.datagram; cap(kept) > 2*n || &all[0].Buffers[0][0] != &b[0] {

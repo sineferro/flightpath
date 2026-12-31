@@ -1,0 +1,69 @@
+name: integration
+# The latest releases of parliament, which is built on this module, and of cuckoo, a network card whose switch this program can
+# be, with the flightpath at hand.
+# It runs on every pull request, and once a day on main, as the others release without a change here. A change may need another
+# release of theirs on purpose, so branch protection does not require it and no release waits for it.
+on:
+  pull_request:
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: their latest releases
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for of in parliament cuckoo; do
+            tag=$(gh release view -R "sineferro/$of" --json tagName --jq .tagName)
+            echo "$of $tag"
+            echo "$of=$tag" >> "$GITHUB_OUTPUT"
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sineferro/parliament
+          ref: refs/tags/${{ steps.latest.outputs.parliament }}
+          path: parliament
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sineferro/cuckoo
+          ref: refs/tags/${{ steps.latest.outputs.cuckoo }}
+          path: cuckoo
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            parliament/go.sum
+            cuckoo/go.sum
+      - name: parliament builds, vets, and passes its tests of what imports flightpath
+        run: scripts/check-parliament.sh parliament
+      # What an InfiniBand card needs, as flightpath's own tests do.
+      - name: OpenSM and ibsim
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libibmad-dev libibumad-dev opensm
+          scripts/build-ibsim.sh "$RUNNER_TEMP/ibsim"
+          {
+            echo "FLIGHTPATH_IBSIM=$RUNNER_TEMP/ibsim/ibsim"
+            echo "FLIGHTPATH_UMAD2SIM=$RUNNER_TEMP/ibsim/libumad2sim.so"
+            echo "FLIGHTPATH_OPENSM=/usr/sbin/opensm"
+          } >> "$GITHUB_ENV"
+      - name: a card at a cable of this one
+        if: ${{ !cancelled() }}
+        run: scripts/check-cuckoo.sh cuckoo

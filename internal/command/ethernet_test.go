@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
 
@@ -99,22 +99,22 @@ func TestEthernet(t *testing.T) {
 	file := networkFile(t, "mgmt.yaml", text)
 	for _, c := range []struct {
 		args []string
-		code program.Code
+		code exitcode.Code
 		says string
 	}{
-		{[]string{"--tap", "host-1/eth0"}, program.Usage, "is not ENCLOSURE/PORT=NAME"},
+		{[]string{"--tap", "host-1/eth0"}, exitcode.Usage, "is not ENCLOSURE/PORT=NAME"},
 		{[]string{"--tap", "host-2/eth0=no-tap"}, stopped, "host-2/eth0: "},
 		{[]string{"--tap", "host-%n/eth0=no-tap%n", "--sockets", "host-3/eth%c=x"}, stopped, "host-1/eth0: "},
-		{[]string{"--fresh", "--sockets", "host-*/eth0=x"}, program.Usage, "host-*/eth0 is no host's port"},
-		{[]string{"--fresh", "--sockets", "nobody/eth0=x"}, program.Usage,
+		{[]string{"--fresh", "--sockets", "host-*/eth0=x"}, exitcode.Usage, "host-*/eth0 is no host's port"},
+		{[]string{"--fresh", "--sockets", "nobody/eth0=x"}, exitcode.Usage,
 			"nobody/eth0 is no host's port that has a cable in " + file},
-		{[]string{"--sockets", "host-1/eth0=x", "--remote", "host-9/eth0", "--remote-listen", "127.0.0.1:0"}, program.Usage,
+		{[]string{"--sockets", "host-1/eth0=x", "--remote", "host-9/eth0", "--remote-listen", "127.0.0.1:0"}, exitcode.Usage,
 			"host-9/eth0 is no host's port that has a cable in " + file},
-		{[]string{"--udp", "host-%n/eth1=127.0.0.1:1", "--tap", "mgmt-leaf-1/swp1=x"}, program.Usage,
+		{[]string{"--udp", "host-%n/eth1=127.0.0.1:1", "--tap", "mgmt-leaf-1/swp1=x"}, exitcode.Usage,
 			"mgmt-leaf-1/swp1 is no host's port"},
-		{[]string{"--remote", "nobody-%n/eth%c", "--remote-listen", "127.0.0.1:0"}, program.Usage,
+		{[]string{"--remote", "nobody-%n/eth%c", "--remote-listen", "127.0.0.1:0"}, exitcode.Usage,
 			"nobody-%n/eth%c is no host's port"},
-		{[]string{"--uplink", "mgmt-leaf-1/swp8"}, program.Usage, "is not SWITCH/PORT=NAME"},
+		{[]string{"--uplink", "mgmt-leaf-1/swp8"}, exitcode.Usage, "is not SWITCH/PORT=NAME"},
 		{[]string{"--uplink", "mgmt-leaf-1/swp8=no-tap"}, stopped, "outside the site/no-tap: "},
 	} {
 		var refused strings.Builder
@@ -228,23 +228,23 @@ func TestEthernetPorts(t *testing.T) {
 	defer taken.Close()
 	for _, c := range []struct {
 		args []string
-		code program.Code
+		code exitcode.Code
 		says string
 	}{
-		{args("--remote", "node-%n/eth0"), program.Usage, "[remote remote-listen]"},
-		{args("--remote", "node-2/eth0=x", "--remote-listen", ":0"), program.Usage, "is not ENCLOSURE/PORT"},
-		{args("--udp", "node-2/eth0"), program.Usage, "is not ENCLOSURE/PORT=NAME"},
+		{args("--remote", "node-%n/eth0"), exitcode.Usage, "[remote remote-listen]"},
+		{args("--remote", "node-2/eth0=x", "--remote-listen", ":0"), exitcode.Usage, "is not ENCLOSURE/PORT"},
+		{args("--udp", "node-2/eth0"), exitcode.Usage, "is not ENCLOSURE/PORT=NAME"},
 		{args("--remote", "node-%n/eth0", "--remote-listen", taken.LocalAddr().String()), stopped, "in use"},
 		{args("--udp", "node-2/eth0="+taken.LocalAddr().String()), stopped, "node-2/eth0: "},
-		{rack, program.Usage, `"to" not set`},
-		{append(rack[:5:5], "--to", "nowhere"), program.Usage, "--to is HOST:PORT"},
-		{append(rack[:5:5], "--to", ":1"), program.Usage, "--to is HOST:PORT"},
-		{append(rack[:5:5], "--to", "a:"), program.Usage, "--to is HOST:PORT"},
-		{append(rack[:5:5], "--to", "a:0"), program.Usage, "--to is HOST:PORT"},
-		{append(rack[:5:5], "--to", "a:zz"), program.Usage, "--to is HOST:PORT"},
-		{append(rack[:5:5], "--to", "a:65536"), program.Usage, "--to is HOST:PORT"},
-		{append(rack[:5:5], "--to", "a:1", "--tap", "node-%n/eth0=x"), program.Usage, "only one port"},
-		{append(rack[:5:5], "--to", "a:1", "--tap", "node-2/eth0=x"), program.Usage, "node-2/eth0 is there twice"},
+		{rack, exitcode.Usage, `"to" not set`},
+		{append(rack[:5:5], "--to", "nowhere"), exitcode.Usage, "--to is HOST:PORT"},
+		{append(rack[:5:5], "--to", ":1"), exitcode.Usage, "--to is HOST:PORT"},
+		{append(rack[:5:5], "--to", "a:"), exitcode.Usage, "--to is HOST:PORT"},
+		{append(rack[:5:5], "--to", "a:0"), exitcode.Usage, "--to is HOST:PORT"},
+		{append(rack[:5:5], "--to", "a:zz"), exitcode.Usage, "--to is HOST:PORT"},
+		{append(rack[:5:5], "--to", "a:65536"), exitcode.Usage, "--to is HOST:PORT"},
+		{append(rack[:5:5], "--to", "a:1", "--tap", "node-%n/eth0=x"), exitcode.Usage, "only one port"},
+		{append(rack[:5:5], "--to", "a:1", "--tap", "node-2/eth0=x"), exitcode.Usage, "node-2/eth0 is there twice"},
 		{append(rack[:5:5], "--to", "a:1", "--tap", "node-4/eth0=no-tap"), stopped, "node-4/eth0: "},
 	} {
 		var refused strings.Builder
@@ -258,7 +258,7 @@ func TestEthernetPorts(t *testing.T) {
 	d.start()
 	ctx, cancel := context.WithCancel(t.Context())
 	joined, ports := new(await.Output), new(strings.Builder)
-	over := make(chan program.Code, 1)
+	over := make(chan exitcode.Code, 1)
 	go func() { over <- run(ctx, append(rack, "--to", d.at["mgmt"].Listen), ports, joined) }()
 	joined.Await(t, `joined" port=node-3/eth0`) // the last of them, as they are in the order of the command line
 	c.send("1", "to the rack")

@@ -7,6 +7,7 @@ package command
 import (
 	"errors"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
 )
@@ -14,18 +15,19 @@ import (
 const name = "flightpath"
 
 // stopped is the code of a network that did not come up, or that ended by itself.
-const stopped program.Code = 10
+const stopped exitcode.Code = 10
 
-var whileServing = []program.Exit{{Code: program.Done, Text: "stopped by a signal"}, {Code: program.Usage, Text: "usage error: " +
-	"a bad flag, file or address, or a network without what a flag names"},
-	{Code: program.Refused, Text: "refused: the file of a token, a key or the BMCs is open to its group or others"}}
+var whileServing = []program.Exit{{Code: exitcode.Done, Text: "stopped by a signal"},
+	{Code: exitcode.Usage, Text: "usage error: " +
+		"a bad flag, file or address, or a network without what a flag names"},
+	{Code: exitcode.Refused, Text: "refused: the file of a token, a key or the BMCs is open to its group or others"}}
 
 var aNetwork = program.Exit{Code: stopped, Text: "a network did not come up, or what serves it ended by itself"}
 
 // Main runs the command line of this process, and returns the code to exit with. stamp is the version that the build gave, or "".
 func Main(stamp string) int { return program.Main(commands(), stamp) }
 
-func usage(text string) error { return program.Usage.Of(errors.New(text)) }
+func usage(text string) error { return exitcode.Usage.Of(errors.New(text)) }
 
 func commands() *cobra.Command {
 	root := program.New(name, "Networks of simulated machines",
@@ -39,14 +41,14 @@ and report says what one is worth and what is cabled wrong.`,
 		program.Exits(infinibandCommand(), append(whileServing, aNetwork)...),
 		program.Exits(nvlinkCommand(), append(whileServing, aNetwork)...),
 		program.Exits(ethernetPortsCommand(), whileServing[0], aNetwork),
-		program.Exits(makeCommand(), program.Exit{Code: program.Usage, Text: "usage error: a bad flag, or no such network"},
-			program.Exit{Code: program.Refused, Text: "refused: the roost has a network of the name"}),
-		program.Exits(measureLimitCommand(), program.Exit{Code: program.Findings, Text: "it holds not even the lowest limit"}),
+		program.Exits(makeCommand(), program.Exit{Code: exitcode.Usage, Text: "usage error: a bad flag, or no such network"},
+			program.Exit{Code: exitcode.Refused, Text: "refused: the roost has a network of the name"}),
+		program.Exits(measureLimitCommand(), program.Exit{Code: exitcode.Findings, Text: "it holds not even the lowest limit"}),
 		program.Exits(reportCommand(),
-			program.Exit{Code: program.Done,
+			program.Exit{Code: exitcode.Done,
 				Text: "the network is as intended, within its tolerance, or somebody has accepted it"},
-			program.Exit{Code: program.Findings, Text: "it is not, or it cannot be told"},
-			program.Exit{Code: program.Usage, Text: "usage error: a bad flag, or a file that is not there or is broken"}),
+			program.Exit{Code: exitcode.Findings, Text: "it is not, or it cannot be told"},
+			program.Exit{Code: exitcode.Usage, Text: "usage error: a bad flag, or a file that is not there or is broken"}),
 		program.Exits(serveCommand(), append(whileServing, aNetwork)...))
 	root.PersistentPreRunE = program.NoneEmpty
 	return root

@@ -10,7 +10,7 @@ import (
 )
 
 // Switches tell the manager of every link that comes or goes. One that hangs takes nothing, and must not stop an ibsim that has
-// the patches of third_party, and so the fabric. Mended, it brings the links up that came meanwhile.
+// the patches of third-party, and so the fabric. Mended, it brings the links up that came meanwhile.
 func TestAHangOnTheRealPrograms(t *testing.T) {
 	f, src, _ := realFabric(t)
 	ctx := standin.Context(t)
