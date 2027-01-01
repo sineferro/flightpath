@@ -148,6 +148,7 @@ Flags:
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
       --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
+      --graphql[=true|false]          answer questions in GraphQL about what hangs on what (default true)
   -h, --help[=true|false]             help for ethernet
       --insecure-files[=true|false]   take the files of tokens, keys and the BMCs even if their group or others can read or write them
       --key string                    the file of the certificate's key, PEM
@@ -226,6 +227,7 @@ Flags:
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
       --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
+      --graphql[=true|false]          answer questions in GraphQL about what hangs on what (default true)
   -h, --help[=true|false]             help for infiniband
       --ibsim string                  the program ibsim (required)
       --insecure-files[=true|false]   take the files of tokens, keys and the BMCs even if their group or others can read or write them
@@ -338,6 +340,7 @@ Flags:
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
       --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
+      --graphql[=true|false]          answer questions in GraphQL about what hangs on what (default true)
   -h, --help[=true|false]             help for nvlink
       --insecure-files[=true|false]   take the files of tokens, keys and the BMCs even if their group or others can read or write them
       --key string                    the file of the certificate's key, PEM
@@ -430,6 +433,7 @@ Flags:
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
       --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
+      --graphql[=true|false]          answer questions in GraphQL about what hangs on what (default true)
   -h, --help[=true|false]             help for serve
       --ibsim string                  the program ibsim (required for InfiniBand)
       --insecure-files[=true|false]   take the files of tokens, keys and the BMCs even if their group or others can read or write them

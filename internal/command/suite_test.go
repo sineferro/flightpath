@@ -4,7 +4,6 @@ package command
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -22,7 +21,7 @@ func suite(t *testing.T, program func(t *testing.T) *driven, fault fabricapi.Fau
 					d.args = append(d.args, "--driven")
 				}
 				t.Cleanup(d.start())
-				client, err := fabricapi.Dial(strings.TrimPrefix(d.ready.API, "http://"), d.token, nil)
+				client, err := fabricapi.Dial(d.ready.API, func() string { return d.token }, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

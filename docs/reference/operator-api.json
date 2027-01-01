@@ -428,7 +428,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What happened.\n\n- `accepted`: A driver took the run as it is. The value is the doubts that this ended.\n- `cut-short`: That earlier run was killed, so an act that it was at may be done or not.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A cable or the power changed. The key is `path/LINK` with `in` or `out`, `link/LINK` with `up` or `down`, or `feed/ENCLOSURE` with `on` or `off`.\n- `half-restored`: A restore did not make all that the snapshot has.\n- `network`: A network is in another phase, which is the value. The key is its name.\n- `network-failed`: A network failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network was refused. The key is as that of `network-fault`, and the value why. With `no-answer` the network did not say in time that it has it, and it may have been done.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `new-run`: A network, whose name is the key, was started anew with the program, so the faults that were made in it are gone, and so is what its switches had learned.\n- `refused`: An act on a cable or the power that had waited was refused. The key is as that of `fact`, and the value why. With `no-answer` it was done, and a network did not say in time that it has it.\n- `restored`: All became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The networks go on from what an earlier run kept. The value is as that of `restored`.",
+            "description": "What happened.\n\n- `accepted`: A driver took the run as it is. The value is the doubts that this ended.\n- `cut-short`: That earlier run was killed, so an act that it was at may be done or not.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A cable or the power changed. The key is `path/LINK` with `in` or `out`, `link/LINK` with `up` or `down`, or `feed/ENCLOSURE` with `on` or `off`.\n- `half-restored`: A restore did not make all that the snapshot has.\n- `network`: A network is in another phase, which is the value. The key is its name.\n- `network-failed`: A network failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network was refused. The key is as that of `network-fault`, and the value why. With `no-answer` the network did not say in time that it has it, and it may have been done.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `new-run`: A network, whose name is the key, was started anew with the program, so the faults that were made in it are gone, and so is what its switches had learned.\n- `no-parent`: A driven run has heard nothing of its parent for the time that it was started with, which is `on`, or hears it again, which is `off`.\n- `refused`: An act on a cable or the power that had waited was refused. The key is as that of `fact`, and the value why. With `no-answer` it was done, and a network did not say in time that it has it.\n- `restored`: All became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The networks go on from what an earlier run kept. The value is as that of `restored`.",
             "enum": [
               "accepted",
               "cut-short",
@@ -441,6 +441,7 @@
               "network-refused",
               "network-trouble",
               "new-run",
+              "no-parent",
               "refused",
               "restored",
               "resumed"
@@ -688,17 +689,6 @@
         ],
         "type": "object"
       },
-      "FileBody": {
-        "additionalProperties": false,
-        "properties": {
-          "file": {
-            "description": "The whole path of the file, on flightpath's computer.",
-            "pattern": "^/",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "FromBody": {
         "additionalProperties": false,
         "oneOf": [
@@ -727,27 +717,68 @@
         },
         "type": "object"
       },
+      "Hold": {
+        "properties": {
+          "id": {
+            "description": "Names this hold to the snapshot and the release.",
+            "type": "string"
+          },
+          "lasts": {
+            "description": "How long that is by the computer's time, which never stands.",
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
+            "type": "string"
+          },
+          "until": {
+            "description": "When it ends by itself, by the simulated time as that goes now.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "until",
+          "lasts"
+        ],
+        "type": "object"
+      },
+      "HoldBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The `id` of the hold.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "Line": {
         "additionalProperties": false,
         "properties": {
           "epoch": {
-            "description": "An instant of the real time.",
+            "description": "An instant of the computer's clock.",
             "format": "date-time",
             "type": "string"
           },
           "number": {
-            "description": "More than that of the line before.",
-            "minimum": 0,
+            "description": "Higher than that of the last line. The last line may be sent again.",
+            "minimum": 1,
             "type": "integer"
           },
           "scale": {
-            "description": "How fast it goes, 0 for a site that stands.",
+            "description": "How fast it goes against real time: 0, or 0.001 to 1000.",
             "maximum": 1000,
             "minimum": 0,
             "type": "number"
           },
           "site": {
-            "description": "The time of the site at that instant.",
+            "description": "The simulated time at that instant.",
             "format": "date-time",
             "type": "string"
           }
@@ -899,7 +930,7 @@
       "Moment": {
         "properties": {
           "now": {
-            "description": "The time, by which every event and act is dated.",
+            "description": "The simulated time that the answer is of.",
             "format": "date-time",
             "type": "string"
           },
@@ -915,8 +946,8 @@
         },
         "required": [
           "run",
-          "seq",
-          "now"
+          "now",
+          "seq"
         ],
         "type": "object"
       },
@@ -1214,6 +1245,21 @@
           "number",
           "state"
         ],
+        "type": "object"
+      },
+      "SnapshotBody": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "description": "The whole path of the file, on flightpath's computer.",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "hold": {
+            "description": "The `id` of the hold that it is to be taken under.",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Status": {
@@ -1680,7 +1726,7 @@
     },
     "/v0/clock/line": {
       "post": {
-        "description": "Has the time of a driven run be `site` + `scale` x (now - `epoch`). A `number` that is not above the last is `out-of-step`. By this time go the events, the schedule, what Ethernet does by time, and the pause before a restart. OpenSM, ibsim, cards, limits of cables and programs at the ports go by the real time.",
+        "description": "Has the time of a driven run be `site` + `scale` x (now - `epoch`). A `number` is above that of the last line, or the line is the last one again, and else it is `out-of-step`. The first line says where the time begins, before or after that of the computer: what waits has as long left as it had, and events from before keep their dates. After that the time never goes back. By this time go the events, the schedule, what Ethernet does by time, and the pause before a restart. OpenSM, ibsim, cards, limits of cables and programs at the ports go by the real time.",
         "operationId": "clock-line",
         "requestBody": {
           "content": {
@@ -2249,7 +2295,7 @@
     },
     "/v0/facts/set": {
       "post": {
-        "description": "Takes all cables, power and lives at once, of a run that was started with `--driven`. The first has the `number` 1, and each next one more. The last number with the same body has the same answer, and nothing is done, which is also how a parent says that it is still there. Any other number is `out-of-step`, and `expected` has the next: send the whole state anew. It is answered once each network that is up has the facts, or has had 10 s.",
+        "description": "Takes all cables, power and lives at once, of a run that was started with `--driven`. The first has the `number` 1, and each next one more. The last number with the same body has the same answer, and nothing is done, which is also how a parent says that it is still there. Any other number is `out-of-step`, and `expected` has the next: send the whole state anew. It is answered once each network that is up has the facts, or after 10 s for all of them.",
         "operationId": "facts-set",
         "requestBody": {
           "content": {
@@ -2400,8 +2446,119 @@
       }
     },
     "/v0/graphql": {
+      "get": {
+        "description": "Answers a question in [GraphQL](https://github.com/sineferro/flightpath/blob/main/docs/guides/alone.md#ask-what-hangs-on-what) about the networks: their switches, hosts, ports, cables and faults. [The schema](https://github.com/sineferro/flightpath/blob/main/docs/reference/schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, which is in `extensions`. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+        "operationId": "graphql-get",
+        "parameters": [
+          {
+            "description": "The question, in the language of GraphQL.",
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The operation to answer, where the question has several.",
+            "in": "query",
+            "name": "operationName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The values of the variables of the question, as a JSON object.",
+            "in": "query",
+            "name": "variables",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "bad-question",
+                        "too-deep",
+                        "too-much"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document says.\n- `bad-question`: The question is not GraphQL, or does not fit the schema. `errors` says where.\n- `too-deep`: The question has more than 16 fields within one another.\n- `too-much`: The question asks for more than one question may."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "graphql-off"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: No questions are answered here."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Ask what hangs on what",
+        "tags": [
+          "Run"
+        ]
+      },
       "post": {
-        "description": "Answers a question in [GraphQL](https://github.com/sineferro/flightpath/blob/main/docs/guides/alone.md#ask-what-hangs-on-what) about the networks: their switches, hosts, ports, cables and faults. [The schema](https://github.com/sineferro/flightpath/blob/main/docs/reference/schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, whose number is in `extensions`. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+        "description": "Answers a question in [GraphQL](https://github.com/sineferro/flightpath/blob/main/docs/guides/alone.md#ask-what-hangs-on-what) about the networks: their switches, hosts, ports, cables and faults. [The schema](https://github.com/sineferro/flightpath/blob/main/docs/reference/schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, which is in `extensions`. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
         "operationId": "graphql",
         "requestBody": {
           "content": {
@@ -2445,7 +2602,7 @@
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows.\n- `bad-question`: The question is not GraphQL, or does not fit the schema. `errors` says where.\n- `too-deep`: The question goes more than 16 fields deep.\n- `too-much`: The question asks for more than one question may."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document says.\n- `bad-question`: The question is not GraphQL, or does not fit the schema. `errors` says where.\n- `too-deep`: The question has more than 16 fields within one another.\n- `too-much`: The question asks for more than one question may."
           },
           "401": {
             "description": "The token is not the API's. There is no body.",
@@ -2456,6 +2613,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "graphql-off"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: No questions are answered here."
           },
           "408": {
             "content": {
@@ -2674,11 +2848,18 @@
     },
     "/v0/networks/hold": {
       "post": {
-        "description": "Has no act, no facts and no change of partitions begin until `networks/release`, or for 30 s, so that the snapshots of several programs are of one instant. They wait meanwhile, and so does a restore. A snapshot does not. A hold of a run that is held does nothing, and gives no more time.",
+        "description": "Has no act, no facts and no change of partitions begin until `networks/release`, or for 30 s, so that the snapshots of several programs are of one instant. They wait meanwhile, and so does a restore. A snapshot does not. The answer has the `id` of the hold: give it with the snapshot and the release, each of which is `not-held` once the hold is over. A run that is held refuses another hold as `held`.",
         "operationId": "networks-hold",
         "responses": {
-          "204": {
-            "description": "It is done. There is no body."
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hold"
+                }
+              }
+            },
+            "description": "It is done."
           },
           "401": {
             "description": "The token is not the API's. There is no body.",
@@ -2689,6 +2870,23 @@
                 }
               }
             }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "held"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `held`: The run is held already. That ends by a release, or after 30 s."
           },
           "502": {
             "content": {
@@ -2866,11 +3064,41 @@
     },
     "/v0/networks/release": {
       "post": {
-        "description": "Has what waits go on. It does nothing where there is no hold.",
+        "description": "Has what waits go on. `not-held` is for a hold that ended before, by itself or by an earlier release, or that is somebody else's.",
         "operationId": "networks-release",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "id": "ID"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/HoldBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant, length of time or whole path that the call knows."
           },
           "401": {
             "description": "The token is not the API's. There is no body.",
@@ -2881,12 +3109,64 @@
                 }
               }
             }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "not-held"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `not-held`: There is no hold with this id, or not any more."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
           }
         },
         "summary": "End a hold",
         "tags": [
           "Snapshots"
-        ]
+        ],
+        "x-max-body-bytes": 65536
       }
     },
     "/v0/networks/start": {
@@ -3667,7 +3947,7 @@
     },
     "/v0/snapshot": {
       "post": {
-        "description": "Takes all that there is: cables, power, what each network owns, faults, and acts that wait. With `file` it is written to a file that is not there yet, and without it is in the answer. An act or a change of partitions meanwhile waits, and one that is under way is done first.",
+        "description": "Takes all that there is: cables, power, what each network owns, faults, and acts that wait. With `file` it is written to a file that is not there yet, and without it is in the answer. An act or a change of partitions meanwhile waits, and one that is under way is done first. With `hold` it is taken under that hold or not at all. Without it is for who saves this program alone.",
         "operationId": "snapshot",
         "requestBody": {
           "content": {
@@ -3676,7 +3956,7 @@
                 "file": "/home/me/all-up"
               },
               "schema": {
-                "$ref": "#/components/schemas/FileBody"
+                "$ref": "#/components/schemas/SnapshotBody"
               }
             }
           },
@@ -3762,14 +4042,15 @@
                   "properties": {
                     "reason": {
                       "enum": [
-                        "exists"
+                        "exists",
+                        "not-held"
                       ]
                     }
                   }
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `exists`: There is a file of that name."
+            "description": "Conflict, with one of these reasons:\n\n- `exists`: There is a file of that name.\n- `not-held`: There is no hold with this id, or not any more."
           },
           "413": {
             "content": {

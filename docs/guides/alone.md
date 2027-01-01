@@ -215,7 +215,9 @@ that [the file of `--bmcs`](nvlink.md#the-file-of-the-bmcs) names, and without i
 
 ### Ask what hangs on what
 
-`graphql` answers questions in GraphQL about the networks, all of one moment. [The schema](../reference/schema.graphql) has what
+`graphql` answers questions in GraphQL about the networks, all of one moment. It takes them by POST, as here, or by GET with
+`query`, `operationName` and `variables` in the address. `--graphql=false` turns them off, which saves some memory, and the call
+is then refused with `graphql-off`. [The schema](../reference/schema.graphql) has what
 can be asked. What hangs on a switch, and which of its cables are up:
 
 ```sh
@@ -244,6 +246,7 @@ curl -sS -H "Authorization: Bearer $TOKEN" "$API/v0/facts/set" -d '{"number": 1,
 ```
 
 The state has every cable and enclosure of the files. `facts-path`, `facts-link` and `facts-feed` are refused with `driven`.
+`clock/line` gives it the time, as [the contract](../reference/contract.md#a-parent) says.
 On `out-of-step` send the whole state with the number in `expected`. A parent that is silent for `--no-parent-after`, 10 s
 if not said, is `no-parent` in `why`, and the networks go on with what they were last told.
 

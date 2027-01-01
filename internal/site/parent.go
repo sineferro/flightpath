@@ -4,12 +4,12 @@ package site
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json/v2"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -19,17 +19,19 @@ import (
 
 // Parent is what a site that is driven has beside its Config: another program sets its facts.
 type Parent struct {
-	Silence time.Duration // after which the run has no parent
-	Base    clock.Clock   // by which that is, as a parent lives by the real time
-	Time    *Line         // the site's time, which is Config.Clock too
+	Time *driven.Clock // the site's time, which is Config.Clock too
 
-	mu    sync.Mutex
-	bmcs  map[string]fabricapi.BMC
-	heard time.Time
-	last  uint64 // the number of the last facts, held by the site's turn
-	sum   [sha256.Size]byte
-	set   fabricapi.Set
-	line  uint64 // the number of the last line, held by mu
+	heard *driven.Parent
+	lined bool                        // the first line came. Site.mu is held
+	steps driven.Steps[fabricapi.Set] // but for Fits, held by the site's turn
+
+	mu   sync.Mutex
+	bmcs map[string]fabricapi.BMC
+}
+
+// NewParent is one that is missed after a silence by the base clock, as a parent lives by the real time.
+func NewParent(base clock.Clock, silence time.Duration) *Parent {
+	return &Parent{Time: driven.NewClock(base), heard: driven.NewParent(base, silence)}
 }
 
 // BMC is where the facts say that an enclosure's BMC is.
@@ -40,44 +42,35 @@ func (p *Parent) BMC(enclosure string) (fabricapi.BMC, bool) {
 	return b, known
 }
 
-func (p *Parent) hear() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.heard = p.Base.Now()
-}
-
-func (p *Parent) silent() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.Base.Now().Sub(p.heard) >= p.Silence
-}
-
 // Why a call is refused for who moves the site.
 var (
 	ErrDriven = errors.New("site: a parent sets the facts of this site")
 	ErrFree   = errors.New("site: this site has no parent")
 )
 
-// OutOfStep is a number that is neither the last again nor the next.
-type OutOfStep struct{ Expected uint64 }
-
-func (OutOfStep) Error() string { return "site: out of step" }
-
-// SetLine has the site's time go by the parent's line. A number that is not above the last is OutOfStep.
+// SetLine has the site's time go by the parent's line. The first says where the time begins, and what waits has as long left as
+// it had. The errors are those of driven.Clock.
 func (s *Site) SetLine(l fabricapi.Line) error {
 	p := s.Parent
 	if p == nil {
 		return ErrFree
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if l.Number <= p.line {
-		return OutOfStep{p.line + 1}
-	}
-	if err := p.Time.Set(l.Epoch, l.Site, l.Scale); err != nil {
+	defer s.store(false)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.now()
+	if err := p.Time.Set(l); err != nil {
 		return err
 	}
-	p.line, p.heard = l.Number, p.Base.Now()
+	p.heard.Hear()
+	if !p.lined {
+		p.lined = true
+		by := s.now().Sub(was)
+		s.waiting = slices.Clone(s.waiting)
+		for i := range s.waiting {
+			s.waiting[i].At = s.waiting[i].At.Add(by)
+		}
+	}
 	s.stir()
 	return nil
 }
@@ -97,22 +90,26 @@ func (s *Site) SetFacts(f fabricapi.SetFacts) (fabricapi.Set, error) {
 	if p == nil {
 		return fabricapi.Set{}, ErrFree
 	}
-	body, err := json.Marshal(f, json.Deterministic(true))
-	if err != nil {
-		return fabricapi.Set{}, err
+	if p.steps.Fits(f.Number) {
+		defer p.heard.Call()()
 	}
-	sum := sha256.Sum256(body)
 	if err := s.begin(); err != nil {
 		return fabricapi.Set{}, err
 	}
 	defer s.end()
-	switch {
-	case f.Number == p.last && f.Number > 0 && sum == p.sum:
-		p.hear()
-		return p.set, nil
-	case f.Number != p.last+1:
-		return fabricapi.Set{}, OutOfStep{p.last + 1}
+	return p.steps.Do(f.Number, f, func() (fabricapi.Set, error) { return s.setFacts(f) })
+}
+
+// calls is for a call that a parent makes where there is one. The parent is not missed until over is called.
+func (s *Site) calls() (over func()) {
+	if s.Parent == nil {
+		return func() {}
 	}
+	return s.Parent.heard.Call()
+}
+
+// setFacts requires the site's turn.
+func (s *Site) setFacts(f fabricapi.SetFacts) (fabricapi.Set, error) {
 	state, out, err := s.stateOf(f.State)
 	if err != nil {
 		return fabricapi.Set{}, err
@@ -121,15 +118,18 @@ func (s *Site) SetFacts(f fabricapi.SetFacts) (fabricapi.Set, error) {
 	if err := s.apply(state, out, f.State.BMCs); err != nil {
 		return fabricapi.Set{}, err
 	}
-	p.hear()
-	p.last, p.sum, p.set = f.Number, sum, fabricapi.Set{Number: f.Number, Settled: map[string]bool{}}
+	set := fabricapi.Set{Number: f.Number, Settled: s.settled(func(limited context.Context, n Member) bool {
+		return n.Settle(limited) == nil
+	})}
 	for _, n := range s.Networks {
-		p.set.Settled[n.Name] = s.settled(n)
+		is, _ := n.Status()
+		_, waited := set.Settled[n.Name]
+		set.Settled[n.Name] = is.Phase == network.Up && (!waited || set.Settled[n.Name])
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
-	return p.set, nil
+	return set, nil
 }
 
 // apply has the BMCs be there before a network sees the run that they are of.
@@ -177,16 +177,4 @@ func (s *Site) stateOf(of fabricapi.FactsState) (state fabric.State, out []fabri
 			Run: fabric.Run{Incarnation: e.Incarnation, Life: e.Life, Hardware: e.Hardware}}
 	}
 	return state, out, nil
-}
-
-func (s *Site) settled(n Member) bool {
-	if is, _ := n.Status(); is.Phase != network.Up {
-		return false
-	}
-	if n.Settle == nil {
-		return true
-	}
-	limited, cancel := context.WithTimeout(s.ctx, answerLimit)
-	defer cancel()
-	return n.Settle(limited) == nil
 }

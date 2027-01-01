@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/clock"
 
@@ -40,6 +41,8 @@ type Config struct {
 	// Strange has it be what a client must take all the same: what comes of an act is there only after a further read, no
 	// network is settled, answers have a member, an event and words that nobody knows, and a scale and a snapshot are refused.
 	Strange bool
+	// Base is the clock of the computer, nil for the real one: a hold ends by it, and the time of the run is made of it.
+	Base clock.Clock
 }
 
 // Server is an http.Handler, safe for concurrent use.
@@ -47,14 +50,14 @@ type Server struct {
 	Config
 	mux *http.ServeMux
 	log *eventlog.Log[event]
+	// It is never called with s.mu, which it takes itself when a hold ends.
+	holds *driven.Holds
 
 	mu      sync.Mutex
 	cables  *fabric.Cables
 	faults  []fabric.Fault
-	line    fabricapi.Line // its number is 0 until a parent sets one
-	number  uint64         // of the last facts
-	last    []byte         // their body
-	set     fabricapi.Set
+	time    *driven.Clock
+	steps   driven.Steps[fabricapi.Set]
 	held    chan struct{} // closed at the release, nil where there is no hold
 	pending []func()      // of a Strange one: what has not come to be yet
 	stirred chan struct{} // closed where that may have become more that can come
@@ -88,7 +91,9 @@ func New(c Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{Config: c, mux: http.NewServeMux(), cables: cables, stirred: make(chan struct{}),
-		log: eventlog.New(10000, func(e *event, seq uint64) { e.Seq = seq })}
+		time: driven.NewClock(c.Base),
+		log:  eventlog.New(10000, func(e *event, seq uint64) { e.Seq = seq })}
+	s.holds = driven.NewHolds(s.log.Run(), c.Base, s.time, 30*time.Second)
 	s.mux.HandleFunc("GET /v0/status", s.status)
 	s.mux.HandleFunc("GET /v0/changes", s.changes)
 	call(s, "facts/set", s.setFacts)
@@ -96,9 +101,9 @@ func New(c Config) (*Server, error) {
 	call(s, "facts/feed", s.feed)
 	call(s, "clock/line", s.setLine)
 	call(s, "networks/fault", s.fault)
-	call(s, "networks/hold", s.hold)
-	call(s, "networks/release", s.release)
-	call(s, "snapshot", s.snapshot)
+	serve(s, "networks/hold", s.hold)
+	serve(s, "networks/release", s.release)
+	serve(s, "snapshot", s.snapshot)
 	call(s, "restore", s.restore)
 	call(s, "restore/check", s.check)
 	return s, nil
@@ -109,6 +114,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.Serve
 
 // call has an act answer at a path. Each is under s.mu.
 func call[In any](s *Server, path string, do func(context.Context, In) (any, error)) {
+	serve(s, path, func(ctx context.Context, in In) (any, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return do(ctx, in)
+	})
+}
+
+func serve[In any](s *Server, path string, do func(context.Context, In) (any, error)) {
 	s.mux.HandleFunc("POST /v0/"+path, func(w http.ResponseWriter, r *http.Request) {
 		var in In
 		if b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20)); err != nil {
@@ -118,9 +131,7 @@ func call[In any](s *Server, path string, do func(context.Context, In) (any, err
 			s.answer(w, nil, errBody)
 			return
 		}
-		s.mu.Lock()
 		out, err := do(r.Context(), in)
-		s.mu.Unlock()
 		s.answer(w, out, err)
 	})
 }
@@ -234,21 +245,9 @@ func (s *Server) tell(change func()) {
 	s.log.Append(all...)
 }
 
-// now requires s.mu.
-func (s *Server) now() time.Time {
-	now := clock.Real().Now()
-	if s.line.Number == 0 {
-		return now.UTC()
-	}
-	return s.line.Site.Add(time.Duration(float64(now.Sub(s.line.Epoch)) * s.line.Scale)).UTC()
-}
+func (s *Server) now() time.Time { return s.time.Now().UTC() }
 
-func (s *Server) scale() float64 {
-	if s.line.Number == 0 {
-		return 1
-	}
-	return s.line.Scale
-}
+func (s *Server) scale() float64 { return s.time.Scale() }
 
 // facts requires s.mu.
 func (s *Server) facts() fabricapi.Facts {
@@ -337,21 +336,33 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) setFacts(ctx context.Context, f fabricapi.SetFacts) (any, error) {
 	if !s.Driven {
-		return nil, no("free")
+		return nil, no(driven.Free)
 	}
 	if err := s.wait(ctx); err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(f, json.Deterministic(true))
-	if err != nil {
-		return nil, err
+	set, err := s.steps.Do(f.Number, f, func() (fabricapi.Set, error) { return s.takeFacts(f) })
+	return set, refused(err)
+}
+
+// refused gives the error of a rule of package driven as a refusal.
+func refused(err error) error {
+	if of, is := errors.AsType[driven.WrongNumber](err); is {
+		return &refusal{status: http.StatusConflict, Reason: driven.OutOfStep, Expected: of.Expected}
 	}
 	switch {
-	case f.Number == s.number && f.Number > 0 && string(body) == string(s.last):
-		return s.set, nil
-	case f.Number != s.number+1:
-		return nil, &refusal{status: http.StatusConflict, Reason: "out-of-step", Expected: s.number + 1}
+	case errors.Is(err, driven.ErrLine):
+		return errBody
+	case errors.Is(err, driven.ErrHeld):
+		return no(driven.Held)
+	case errors.Is(err, driven.ErrNotHeld):
+		return no(driven.NotHeld)
 	}
+	return err
+}
+
+// takeFacts requires s.mu.
+func (s *Server) takeFacts(f fabricapi.SetFacts) (none fabricapi.Set, _ error) {
 	state := fabric.State{Enclosures: map[string]fabric.Enclosure{}}
 	var out []fabric.End
 	for _, l := range f.State.Links {
@@ -373,12 +384,10 @@ func (s *Server) setFacts(ctx context.Context, f fabricapi.SetFacts) (any, error
 		err = trial.Set(state, out...)
 	}
 	if err != nil {
-		return nil, no("other-site")
+		return none, no("other-site")
 	}
 	s.do(func() { s.cables.Set(state, out...) }) //nolint:errcheck // the trial took it
-	s.number, s.last = f.Number, body
-	s.set = fabricapi.Set{Number: f.Number, Settled: map[string]bool{Network: !s.Strange}}
-	return s.set, nil
+	return fabricapi.Set{Number: f.Number, Settled: map[string]bool{Network: !s.Strange}}, nil
 }
 
 // trial is another Cables of the same cables, to learn whether something is taken.
@@ -411,7 +420,7 @@ func (s *Server) feed(ctx context.Context, a feedAct) (any, error) {
 // act is one on the cables of a free run.
 func (s *Server) act(ctx context.Context, change func(*fabric.Cables) error) (any, error) {
 	if s.Driven {
-		return nil, no("driven")
+		return nil, no(driven.Driven)
 	}
 	if err := s.wait(ctx); err != nil {
 		return nil, err
@@ -430,14 +439,14 @@ func (s *Server) act(ctx context.Context, change func(*fabric.Cables) error) (an
 func (s *Server) setLine(_ context.Context, l fabricapi.Line) (any, error) {
 	switch {
 	case !s.Driven:
-		return nil, no("free")
-	case l.Number <= s.line.Number:
-		return nil, &refusal{status: http.StatusConflict, Reason: "out-of-step", Expected: s.line.Number + 1}
+		return nil, no(driven.Free)
 	case s.Strange && l.Scale != 1:
 		return nil, no("real-time")
 	}
-	s.line = l
-	return fabricapi.Clock{Now: s.now(), Scale: l.Scale}, nil
+	if err := s.time.Set(l); err != nil {
+		return nil, refused(err)
+	}
+	return fabricapi.Clock{Now: s.now(), Scale: s.scale()}, nil
 }
 
 func (s *Server) fault(ctx context.Context, a fabricapi.FaultAct) (any, error) {
@@ -460,19 +469,27 @@ func (s *Server) fault(ctx context.Context, a fabricapi.FaultAct) (any, error) {
 }
 
 func (s *Server) hold(context.Context, struct{}) (any, error) {
-	if s.held == nil {
+	h, err := s.holds.Take(func() (func(), error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.held = make(chan struct{})
-	}
-	return nil, nil
+		return func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			close(s.held)
+			s.held = nil
+			s.stir()
+		}, nil
+	})
+	return h, refused(err)
 }
 
-func (s *Server) release(context.Context, struct{}) (any, error) {
-	if s.held != nil {
-		close(s.held)
-		s.held = nil
-		s.stir()
-	}
-	return nil, nil
+type releaseOf struct {
+	ID string `json:"id"`
+}
+
+func (s *Server) release(_ context.Context, of releaseOf) (any, error) {
+	return nil, refused(s.holds.Release(of.ID))
 }
 
 type kept struct {
@@ -484,16 +501,28 @@ type from struct {
 	Snapshot []byte `json:"snapshot"`
 }
 
-func (s *Server) snapshot(context.Context, struct{}) (any, error) {
-	if s.Strange {
-		return nil, no("no-memory")
+type snapshotOf struct {
+	Hold string `json:"hold"`
+}
+
+func (s *Server) snapshot(_ context.Context, of snapshotOf) (out any, err error) {
+	take := func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.Strange {
+			return no("no-memory")
+		}
+		b, err := jsonv1.Marshal(kept{s.cables.Save(), s.faults})
+		out = fabricapi.Snapshot{Clock: fabricapi.Clock{Now: s.now(), Scale: s.scale()},
+			Taken: fabricapi.Taken{At: s.now(), Seq: s.log.Last(), Doubts: []string{}}, Snapshot: b}
+		return err
 	}
-	b, err := jsonv1.Marshal(kept{s.cables.Save(), s.faults})
-	if err != nil {
-		return nil, err
+	if of.Hold == "" {
+		err = take()
+	} else {
+		err = s.holds.While(of.Hold, take)
 	}
-	return fabricapi.Snapshot{Clock: fabricapi.Clock{Now: s.now(), Scale: s.scale()},
-		Taken: fabricapi.Taken{At: s.now(), Seq: s.log.Last(), Doubts: []string{}}, Snapshot: b}, nil
+	return out, refused(err)
 }
 
 // read refuses what restore would.

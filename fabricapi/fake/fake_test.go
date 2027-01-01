@@ -5,7 +5,6 @@ package fake_test
 import (
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -39,7 +38,7 @@ func TestSuite(t *testing.T) {
 				}
 				server := httptest.NewServer(s)
 				t.Cleanup(server.Close)
-				client, err := fabricapi.Dial(strings.TrimPrefix(server.URL, "http://"), "", nil)
+				client, err := fabricapi.Dial(server.URL, nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

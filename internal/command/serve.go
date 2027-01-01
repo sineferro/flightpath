@@ -37,7 +37,7 @@ import (
 
 type serveConfig struct {
 	dir, listen, tokenFile, cert, key, clientCA string
-	fresh, insecureFiles, driven                bool
+	fresh, insecureFiles, driven, graphql       bool
 	noParentAfter                               time.Duration
 	given                                       []option     // to serve, of kinds that may be in none of its files
 	ofNetwork                                                // those of the options
@@ -133,6 +133,7 @@ func (c *serveConfig) flags(cmd *cobra.Command) {
 	fl := cmd.Flags()
 	fl.StringVar(&c.dir, "dir", "",
 		"the directory of the token and of a directory for each network, of one process at a time (required)")
+	fl.BoolVar(&c.graphql, "graphql", true, "answer questions in GraphQL about what hangs on what")
 	fl.BoolVar(&c.fresh, "fresh", false,
 		"begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote "+
 			"in the directories of these networks, and no other file")
@@ -258,7 +259,7 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 		return err
 	}
 	if c.driven {
-		c.parent = &site.Parent{Silence: c.noParentAfter, Base: clock.Real(), Time: site.NewLine(clock.Real())}
+		c.parent = site.NewParent(clock.Real(), c.noParentAfter)
 	}
 	members := []site.Member{}
 	defer func() { err = errors.Join(err, closeAll(members)) }()
@@ -297,7 +298,7 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 	served := make(chan error, 1)
 	go func() {
 		served <- api.Serve(ctx, server, api.Config{Name: strings.Join(names, "+"), Site: s, StandIns: assumed, Log: log,
-			Design: design(all, ports)})
+			Design: design(all, ports), NoGraphQL: !c.graphql})
 	}()
 	select {
 	case err = <-served:

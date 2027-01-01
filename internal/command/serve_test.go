@@ -508,3 +508,17 @@ func TestServeNVLinkWithTLS(t *testing.T) {
 		return e["key"] == "nvl/api-down" && e["value"] == "off"
 	})
 }
+
+func TestTheGraphCanBeOff(t *testing.T) {
+	const question = `{"query": "{faults {kind}}"}`
+	d := drive(t, true)
+	stop := d.start()
+	if code, answer := d.call("POST", "/v0/graphql", question); code != 200 {
+		t.Error("it is on if not said:", code, answer)
+	}
+	stop()
+	d.args = append(d.args, "--graphql=false")
+	defer d.start()()
+	d.refused("POST", "/v0/graphql", question, 404, "graphql-off")
+	d.refused("GET", "/v0/graphql?query=%7Bfaults%7Bkind%7D%7D", "", 404, "graphql-off")
+}

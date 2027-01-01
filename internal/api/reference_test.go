@@ -18,6 +18,7 @@ import (
 
 	"github.com/sineferro/flightpath/internal/graph"
 	"github.com/sineferro/flightpath/internal/site"
+	"github.com/sineferro/libhootl/api/gqlcall"
 )
 
 func TestReference(t *testing.T) {
@@ -86,6 +87,9 @@ func TestFixedWordsAreListed(t *testing.T) {
 func TestReasons(t *testing.T) {
 	named := map[string]bool{}
 	for _, c := range new(server).calls() {
+		if c.Path == gqlcall.Path { // its words are not of the site
+			continue
+		}
 		for _, r := range c.Refuses {
 			if r.Text == "" {
 				t.Errorf("%s names %s, which is no reason", c.ID, r.Word)

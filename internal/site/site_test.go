@@ -386,7 +386,7 @@ func TestASnapshotHoldsWhatNetworksOwn(t *testing.T) {
 	n, _ := network.New(network.Site{Source: cables}, &engine{}, k)
 	t.Cleanup(func() { n.Close(context.Background()) })
 	s := New(t.Context(), Config{Cables: cables, Networks: []Member{{Name: "n", Network: n, At: func() At { return At{} }}}})
-	if _, err := s.Snapshot(filepath.Join(t.TempDir(), "s")); err != nil || k.held {
+	if _, err := s.Snapshot(filepath.Join(t.TempDir(), "s"), ""); err != nil || k.held {
 		t.Error("it is held still, or", err)
 	}
 }
@@ -523,7 +523,7 @@ func TestANetworkThatDoesNotSettle(t *testing.T) {
 			l.Error("the act took", took)
 		}
 		file := filepath.Join(l.TempDir(), "snap")
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Error("a snapshot after it:", err)
 		}
 		if _, err := l.Restore(file); err != ErrHalf {
@@ -581,7 +581,7 @@ func TestNumbersGoOnAfterARestore(t *testing.T) {
 		for range 3 {
 			l.in(time.Hour, out("a/1", true))
 		}
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Error(err)
 		}
 	})
@@ -614,7 +614,7 @@ func TestARestoreThatIsHalfDone(t *testing.T) {
 			l.Fatal(err)
 		}
 		file := filepath.Join(l.TempDir(), "s")
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Fatal(err)
 		}
 		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, false)); err != nil {
@@ -651,7 +651,7 @@ func TestDoubtsAreSaved(t *testing.T) {
 			l.Fatal(err)
 		}
 		file := filepath.Join(l.TempDir(), "s")
-		if taken, err := l.Snapshot(file); err != nil || !slices.Equal(taken.Doubts, []string{NetworkFailed}) {
+		if taken, err := l.Snapshot(file, ""); err != nil || !slices.Equal(taken.Doubts, []string{NetworkFailed}) {
 			l.Error(taken, err)
 		}
 		if why := l.Accept(l.State().Seq); len(why) > 0 {
@@ -668,7 +668,7 @@ func TestDoubtsAreSaved(t *testing.T) {
 
 func TestKindsHaveTexts(t *testing.T) {
 	want := []string{Accepted, CutShort, Dropped, NewRun, Resumed, Fact, HalfRestored, NetworkFailed, NetworkFault,
-		NetworkRefused, NetworkTrouble, Phase, Refused, Restored}
+		NetworkRefused, NetworkTrouble, NoParent, Phase, Refused, Restored}
 	slices.Sort(want)
 	if got := slices.Sorted(maps.Keys(Kinds)); !slices.Equal(got, want) {
 		t.Error(got)

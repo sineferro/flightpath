@@ -87,12 +87,14 @@ func heldOf(all []savedCable, power map[string]bool) fabric.Saved {
 }
 
 // Snapshot writes all that the site has to a new file, as it is at one instant. An act or a change of partitions meanwhile waits
-// for its end. ErrNoFile is before anything was done.
-func (s *Site) Snapshot(file string) (Taken, error) {
+// for its end. ErrNoFile is before anything was done. It is taken under the hold with the ID that is given, or is
+// driven.ErrNotHeld. Without one it is for who saves this site alone, and a hold that there may be is no matter.
+func (s *Site) Snapshot(file, hold string) (Taken, error) {
+	defer s.calls()()
 	var taken *Taken
 	var refused error
 	err := snapshotForm.New(file, func() ([]byte, error) {
-		snap, of, err := s.save()
+		snap, of, err := s.save(hold)
 		if err != nil {
 			refused = err
 			return nil, err
@@ -114,29 +116,28 @@ func (s *Site) Snapshot(file string) (Taken, error) {
 }
 
 // save takes the site and its networks for itself, where no hold has them already.
-func (s *Site) save() (*snapshot, Taken, error) {
-	s.gripping.Lock()
-	if s.held != nil {
-		defer s.gripping.Unlock() // so that the hold does not end while the snapshot is taken
-		return s.saved()
+func (s *Site) save(hold string) (snap *snapshot, of Taken, err error) {
+	err = s.holds.While(hold, func() error { snap, of = s.saved(); return nil })
+	if err == nil || hold != "" {
+		return snap, of, err
 	}
-	s.gripping.Unlock()
 	if err := s.begin(); err != nil {
-		return nil, Taken{}, err
+		return nil, of, err
 	}
 	defer s.end()
 	for _, n := range s.Networks {
 		release, err := n.Hold(s.ctx)
 		if err != nil {
-			return nil, Taken{}, err
+			return nil, of, err
 		}
 		defer release()
 	}
-	return s.saved()
+	snap, of = s.saved()
+	return snap, of, nil
 }
 
 // saved requires that nothing of the site moves.
-func (s *Site) saved() (*snapshot, Taken, error) {
+func (s *Site) saved() (*snapshot, Taken) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
@@ -150,13 +151,14 @@ func (s *Site) saved() (*snapshot, Taken, error) {
 	for _, w := range s.waiting {
 		snap.Waiting = append(snap.Waiting, left{w.ID, duration.Of(max(0, w.At.Sub(now))), w.Act})
 	}
-	return snap, Taken{At: now, Seq: s.log.Last(), Doubts: snap.Doubts}, nil
+	return snap, Taken{At: now, Seq: s.log.Last(), Doubts: snap.Doubts}
 }
 
 // Restore has all be as in a snapshot, and gives why the run of that was not valid, which holds for this one from now on. The
 // acts that wait are those of the snapshot, with the time that they had left. After ErrHalf a network has not all
 // that is in the snapshot, and the event says which part.
 func (s *Site) Restore(file string) (doubts []string, err error) {
+	defer s.calls()()
 	snap, err := read(file)
 	if err != nil {
 		return nil, err

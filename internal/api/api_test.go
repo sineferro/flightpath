@@ -185,7 +185,7 @@ func TestQuestions(t *testing.T) {
 		}
 	}
 	if _, body := call(right, "POST", "/v0/graphql", `{"query": "{faults {kind}}"}`); !strings.Contains(body, `"extensions":`+
-		`{"run":"`) || !strings.Contains(body, `"seq":0,"now":"2`) {
+		`{"run":"`) || !strings.Contains(body, `"now":"2`) || !strings.Contains(body, `"seq":0}`) {
 		t.Error("the moment is not told:", body)
 	}
 }

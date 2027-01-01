@@ -40,6 +40,7 @@ type view struct {
 	boxes    map[string]Enclosure
 	networks map[string]Network
 	told     map[string]network.Status // what networks is made of
+	silent   bool                      // the parent is missed
 }
 
 // see requires s.mu, so that no act on the cables is between the two reads.
@@ -47,7 +48,8 @@ func (s *Site) see() view {
 	has, _ := s.Cables.State()
 	in := s.Cables.Save().Links
 	v := view{facts: Facts{Paths: map[string]Path{}, Feeds: map[string]Feed{}, Links: make([]Link, len(in))},
-		boxes: map[string]Enclosure{}, networks: map[string]Network{}, told: map[string]network.Status{}}
+		boxes: map[string]Enclosure{}, networks: map[string]Network{}, told: map[string]network.Status{},
+		silent: s.Parent != nil && s.Parent.heard.Silent()}
 	for name, e := range has.Enclosures {
 		v.boxes[name], v.facts.Feeds[name] = Enclosure{Powered: e.Powered, Life: e.Run.Life}, Feed{On: e.Powered}
 	}
@@ -86,6 +88,9 @@ func (s *Site) see() view {
 
 // since is the events by which another view became this one.
 func (v view) since(was view) (all []Event) {
+	if v.silent != was.silent {
+		all = append(all, Event{Kind: NoParent, Value: onOff(v.silent)})
+	}
 	fact := func(key, value string) { all = append(all, Event{Kind: Fact, Key: key, Value: value}) }
 	for _, name := range slices.Sorted(maps.Keys(v.facts.Feeds)) {
 		if on := v.facts.Feeds[name].On; on != was.facts.Feeds[name].On {

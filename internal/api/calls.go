@@ -5,13 +5,13 @@ package api
 import (
 	"context"
 	"encoding/json/jsontext"
-	"errors"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/sineferro/libhootl/api/gqlguard"
+	"github.com/sineferro/libhootl/api/driven"
+	"github.com/sineferro/libhootl/api/gqlcall"
 	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/flightpath/fabricapi"
@@ -57,8 +57,12 @@ type (
 		Run string `json:"run" doc:"The 'run' of that status."`
 		Seq uint64 `json:"seq" doc:"The 'seq' of that status."`
 	}
-	fileBody struct {
+	snapshotBody struct {
 		File string `json:"file,omitempty" doc:"The whole path of the file, on flightpath's computer." pattern:"^/"`
+		Hold string `json:"hold,omitempty" doc:"The 'id' of the hold that it is to be taken under."`
+	}
+	holdBody struct {
+		ID string `json:"id" doc:"The 'id' of the hold."`
 	}
 	fromBody struct {
 		File     string `json:"file,omitempty" doc:"The whole path of the file, on flightpath's computer." pattern:"^/"`
@@ -69,8 +73,8 @@ type (
 // factsBody is room for the largest number of cables that a state may have.
 const factsBody = 32 << 20
 
-// snapshotBody is the most of a snapshot that goes with a call. A larger one goes by a file.
-const snapshotBody = 64 << 20
+// restoreBody is the most of a snapshot that goes with a call. A larger one goes by a file.
+const restoreBody = 64 << 20
 
 func fileOrSnapshot(s *huma.Schema) { operator.OneOf(s, "file", "snapshot") }
 
@@ -83,7 +87,11 @@ var refusesAct = refusals("bad-body", "invalid", "no-answer", "stopping")
 
 // calls is every call of the API. One is added here, and make reference writes it to docs/reference.
 func (s *server) calls() []operator.Call {
-	return []operator.Call{
+	var ask gqlcall.Asker
+	if s.graph != nil {
+		ask = s.ask
+	}
+	table := []operator.Call{
 		{
 			Method: "GET", Path: "/v0/openapi.json", ID: "openapi", Group: groupRun, Summary: "This document",
 			Text: "Gives the OpenAPI document of the API as this program has it.",
@@ -104,18 +112,6 @@ func (s *server) calls() []operator.Call {
 			}),
 		},
 		{
-			Method: "POST", Path: graphqlPath, ID: "graphql", Group: groupRun, Summary: "Ask what hangs on what",
-			Text: "Answers a question in [GraphQL](" + pages + "guides/alone.md#ask-what-hangs-on-what) about the networks: " +
-				"their switches, hosts, ports, cables and faults. [The schema](" + pages + "reference/schema.graphql) has what " +
-				"can be asked. Nothing can be changed.\n\n" +
-				"All of an answer is of one moment, whose number is in `extensions`. There is an answer to the whole question " +
-				"or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type " +
-				"`application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
-			Example: `{"query": "{switches {name ports {peer {name}}}}"}`,
-			Refuses: refusals("bad-body", "bad-question", "too-deep", "too-much", "stopping"),
-			Refused: inGraphQL, Do: operator.Gives(s.ask),
-		},
-		{
 			Method: "GET", Path: "/v0/clock", ID: "clock", Group: groupRun, Summary: "The time",
 			Text: "Gives the time. In a free run it goes as fast as that of the computer, and cannot be changed. A parent " +
 				"sets it by `clock/line`.",
@@ -123,10 +119,12 @@ func (s *server) calls() []operator.Call {
 		},
 		{
 			Method: "POST", Path: "/v0/clock/line", ID: "clock-line", Group: groupRun, Summary: "Set the time, as a parent",
-			Text: "Has the time of a driven run be `site` + `scale` x (now - `epoch`). A `number` that is not above the " +
-				"last is `out-of-step`. By this time go the events, the schedule, what Ethernet does by time, and the " +
-				"pause before a restart. OpenSM, ibsim, cards, limits of cables and programs at the ports go by the real " +
-				"time.",
+			Text: "Has the time of a driven run be `site` + `scale` x (now - `epoch`). A `number` is above that of the " +
+				"last line, or the line is the last one again, and else it is `out-of-step`. The first line says where the " +
+				"time begins, before or after that of the computer: what waits has as long left as it had, and events from " +
+				"before keep their dates. After that the time never goes back. By this time go the events, the " +
+				"schedule, what Ethernet does by time, and the pause before a restart. OpenSM, ibsim, cards, limits of cables " +
+				"and programs at the ports go by the real time.",
 			Example: `{"number": 1, "epoch": "2026-01-01T00:00:00Z", "site": "2026-01-01T00:00:00Z", "scale": 2}`,
 			Refuses: refusals("bad-body", "free", "out-of-step"),
 			Do: operator.Gives(func(_ context.Context, in *operator.Body[fabricapi.Line]) (fabricapi.Clock, error) {
@@ -189,7 +187,7 @@ func (s *server) calls() []operator.Call {
 				"`number` 1, and each next one more. The last number with the same body has the same answer, and nothing is " +
 				"done, which is also how a parent says that it is still there. Any other number is `out-of-step`, and " +
 				"`expected` has the next: send the whole state anew. It is answered once each network that is up has the " +
-				"facts, or has had 10 s.",
+				"facts, or after 10 s for all of them.",
 			Example: `{"number": 1, "state": {"links": [{"a": "host-1/eth0", "b": "leaf-1/swp1", "up": true}], ` +
 				`"enclosures": {"host-1": {"powered": true}, "leaf-1": {"powered": true}}}}`,
 			Size:    factsBody,
@@ -265,29 +263,33 @@ func (s *server) calls() []operator.Call {
 			Summary: "Have nothing move",
 			Text: "Has no act, no facts and no change of partitions begin until `networks/release`, or for 30 s, so that " +
 				"the snapshots of several programs are of one instant. They wait meanwhile, and so does a restore. A " +
-				"snapshot does not. A hold of a run that is held does nothing, and gives no more time.",
-			Refuses: refusals("no-answer", "stopping"),
-			Do:      operator.Does(func(context.Context, *struct{}) error { return s.Site.Hold() }),
+				"snapshot does not. The answer has the `id` of the hold: give it with the snapshot and the release, each of " +
+				"which is `not-held` once the hold is over. A run that is held refuses another hold as `held`.",
+			Refuses: refusals("held", "no-answer", "stopping"),
+			Do:      operator.Gives(func(context.Context, *struct{}) (driven.Hold, error) { return s.Site.Hold() }),
 		},
 		{
 			Method: "POST", Path: "/v0/networks/release", ID: "networks-release", Group: groupSnapshots,
 			Summary: "End a hold",
-			Text:    "Has what waits go on. It does nothing where there is no hold.",
-			Do:      operator.Does(func(context.Context, *struct{}) error { s.Site.Release(); return nil }),
+			Text: "Has what waits go on. `not-held` is for a hold that ended before, by itself or by an earlier release, or " +
+				"that is somebody else's.",
+			Example: `{"id": "ID"}`, Refuses: refusals("bad-body", "not-held"),
+			Do: operator.Does(func(_ context.Context, in *operator.Body[holdBody]) error { return s.Site.Release(in.Body.ID) }),
 		},
 		{
 			Method: "POST", Path: "/v0/snapshot", ID: "snapshot", Group: groupSnapshots, Summary: "Take a snapshot",
 			Text: "Takes all that there is: cables, power, what each network owns, faults, and acts that wait. With `file` " +
 				"it is written to a file that is not there yet, and without it is in the answer. An act or a change of " +
-				"partitions meanwhile waits, and one that is under way is done first.",
+				"partitions meanwhile waits, and one that is under way is done first. With `hold` it is taken under that " +
+				"hold or not at all. Without it is for who saves this program alone.",
 			Example: `{"file": "/home/me/all-up"}`,
-			Refuses: refusals("bad-body", "no-file", "exists", "not-written", "stopping"),
-			Do: operator.Gives(func(_ context.Context, in *operator.Body[fileBody]) (fabricapi.Snapshot, error) {
+			Refuses: refusals("bad-body", "no-file", "exists", "not-held", "not-written", "stopping"),
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[snapshotBody]) (fabricapi.Snapshot, error) {
 				if in.Body.File == "" {
-					b, of, err := s.Site.SnapshotBytes()
+					b, of, err := s.Site.SnapshotBytes(in.Body.Hold)
 					return fabricapi.Snapshot{Clock: s.clock(), Taken: of, Snapshot: b}, err
 				}
-				of, err := onFile(in.Body.File, s.Site.Snapshot)
+				of, err := onFile(in.Body.File, func(file string) (site.Taken, error) { return s.Site.Snapshot(file, in.Body.Hold) })
 				return fabricapi.Snapshot{Clock: s.clock(), Taken: of}, err
 			}),
 		},
@@ -297,7 +299,7 @@ func (s *server) calls() []operator.Call {
 				"time goes on from where it is, and an act that waited has the time that it had left. A driven run keeps " +
 				"the cables and the power as its parent set them. But for `half-restored`, a refusal has changed nothing.",
 			Example: `{"file": "/home/me/all-up"}`,
-			Size:    snapshotBody,
+			Size:    restoreBody,
 			Refuses: refusals(append(restoreRefuses, "half-restored")...),
 			Do: operator.Gives(func(_ context.Context, in *operator.Body[fromBody]) (fabricapi.Doubted, error) {
 				doubts, err := s.from(in.Body, s.Site.Restore)
@@ -310,7 +312,7 @@ func (s *server) calls() []operator.Call {
 			Text: "Gives the refusal that `restore` would give now, and changes nothing. A restore that passes it can " +
 				"still end `half-restored`.",
 			Example: `{"file": "/home/me/all-up"}`,
-			Size:    snapshotBody,
+			Size:    restoreBody,
 			Refuses: refusals(restoreRefuses...),
 			Do: operator.Gives(func(_ context.Context, in *operator.Body[fromBody]) (fabricapi.Doubted, error) {
 				doubts, err := s.from(in.Body, s.Site.CheckRestore)
@@ -318,6 +320,15 @@ func (s *server) calls() []operator.Call {
 			}),
 		},
 	}
+	return append(gqlcall.Calls(gqlcall.Config{
+		Group: groupRun, Summary: "Ask what hangs on what",
+		Text: "Answers a question in [GraphQL](" + pages + "guides/alone.md#ask-what-hangs-on-what) about the networks: " +
+			"their switches, hosts, ports, cables and faults. [The schema](" + pages + "reference/schema.graphql) has what " +
+			"can be asked. Nothing can be changed.\n\n" +
+			"All of an answer is of one moment, which is in `extensions`. There is an answer to the whole question " +
+			"or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type " +
+			"`application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+		Example: `{"query": "{switches {name ports {peer {name}}}}"}`, Ask: ask}), table...)
 }
 
 var restoreRefuses = []string{"bad-body", "not-snapshot", "other-version", "no-file", "other-site", "network-down",
@@ -355,43 +366,8 @@ func onFile[T any](file string, do func(string) (T, error)) (of T, err error) {
 	return do(file)
 }
 
-// questionBody has the members that clients of GraphQL send.
-type questionBody struct {
-	Query         string         `json:"query" doc:"The question, in the language of GraphQL."`
-	OperationName string         `json:"operationName,omitempty" doc:"The operation to answer, where the question has several."`
-	Variables     map[string]any `json:"variables,omitempty" doc:"The values of the variables of the question, by name."`
-	Extensions    map[string]any `json:"extensions,omitempty" doc:"What a client says beside that. Nothing is done with it."`
-}
-
-// answered has no members but those that GraphQL has for an answer.
-type answered struct {
-	Data       jsontext.Value `json:"data" doc:"The answer, in the form of the question."`
-	Extensions moment         `json:"extensions" doc:"What all of the answer is of."`
-}
-
-func (answered) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
-	s.Properties["data"].Type = huma.TypeObject
-	return s
-}
-
-type moment struct {
-	Run string    `json:"run" doc:"The run that 'seq' is of."`
-	Seq uint64    `json:"seq" doc:"The number of the newest event in the answer, as an 'after' for the changes."`
-	Now time.Time `json:"now" doc:"The time, by which every event and act is dated."`
-}
-
-func (s *server) ask(client context.Context, in *operator.Body[questionBody]) (answered, error) {
-	data, seq, now, err := s.graph.Ask(client, in.Body.Query, in.Body.OperationName, in.Body.Variables)
-	mistakes, are := errors.AsType[gqlguard.Mistakes](err)
-	switch {
-	case err != nil && client.Err() != nil: // by the end of the site too
-		return answered{}, refused("stopping")
-	case are:
-		return answered{}, refusal{Refusal: refused("bad-question"), Errors: mistakes}
-	case errors.Is(err, gqlguard.ErrDeep):
-		return answered{}, refused("too-deep")
-	case errors.Is(err, gqlguard.ErrMuch):
-		return answered{}, refused("too-much")
-	}
-	return answered{jsontext.Value(data), moment{s.Site.Run(), seq, now}}, err
+func (s *server) ask(ctx context.Context, text, operation string, variables map[string]any) (jsontext.Value, gqlcall.Moment,
+	error) {
+	data, seq, now, err := s.graph.Ask(ctx, text, operation, variables)
+	return jsontext.Value(data), gqlcall.Moment{Run: s.Site.Run(), Now: now, Seq: seq}, err
 }

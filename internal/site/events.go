@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/clock"
 
@@ -33,6 +34,8 @@ const (
 	NetworkTrouble = "network-trouble"
 	NetworkFault   = "network-fault"
 	NetworkRefused = "network-refused"
+
+	NoParent = driven.NoParent
 )
 
 // Kinds is what each says to a reader of the operator API.
@@ -61,6 +64,9 @@ var Kinds = map[string]string{
 		"the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.",
 	NetworkRefused: "A later act on a network was refused. The key is as that of `network-fault`, and the value why. With " +
 		"`no-answer` the network did not say in time that it has it, and it may have been done.",
+
+	NoParent: "A driven run has heard nothing of its parent for the time that it was started with, which is `on`, or hears it " +
+		"again, which is `off`.",
 }
 
 // Lasting is the words of why a run is not valid that stay until a driver accepts them or a restore replaces them. Each is
@@ -76,7 +82,7 @@ const (
 	WhyTrouble = NetworkTrouble
 	WhyUnkept  = "not-kept" // the next run would go on from an older state
 	// WhyNoParent is a driven site that heard nothing of its parent for the time that it was started with.
-	WhyNoParent = "no-parent"
+	WhyNoParent = driven.NoParent
 )
 
 // kept is how many events there are at most.
@@ -144,7 +150,7 @@ func (s *Site) why() []string {
 	if s.unkept {
 		words[WhyUnkept] = true
 	}
-	if s.Parent != nil && s.Parent.silent() {
+	if s.seen.silent {
 		words[WhyNoParent] = true
 	}
 	for _, n := range s.seen.networks {

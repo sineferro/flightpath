@@ -6,6 +6,7 @@ package fabricapi
 import (
 	"time"
 
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/clock/duration"
 )
 
@@ -48,13 +49,11 @@ type BMC struct {
 	Password string `json:"password" doc:"The password."`
 }
 
-// Line is the time of the site, from a parent: site + scale x (now - epoch).
-type Line struct {
-	Number uint64    `json:"number" doc:"More than that of the line before."`
-	Epoch  time.Time `json:"epoch" doc:"An instant of the real time."`
-	Site   time.Time `json:"site" doc:"The time of the site at that instant."`
-	Scale  float64   `json:"scale" doc:"How fast it goes, 0 for a site that stands." minimum:"0" maximum:"1000"`
-}
+// Line is the time of the site, from a parent.
+type Line = driven.Line
+
+// Hold is the answer to one.
+type Hold = driven.Hold
 
 // Clock is the time of the site.
 type Clock struct {

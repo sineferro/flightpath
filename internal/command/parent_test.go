@@ -114,8 +114,12 @@ func TestAParentSetsTheLineOfTime(t *testing.T) {
 	if s := d.status(); s["now"] != want["now"] || s["scale"] != 0.0 {
 		t.Error(s["now"], s["scale"])
 	}
+	if got := d.does("POST", "/v0/clock/line", `{"number": 5, `+at+`}`); !reflect.DeepEqual(got, want) {
+		t.Error("the same again:", got)
+	}
+	other := strings.Replace(at, "T04", "T05", 1)
 	for _, number := range []int{5, 4} {
-		code, answer := d.call("POST", "/v0/clock/line", fmt.Sprintf(`{"number": %d, %s}`, number, at))
+		code, answer := d.call("POST", "/v0/clock/line", fmt.Sprintf(`{"number": %d, %s}`, number, other))
 		if code != 409 || answer["reason"] != "out-of-step" || answer["expected"] != 6.0 {
 			t.Error(number, code, answer)
 		}
@@ -137,9 +141,10 @@ func TestASnapshotInTheCall(t *testing.T) {
 	d.args = append(d.args, "--driven")
 	defer d.start()()
 	d.does("POST", "/v0/facts/set", factsOf(1, true, true))
-	d.does("POST", "/v0/networks/hold", "")
-	taken := d.does("POST", "/v0/snapshot", "{}")
-	d.does("POST", "/v0/networks/release", "")
+	id := d.does("POST", "/v0/networks/hold", "")["id"]
+	taken := d.does("POST", "/v0/snapshot", fmt.Sprintf(`{"hold": %q}`, id))
+	d.does("POST", "/v0/networks/release", fmt.Sprintf(`{"id": %q}`, id))
+	d.refused("POST", "/v0/snapshot", fmt.Sprintf(`{"hold": %q}`, id), 409, "not-held")
 	body := fmt.Sprintf(`{"snapshot": %q}`, taken["snapshot"])
 	d.does("POST", "/v0/facts/set", factsOf(2, false, true))
 	seq := d.seq()
@@ -189,7 +194,7 @@ func TestTheClient(t *testing.T) {
 	d.args = append(d.args, "--driven")
 	defer d.start()()
 	ctx := standin.Context(t)
-	c, err := fabricapi.Dial(strings.TrimPrefix(d.api, "http://"), d.token, nil)
+	c, err := fabricapi.Dial(d.api, func() string { return d.token }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,10 +231,11 @@ func TestTheClient(t *testing.T) {
 	stop := fabric.Fault{Kind: fabric.SwitchStop, Of: "mgmt-leaf-1"}
 	must(c.Fault(ctx, fabricapi.FaultAct{Network: "mgmt", Fault: stop, On: true}))
 	must(c.Start(ctx, "mgmt"))
-	must(c.Hold(ctx))
-	taken, err := c.Snapshot(ctx)
+	hold, err := c.Hold(ctx)
 	must(err)
-	must(c.Release(ctx))
+	taken, err := c.Snapshot(ctx, hold.ID)
+	must(err)
+	must(c.Release(ctx, hold.ID))
 	must(c.CheckRestore(ctx, taken.Snapshot))
 	_, err = c.Restore(ctx, taken.Snapshot)
 	must(err)

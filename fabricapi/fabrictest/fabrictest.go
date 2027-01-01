@@ -54,7 +54,7 @@ func Run(t *testing.T, start func(t *testing.T) Rig) (skipped []string) {
 		{"a free run refuses what a parent sends", "free", freeRefuses},
 		{"a driven run refuses acts on cables and power", "driven", drivenRefuses},
 		{"the facts are numbered from 1, and the last again is no act", "driven", numbered},
-		{"a line is taken where its number is higher", "driven", lineNumbered},
+		{"a line is taken where its number is higher, and the last again", "driven", lineNumbered},
 		{"the time goes by the line", "driven", lineMoves},
 		{"a line can have the time stand", "driven", lineStands},
 		{"a snapshot has faults and cables, and its check changes nothing", "", snapshots},
@@ -411,9 +411,10 @@ func faultRefused(r *rig) {
 }
 
 func holds(r *rig) {
-	r.must(r.Client.Release(r.ctx)) // of nothing
-	r.must(r.Client.Hold(r.ctx))
-	r.must(r.Client.Hold(r.ctx))
+	r.refused("the release of no hold", r.Client.Release(r.ctx, "no-such-hold"), "not-held")
+	hold := r.hold()
+	_, err := r.Client.Hold(r.ctx)
+	r.refused("a second hold", err, "held")
 	done := make(chan error, 1)
 	name := r.cable()
 	r.meanwhile(func() {
@@ -433,9 +434,25 @@ func holds(r *rig) {
 			r.Fatal("an act was done under a hold")
 		}
 	}
-	r.must(r.Client.Release(r.ctx))
+	r.refused("the release of another hold", r.Client.Release(r.ctx, hold.ID+"0"), "not-held")
+	r.must(r.Client.Release(r.ctx, hold.ID))
 	r.must(<-done)
 	r.until("the act is done", func(s fabricapi.Status) bool { return !up(s, 0) })
+	r.refused("the release again", r.Client.Release(r.ctx, hold.ID), "not-held")
+	if next := r.hold(); next.ID == hold.ID {
+		r.Errorf("two holds have the id %q", next.ID)
+	}
+}
+
+func (r *rig) hold() fabricapi.Hold {
+	r.Helper()
+	before := r.status().Now
+	h, err := r.Client.Hold(r.ctx)
+	r.must(err)
+	if h.ID == "" || h.Lasts.Duration <= 0 || h.Until.Before(before) {
+		r.Errorf("the hold is %+v", h)
+	}
+	return h
 }
 
 func freeRefuses(r *rig) {
@@ -510,7 +527,11 @@ func lineNumbered(r *rig) {
 			r.Errorf("%d is expected after line 3, want 4", is)
 		}
 	}
-	r.must(r.line(9, year2040, 1))
+	again := fabricapi.Line{Number: 9, Epoch: clock.Real().Now(), Site: year2040, Scale: 1}
+	for range 2 { // the last line again, as after an answer that was lost
+		_, err := r.Client.SetLine(r.ctx, again)
+		r.must(err)
+	}
 }
 
 func lineMoves(r *rig) {
@@ -537,7 +558,7 @@ func snapshots(r *rig) {
 	r.pull(true)
 	r.fault(true)
 	r.until("the cable is out and the fault there", func(s fabricapi.Status) bool { return !up(s, 0) && r.hasFault(s) })
-	snap, err := r.Client.Snapshot(r.ctx)
+	snap, err := r.Client.Snapshot(r.ctx, "")
 	r.may(err)
 	r.pull(false)
 	r.fault(false)
@@ -558,7 +579,7 @@ func snapshots(r *rig) {
 
 func notSnapshot(r *rig) {
 	// May a server take no snapshot at all, it has no check of one either.
-	_, err := r.Client.Snapshot(r.ctx)
+	_, err := r.Client.Snapshot(r.ctx, "")
 	r.may(err)
 	for _, b := range [][]byte{[]byte("no snapshot"), {0}} {
 		r.refused("the check", r.Client.CheckRestore(r.ctx, b), "not-snapshot")
