@@ -7,12 +7,12 @@ package nvlink
 import (
 	"cmp"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
+
+	"github.com/sineferro/libhootl/net/tlsfiles"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/gate"
@@ -33,8 +33,8 @@ type Config struct {
 	GPUProcessor    *regexp.Regexp                            // the Id of a GPU's Processor in Redfish, likewise
 	MulticastGroups uint32                                    // that the partitions may be given in all, 0 for no limit
 	Name, Version   string                                    // of the program, for Hello
-	Certificates    []tls.Certificate                         // none for plain text
-	Clients         *x509.CertPool                            // who signs the clients' certificates, nil for clients without
+	// Certificate names the files of NMX-C's certificate, none for plain text. They are read again as they are renewed.
+	Certificate tlsfiles.Files
 }
 
 // Network is a network.Network, and what NVLink alone has. It owns the partitions and the domain's UUID.
@@ -69,7 +69,11 @@ func Open(ctx context.Context, site network.Site, c Config) (*Network, error) {
 	if c.BMC == nil {
 		c.BMC = func(string) (gpuid.BMC, error) { return gpuid.BMC{}, gpuid.ErrNoBMC }
 	}
-	address, err := gate.Settle(ctx, c.Address, len(c.Certificates) == 0)
+	secured, err := gate.TLS(c.Certificate, site.Log)
+	if err != nil {
+		return nil, err
+	}
+	address, err := gate.Settle(c.Address, secured == nil)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +96,7 @@ func Open(ctx context.Context, site network.Site, c Config) (*Network, error) {
 	e.ids = gpuid.New(c.BMC, c.GPUProcessor, e.site.Log)
 	e.gate = gate.New(func(all []fabric.Fault) { e.report.Faults("nmxc", all) })
 	e.server = &nmxc.Server{Fabric: e.site.Source, Primary: c.Primary, IDs: e.ids, Partitions: partitions, GPUPort: c.GPUPort,
-		Name: c.Name, Version: c.Version, Certificates: c.Certificates, Clients: c.Clients}
+		Name: c.Name, Version: c.Version, TLS: secured}
 	return &Network{n, e}, nil
 }
 

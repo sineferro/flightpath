@@ -131,3 +131,23 @@ func TestTheServiceEndsWithAnError(t *testing.T) {
 		t.Errorf("the service failed badly, and it gave %v", err)
 	}
 }
+
+func TestCheckAddress(t *testing.T) {
+	for _, c := range []struct {
+		address     string
+		plain, with error
+	}{
+		{"127.0.0.1:80", nil, nil},
+		{"[::1]:0", nil, nil},
+		{"0.0.0.0:0", ErrPlain, nil},
+		{":80", ErrPlain, nil},
+		{"[::1%lo]:0", ErrPlain, nil},
+		{"unix:/run/a.sock", ErrPlain, errAddress},
+		{"localhost:80", ErrPlain, errAddress},
+		{"127.0.0.1", ErrPlain, errAddress},
+	} {
+		if plain, with := CheckAddress(c.address, true), CheckAddress(c.address, false); plain != c.plain || with != c.with {
+			t.Errorf("%s: %v in plain text and %v with a certificate, want %v and %v", c.address, plain, with, c.plain, c.with)
+		}
+	}
+}

@@ -14,8 +14,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/api/validity"
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/clock/duration"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -37,12 +39,14 @@ type Member struct {
 // Config is what a site is made of. The networks have the cables as their Source, and nobody else changes these.
 type Config struct {
 	Cables   *fabric.Cables
-	HasPort  func(fabric.End) bool // whether a plug can go there
+	HasPort  func(cable, to fabric.End) bool // whether the plug of the cable from there can go to a port
 	Networks []Member
 	Clock    fabric.Clock // nil for the real one
 	Keep     string       // the file for the next run to go on from, "" for none
 	From     *Kept        // what Resume gave, nil for a site that begins anew
 	Log      *slog.Logger // nil for none
+	Parent   *Parent      // nil for a site that is free
+	Base     clock.Clock  // of this computer, by which a hold ends and a store is tried again. nil for the real one
 }
 
 // Site is safe for concurrent use.
@@ -64,6 +68,8 @@ type Site struct {
 	doubts  validity.Reasons
 	unkept  bool // the last store failed
 
+	holds *driven.Holds
+
 	storing sync.Mutex // held before mu
 	stored  []byte
 }
@@ -73,13 +79,20 @@ func New(ctx context.Context, c Config) *Site {
 	if c.Clock == nil {
 		c.Clock = fabric.Real{}
 	}
+	if c.Base == nil {
+		c.Base = clock.Real()
+	}
 	if c.Log == nil {
 		c.Log = slog.New(slog.DiscardHandler)
 	}
 	s := &Site{Config: c, begun: c.Clock.Now(), turn: make(chan struct{}, 1),
 		log:     eventlog.New(kept, func(e *Event, seq uint64) { e.Seq = seq }),
 		stirred: make(chan struct{}, 1)}
+	s.holds = driven.NewHolds(s.log.Run(), c.Base, s, holdLimit)
 	s.group, s.ctx = held.New(ctx)
+	if c.Parent != nil {
+		c.Parent.heard.Hear() // the networks took their time to begin
+	}
 	s.seen = s.see()
 	if c.From != nil {
 		s.resume(c.From)
@@ -87,6 +100,9 @@ func New(ctx context.Context, c Config) *Site {
 	s.begins()
 	s.store(false)
 	s.group.Go(s.keep)
+	if c.Parent != nil {
+		s.group.Go(func() { c.Parent.heard.Follow(s.ctx, func(bool) { s.glance() }) })
+	}
 	for _, n := range c.Networks {
 		s.group.Go(func() {
 			for {
@@ -120,6 +136,7 @@ func (s *Site) Done() <-chan struct{} { return s.ctx.Done() }
 // Wait is until all that the site runs has ended, and keeps it as ended in order. The networks are not its own to end.
 func (s *Site) Wait() error {
 	s.group.Wait()
+	s.holds.End()
 	err := s.group.Err()
 	if err == nil {
 		s.store(true)
@@ -134,7 +151,7 @@ func (s *Site) glance() {
 	s.look()
 }
 
-// now never goes back, as the clock of a computer may when somebody sets it.
+// now never goes back but by a parent's first line, as the clock of a computer may when somebody sets it.
 func (s *Site) now() time.Time { return s.begun.Add(s.Clock.Now().Sub(s.begun)).Round(0).UTC() }
 
 // Now is the time of the site.
@@ -200,13 +217,6 @@ type FeedAct struct {
 	On   bool   `json:"on" doc:"Whether it is to give power."`
 }
 
-// FaultAct makes a fault in a network, or mends it.
-type FaultAct struct {
-	Network string `json:"network" doc:"The network, by its name."`
-	fabric.Fault
-	On bool `json:"on" doc:"Whether it is to be there."`
-}
-
 // key is what the act is for, as an event has it.
 func (a Act) key() string {
 	switch {
@@ -227,14 +237,7 @@ type Waiting struct {
 	Act
 }
 
-// Entry is a Waiting as a driver has it, by the act's name in the operator API and the body that it takes there.
-type Entry struct {
-	ID   int       `json:"id" doc:"The number to take it back by."`
-	Act  string    `json:"act" doc:"The name of the act."`
-	Body any       `json:"body" doc:"The body of the act."`
-	Due  time.Time `json:"due" doc:"The instant that it is for."`
-}
-
+// entry has the act's name in the operator API, and the body that it takes there.
 func (w Waiting) entry() Entry {
 	e := Entry{ID: w.ID, Due: w.At}
 	switch {
@@ -399,6 +402,9 @@ func (s *Site) known(a Act) error {
 		l != nil && count(l.To != nil, l.Loss != nil, l.Delay != nil) != 1 {
 		return ErrAct
 	}
+	if s.Parent != nil && a.Fault == nil {
+		return ErrDriven
+	}
 	has := s.Cables.Save()
 	link := func(name string) bool {
 		return slices.ContainsFunc(has.Links, func(l fabric.Link) bool { return text(l.A) == name })
@@ -406,7 +412,7 @@ func (s *Site) known(a Act) error {
 	switch {
 	case a.Path != nil && !link(a.Path.Path), a.Link != nil && !link(a.Link.Link):
 		return ErrUnknown
-	case a.Link != nil && a.Link.To != nil && !s.HasPort(end(*a.Link.To)):
+	case a.Link != nil && a.Link.To != nil && !s.HasPort(end(a.Link.Link), end(*a.Link.To)):
 		return ErrUnknown
 	case a.Link != nil && (a.Link.Loss != nil && !(*a.Link.Loss >= 0 && *a.Link.Loss <= 1) ||
 		a.Link.Delay != nil && (a.Link.Delay.Duration < 0 || a.Link.Delay.Duration > maxDelay)):
@@ -509,21 +515,41 @@ func (s *Site) link(name string) fabric.Link {
 	return all[slices.IndexFunc(all, func(l fabric.Link) bool { return text(l.A) == name })]
 }
 
-// settle waits for each network that is up, and for each only so long. One that fails meanwhile is told of by its phase.
+// settle waits for the networks that are up, and for all of them only so long. One that fails meanwhile is told of by its phase.
 func (s *Site) settle() (err error) {
+	for name, late := range s.settled(func(limited context.Context, n Member) bool {
+		n.Settle(limited) //nolint:errcheck // as said
+		return limited.Err() != nil && s.ctx.Err() == nil
+	}) {
+		if late {
+			s.Log.Warn("a network does not say that it has the cables and the power as they are", "network", name)
+			err = ErrNoAnswer
+		}
+	}
+	return err
+}
+
+// settled asks each network that has something to wait for, side by side and under one limit.
+func (s *Site) settled(ask func(context.Context, Member) bool) map[string]bool {
+	limited, cancel := context.WithTimeout(s.ctx, answerLimit)
+	defer cancel()
+	group, limited := held.New(limited)
+	defer group.End()
+	var mu sync.Mutex
+	all := map[string]bool{}
 	for _, n := range s.Networks {
 		if n.Settle == nil {
 			continue
 		}
-		limited, cancel := context.WithTimeout(s.ctx, answerLimit)
-		n.Settle(limited) //nolint:errcheck // as said
-		if limited.Err() != nil && s.ctx.Err() == nil {
-			s.Log.Warn("a network does not say that it has the cables and the power as they are", "network", n.Name)
-			err = ErrNoAnswer
-		}
-		cancel()
+		group.Go(func() {
+			is := ask(limited, n)
+			mu.Lock()
+			defer mu.Unlock()
+			all[n.Name] = is
+		})
 	}
-	return err
+	group.Wait()
+	return all
 }
 
 // Start has a network that failed run again, and is over once it is up. It does nothing for one that is up.
@@ -554,7 +580,8 @@ func (s *Site) Period(name string) (p Period, err error) {
 		p.CannotWait = append(p.CannotWait, text(e))
 	}
 	for _, c := range of.Cables {
-		p.Cables = append(p.Cables, Carried{text(c.From), text(c.To), c.Limit, c.Bytes, c.Packets, c.Share, c.Waited, c.Lost})
+		p.Cables = append(p.Cables, Carried{From: text(c.From), To: text(c.To), Limit: c.Limit, Bytes: c.Bytes,
+			Packets: c.Packets, Share: c.Share, Waited: c.Waited, Lost: c.Lost})
 	}
 	return p, nil
 }
@@ -567,7 +594,9 @@ var reasons = map[error]string{
 	fabric.ErrNoManager: "no-manager", fabric.ErrNoPartition: "no-partition", fabric.ErrNoSwitch: "no-switch",
 	fabric.ErrNoAPI: "no-api", network.ErrDown: "network-down", network.ErrEnding: "not-ended",
 	network.ErrFailed: "not-started",
-	ErrExists:         "exists", ErrNotWritten: "not-written", ErrNoFile: "no-file", ErrSnapshot: "not-snapshot",
+	ErrDriven:         "driven", ErrFree: "free", driven.ErrLine: "bad-body",
+	driven.ErrHeld: driven.Held, driven.ErrNotHeld: driven.NotHeld,
+	ErrExists: "exists", ErrNotWritten: "not-written", ErrNoFile: "no-file", ErrSnapshot: "not-snapshot",
 	ErrVersion: "other-version", ErrOtherSite: "other-site", ErrHalf: HalfRestored,
 }
 

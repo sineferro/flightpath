@@ -4,6 +4,7 @@
 package ether
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/ethernet"
+	"github.com/sineferro/flightpath/internal/gate"
+	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/network"
 )
 
@@ -50,7 +53,10 @@ func New(site network.Site, c Config) (*Network, error) {
 	e := &engine{}
 	n, report := network.New(site, e, nil)
 	e.report, e.site = report, report.Site()
-	e.config = c.engine(e.site.Clock)
+	var err error
+	if e.config, err = c.engine(e.site.Clock); err != nil {
+		return nil, err
+	}
 	e.now.Store(ethernet.New(e.config, e.site.Log))
 	e.listen.Store(new(string))
 	return &Network{n, e}, nil
@@ -74,12 +80,19 @@ func (n *Network) Settle(ctx context.Context) error {
 func (e *engine) Run(ctx context.Context) error {
 	c := e.config
 	c.Trouble, c.Faulty = e.report.Trouble, func(all []fabric.Fault) { e.report.Faults("switches", all) }
+	c.Cut = e.report.Cut
 	f := ethernet.New(c, e.site.Log)
 	e.now.Store(f)
-	return f.Serve(ctx, e.site.Source, func(listen string) {
+	group, ctx := held.New(ctx)
+	defer group.Wait()
+	defer group.End()
+	// The switches follow a plug that is moved, so only a cable of another network is to be told of.
+	group.Go(func() { gate.TellMoved(ctx, e.site.Source, e.site.Log, func(fabric.End) bool { return false }) })
+	err := f.Serve(ctx, e.site.Source, func(listen string) {
 		e.listen.Store(&listen)
 		e.report.Up()
 	})
+	return cmp.Or(group.Err(), err)
 }
 
 func (e *engine) Fail(ctx context.Context, f fabric.Fault) error { return e.now.Load().Fail(ctx, f) }

@@ -126,7 +126,7 @@ func TestEthernet(t *testing.T) {
 
 	d := one(t, "ethernet", "mgmt", text, "--sockets", "host-%n/eth0="+c.dir+"/%n")
 	d.start()
-	if b, err := os.ReadFile(d.at["mgmt"].Neighbours); err != nil || !strings.Contains(string(b), `"mgmt-leaf-1/swp9"`) {
+	if b, err := os.ReadFile(d.at["mgmt"].Ethernet.Neighbours); err != nil || !strings.Contains(string(b), `"mgmt-leaf-1/swp9"`) {
 		t.Errorf("the neighbours are %s, %v", b, err)
 	}
 	c.told("1", "host-1/eth0")
@@ -149,7 +149,7 @@ func TestACardSeesItsLink(t *testing.T) {
 	t.Parallel()
 	d := drive(t, true)
 	stop := d.start()
-	dir := filepath.Join(filepath.Dir(d.at["mgmt"].Neighbours), "sockets")
+	dir := filepath.Join(filepath.Dir(d.at["mgmt"].Ethernet.Neighbours), "sockets")
 	snapshot := filepath.Join(t.TempDir(), "snapshot")
 	sees := func(what string, first, second bool) {
 		t.Helper()
@@ -199,7 +199,7 @@ func TestACardSeesItsLink(t *testing.T) {
 func TestAnEthernetHasItsOwnPortsAlone(t *testing.T) {
 	d := drive(t, false)
 	defer d.start()()
-	all, err := os.ReadDir(filepath.Join(filepath.Dir(d.at["mgmt"].Neighbours), "sockets"))
+	all, err := os.ReadDir(filepath.Join(filepath.Dir(d.at["mgmt"].Ethernet.Neighbours), "sockets"))
 	var names []string
 	for _, e := range all {
 		names = append(names, e.Name())
@@ -259,7 +259,7 @@ func TestEthernetPorts(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	joined, ports := new(await.Output), new(strings.Builder)
 	over := make(chan exitcode.Code, 1)
-	go func() { over <- run(ctx, append(rack, "--to", d.at["mgmt"].Listen), ports, joined) }()
+	go func() { over <- run(ctx, append(rack, "--to", d.at["mgmt"].Ethernet.Listen), ports, joined) }()
 	joined.Await(t, `joined" port=node-3/eth0`) // the last of them, as they are in the order of the command line
 	c.send("1", "to the rack")
 	c.told("2", "to the rack")

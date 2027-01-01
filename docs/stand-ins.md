@@ -9,6 +9,7 @@ flightpath assumes something. This page lists these assumptions.
 |---|---|
 | Which switch is the primary | The one that `--primary` names, for the whole run. The others serve nothing |
 | A plug that is moved to another port of the same network | The link is down until the plug is back, and the log says so once |
+| A plug that is moved to a switch port of another network | Its own network has no link there. The other logs once that a cable is in its port that its file does not name, and nothing goes over it |
 | When NMX-C answers | As soon as the primary has power. It needs no time to boot, and every change is done at once |
 | Location of a GPU or a compute node (`loc`) | It is never given |
 | `gpu_id` of a GPU, `partition_type` and `num_allocated_multicast_groups` of a partition | They are never given. NVIDIA's mock gives the first two: the number of the GPU's module, and that GPUs are named by their fabric ids |
@@ -36,6 +37,7 @@ flightpath assumes something. This page lists these assumptions.
 | A guest with cards that is reset or hangs, or whose QEMU ends | Nothing changes on the fabric. The links stay active until the host has no power or the cable is out. On a real fabric the card itself answers for its port, so a guest that hangs changes nothing there either. A reset is thought to take the link down until the card has started again, but that is not shown |
 | `LinkDownedCounter` | With ibsim's patches, both ends count 1 for each cable that goes out and each loss of power. A cable that is out when flightpath starts counts 1 too, as ibsim begins with all links up. A card that was without power keeps its counters. A real one is thought to begin at 0 |
 | A plug that is moved to another port of the same network | The link is down until the plug is back, and the log says so once |
+| A plug that is moved to a switch port of another network | Its own network has no link there. The other logs once that a cable is in its port that its file does not name, and nothing goes over it |
 | Speed of a cable | There is none, unless `--cable-limit` sets one. That has nothing to do with the rate that the file and the ports have |
 | The buffers of a cable with a limit | 128 KiB for each direction and one lane, shared by all ports that send to it. Real switches have a buffer for each lane, of a size that few makers publish |
 | Who goes next on a cable with a limit | The ports in take turns, packet by packet. Real switches weigh lanes and have more ways |
@@ -70,10 +72,14 @@ flightpath assumes something. This page lists these assumptions.
 | How a fabric finds its ways | At once, and by the shortest. A real one needs a moment, and a routing protocol that is not here |
 | A broadcast over a cable with loss | Each host's copy is lost by itself. In a real fabric all hosts behind the cable lose the same frame |
 | What a cable with loss shows | The frames are gone, and no counter says so, neither the guest's card's nor one of flightpath's. A real bad cable mostly shows as frames with a wrong checksum at the receiver |
+| A plug that is moved to a switch port of another Ethernet | A real switch would pass the host's frames. Here the host's port stays a port of its own network, so nothing goes over it, and the other network only logs it |
 | Where an address is | All switches learn it at once, from its first frame, as they have one table. Real ones each learn by themselves, or tell each other by a protocol |
 | Which of several ways a frame takes | The two MAC addresses choose it, and nothing else. Real switches mostly take IP addresses and ports into account too, so there two flows between the same hosts may go different ways |
 | A flood of broadcasts | 1000 a second from a port are passed on. Real switches have a limit that somebody sets, or none |
 | How long an address lives, and how many a port has | 300 s and 1024 |
 | LLDP of a switch | When it speaks and what it says. The address is made from the switch's name: `02` and five bytes of its SHA-256. A real switch says more |
 | A switch that gets power | It passes frames and speaks LLDP at once. It needs no time to boot |
+| A fabric that is split over processes, with many cables out | Nothing that came down from the spine goes up again, as in a real fabric with a routing protocol for data centres. A network in one process uses any way that there is |
+| How a part of a split fabric learns that a trunk failed | The process at the other end says so, or is silent for 4 s. A real port sees the light go out, and its routing protocol has timers of its own |
+| A host that moves to another pod of a split fabric without a word | Other pods send to where it was until it speaks, or for 300 s. Within one process its old place is forgotten with the cable |
 | Speed of a cable | There is none. A cable is as fast as the computer |

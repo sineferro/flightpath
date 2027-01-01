@@ -44,8 +44,8 @@ func TestImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	var line struct{ Networks map[string]site.At }
-	if err := json.NewDecoder(out).Decode(&line); err != nil || line.Networks["ib"].Environment["SIM_HOST"] == "" ||
-		len(line.Networks["ib"].GUIDs) != cards {
+	if err := json.NewDecoder(out).Decode(&line); err != nil || line.Networks["ib"].InfiniBand.Environment["SIM_HOST"] == "" ||
+		len(line.Networks["ib"].InfiniBand.GUIDs) != cards {
 		t.Errorf("it is ready with %v, %v", line, err)
 	}
 	cmd.Process.Signal(syscall.SIGTERM)

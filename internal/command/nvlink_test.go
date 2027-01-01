@@ -39,7 +39,7 @@ func (d *domain) start() {
 	d.driven.start()
 	atOnce := grpc.ConnectParams{Backoff: backoff.Config{BaseDelay: time.Millisecond, MaxDelay: time.Millisecond},
 		MinConnectTimeout: time.Minute} // or the delay is all the time that a busy computer has to connect
-	conn, err := grpc.NewClient(d.at["nvl"].NMXC, grpc.WithTransportCredentials(insecure.NewCredentials()),
+	conn, err := grpc.NewClient(d.at["nvl"].NVLink.NMXC, grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithConnectParams(atOnce))
 	if err != nil {
 		d.Fatal(err)
@@ -57,7 +57,7 @@ func (d *domain) noPower() {
 		d.Error("a connection outlives the power")
 	}
 	for {
-		c, err := net.Dial("tcp", d.at["nvl"].NMXC)
+		c, err := net.Dial("tcp", d.at["nvl"].NVLink.NMXC)
 		if err != nil {
 			return
 		}

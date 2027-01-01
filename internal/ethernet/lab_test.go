@@ -124,10 +124,12 @@ func patterns(t testing.TB, texts ...string) (all []Pattern) {
 	return all
 }
 
-func newLab(t *testing.T, cables ...string) *lab {
+func newLab(t *testing.T, cables ...string) *lab { return newPart(t, nil, cables...) }
+
+func newPart(t *testing.T, split *Split, cables ...string) *lab {
 	l := &lab{T: t, cards: map[string]*card{}, none: map[string]bool{}, over: make(chan error, 1),
 		src: &site{state: fabric.State{Links: cabled(cables...)}, changed: make(chan struct{})}}
-	l.f = New(Config{Dir: t.TempDir(), Taps: patterns(t, "host-%n/eth%c=x"), Seed: 1},
+	l.f = New(Config{Dir: t.TempDir(), Taps: patterns(t, "host-%n/eth%c=x"), Seed: 1, Split: split},
 		slog.New(slog.NewTextHandler(&l.log, nil)))
 	remote, err := ParseRemote("rack-%n/eth%c")
 	if err != nil {

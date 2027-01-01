@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 )
 
 const (
+	maxPast  = 8               // runs of flightpath that are over and remembered
 	dialTime = 2 * time.Second // for the name of flightpath's address
 
 	answers  = "flightpath answers"
@@ -79,6 +81,8 @@ type Carrier struct {
 type carried struct {
 	name    string
 	open    func() (conn, error)
+	inside  bool   // it is a part of this program, and always there
+	seen    func() // of one that is, for each word of flightpath
 	problem string // that was told, while the port is to be open and cannot be
 	told    tunnel.Status
 
@@ -86,8 +90,20 @@ type carried struct {
 	number uint32 // of the last frame. The reader of a port that was closed may still count as that of the next does
 	wire   *wire  // nil while the port has no link, or is not to be had
 	status tunnel.Status
-	by     uint64 // the run of flightpath that has it
+	by     uint64   // the run of flightpath that has it
+	past   []uint64 // those before, whose datagrams may still come
 	parts  tunnel.Frames
+}
+
+// CanDial says whether a text has the form of where a Carrier can send to: a host, and a port that is not 0. Nothing is looked
+// up but the name of the port.
+func CanDial(ctx context.Context, to string) bool {
+	host, port, err := net.SplitHostPort(to)
+	if err != nil || host == "" {
+		return false
+	}
+	n, err := net.DefaultResolver.LookupPort(ctx, "udp", port)
+	return err == nil && n != 0
 }
 
 // NewCarrier is one that Serve runs. To is the host and the port where the Fabric listens. The name of a host is looked up again
@@ -117,6 +133,12 @@ func NewCarrier(to string, ports []Port, log *slog.Logger) (*Carrier, error) {
 	return c, nil
 }
 
+// carry has it carry what is no port of a host, but frames of this program of any length that the tunnel has.
+func (c *Carrier) carry(at fabric.End, seen func(), open func() (conn, error)) {
+	p := &carried{name: at.Enclosure + "/" + at.Port, open: open, seen: seen, inside: true}
+	c.ports, c.known[tunnel.ID(p.name)] = append(c.ports, p), p
+}
+
 // Serve carries frames until ctx ends. Began is called once, when all ports are seen to be there. One that is not to be had by
 // then is an error. A port is open while flightpath says that it has a link, by which its card sees that. One that ends is
 // logged, and opened again when it can be. Flightpath may be there or not at any time.
@@ -139,6 +161,9 @@ func (c *Carrier) Serve(ctx context.Context, began func()) error {
 	}()
 	var missing []error
 	for _, p := range c.ports {
+		if p.inside {
+			continue
+		}
 		if local, err := p.open(); err != nil {
 			missing = append(missing, fmt.Errorf("%s: %w", p.name, err))
 		} else {
@@ -170,7 +195,11 @@ func (c *Carrier) join(p *carried) error {
 	if err != nil {
 		return err
 	}
-	w := newWire(local, c.group)
+	of := newWire
+	if p.inside {
+		of = newTrunkWire
+	}
+	w := of(local, c.group)
 	c.mu.Lock()
 	p.wire = w
 	c.mu.Unlock()
@@ -181,6 +210,9 @@ func (c *Carrier) join(p *carried) error {
 // read takes the frames of a port until there are no more.
 func (c *Carrier) read(p *carried, w *wire) {
 	b := make([]byte, maxFrame+1) // a longer frame is cut to that, which the Fabric does not take
+	if p.inside {
+		b = make([]byte, tunnel.MaxFrame)
+	}
 	for {
 		n, err := w.Read(b)
 		if err != nil {
@@ -315,14 +347,20 @@ func (c *Carrier) take(b []byte) {
 	}
 	p := c.known[in.Port]
 	switch {
-	case p == nil:
+	case p == nil || slices.Contains(p.past, in.Run):
 	case in.Kind == tunnel.Answer:
 		if c.heard = true; c.told != answers {
 			c.told = answers
 			c.log.Info(answers)
 		}
 		if p.by != in.Run {
+			if p.past = append(p.past, p.by); len(p.past) > maxPast {
+				p.past = p.past[1:]
+			}
 			p.by, p.parts = in.Run, tunnel.Frames{}
+		}
+		if p.inside && in.Status == tunnel.Joined {
+			p.seen()
 		}
 		if p.status != in.Status {
 			p.status = in.Status
@@ -332,6 +370,9 @@ func (c *Carrier) take(b []byte) {
 			}
 		}
 	case in.Kind == tunnel.Part && p.by == in.Run && p.wire != nil:
+		if c.heard = true; p.inside {
+			p.seen()
+		}
 		if frame := p.parts.Add(in); frame != nil {
 			p.wire.send(frame)
 		}

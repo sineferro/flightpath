@@ -79,7 +79,8 @@ func TestEverySettingIsAnOption(t *testing.T) {
 		noOption []string // the names of GPUs, which here are those of the file
 		noneSaid []string // which such a program knows by itself
 	}{
-		site.Ethernet:   {cmd: ethernetCommand(), of: reflect.TypeFor[ether.Settings]()},
+		site.Ethernet: {cmd: ethernetCommand(), of: reflect.TypeFor[ether.Settings](),
+			noOption: []string{"spine"}}, // it is of the pods that a file of networks has
 		site.InfiniBand: {cmd: infinibandCommand(), of: reflect.TypeFor[ib.Settings]()},
 		site.NVLink: {nvlinkCommand(), reflect.TypeFor[nvlink.Settings](), []string{"gpuPort", "gpuProcessor"},
 			[]string{"bmcs"}},

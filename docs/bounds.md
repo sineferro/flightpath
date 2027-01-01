@@ -15,6 +15,7 @@ figure is given as two bounds, or is an error that says it is too large.
 | What | Limit | Constant | Past it |
 |---|---|---|---|
 | The file of a network | 16 MiB | `cabling.MaxBytes` | Refused. `flightpath make` writes none that is larger |
+| A file of networks, of `--networks` | 1 MiB | `command.maxNetworks` | Refused |
 | A snapshot, and what a run keeps for the next | 1 GiB | `site.maxSnapshot` | Refused, and nothing changes. Flightpath writes none that is larger |
 | Cables in the file of a network | 2097152 | `cabling.maxCables` | Refused |
 | A line of a routes file | 4 KiB | `routes.maxLine` | Refused |
@@ -35,6 +36,12 @@ figure is given as two bounds, or is an error that says it is too large.
 |---|---|---|---|
 | The header of a request | 10 s, and 64 KiB | those of libhootl's httpserver package | The connection is closed, or the request is refused |
 | The body of a request | 64 KiB for the operator API, 1 MiB for UFM's, 30 s for both | `ufm.maxBody`, `ufm.bodyIn`, and for the operator API those of libhootl's operator package | Refused |
+| The facts of a parent, by `facts/set` | 32 MiB, and 131072 cables | `api.factsBody` | Refused |
+| A snapshot in a request of `restore` or `restore/check` | 64 MiB | `api.restoreBody` | Refused. Use a file |
+| A hold of `networks/hold` | 30 s | `site.holdLimit` | It ends |
+| A question in GraphQL | 16 fields deep, 30000 things visited, 1000 fields named, 16 operations and fragments | those of libhootl's gqlguard package | Refused, `too-deep` or `too-much` |
+| An answer to a question | 8 MiB, by 16 bytes for each field and those of its texts | `graph.maxAnswer` | Refused, `too-much` |
+| A file of a certificate or of its key | 1 MiB | those of libhootl's tlscert and tlsfiles packages | Refused at the start, and later the last good one stays |
 | A token, and its file | At least 16 characters for the operator API, 1 for UFM's, and 64 KiB for either file | those of libhootl's secret package | Refused at the start |
 | A connection without a request | 30 s | that of libhootl's httpserver package | It is closed |
 | Connections to one API | 64 | that of libhootl's httpserver package | More wait until one closes |
@@ -57,6 +64,13 @@ figure is given as two bounds, or is an error that says it is too large.
 | Switches' ports of `--remote`: a datagram, a name, frames in parts of one port | 1232 bytes, 512 bytes, 16 | `tunnel.MaxSize`, `MaxName`, `slots` | Dropped. An older frame in parts gives way to a newer one |
 | Silence of the program at such a port | 6 s | `ethernet.silence` | Another may take the port |
 | Programs that lost such a port, for each port, and refused names that the log has | 64, 1024 | `ethernet.maxLost`, `maxRefused` | The first are forgotten all at once. More names are not logged |
+| Silence of another part of a split network, before its trunks have no carrier | 4 s, and it is looked at each second | `ethernet.trunkSilence` | They are down until it is heard again |
+| Frames that wait for another part, and as many of it. A frame for all takes one place for each part, and one more for each delayed trunk or each datagram that its list of switches fills | 4096 | `ethernet.trunkWaiting` | More are lost |
+| Places beside those for what parts say of their trunks | 64 | `ethernet.trunkStates` | More are lost, and said again in a second |
+| Frames a second of a pod that the spine spreads to all | 1000 for each of its hosts' ports and an uplink | `ethernet.maxFlooded` | More are lost |
+| A network that is split | 76936 switches and cables between them, together, as what a part says of them has to fit a frame of the tunnel: `tunnel.MaxFrame` | | Refused |
+| Addresses behind a switch of another part | 1024 for each of its hosts' cables | `ethernet.maxStations` | Frames for the others go to all ports |
+| Earlier runs of flightpath that a port or a pod remembers | 8 | `ethernet.maxPast` | The first is forgotten |
 | Addresses that are known at a port | 1024, each for 300 s | `ethernet.maxStations`, `ethernet.stationLife` | Frames for the others go to all ports |
 
 ## InfiniBand
@@ -114,8 +128,10 @@ an error:
 
 ## What has no limit
 
-- **Files of flightpath's own and of credentials** are read whole: the partitions in `--dir`, what OpenSM writes there,
-  certificates, keys, and the file of `--bmcs`. Whoever can write them is trusted.
+- **Files of flightpath's own and of the BMCs** are read whole: the partitions in `--dir`, what OpenSM writes there, and the
+  file of `--bmcs`. Whoever can write them is trusted.
+- **The networks of one `serve`** are as many as its files name. Each InfiniBand runs an ibsim and an OpenSM of its own, and
+  the limits of InfiniBand below are those of each.
 - **Acts that wait** are as many as were given, and all of them are written again at each change.
 - **The partitions of an NVLink domain**, and their names but for the size of a request. Each change writes all of them again.
 - **Connections** to the operator API and to NMX-C, as many as the system gives.

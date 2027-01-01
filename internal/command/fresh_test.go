@@ -120,7 +120,8 @@ func TestFreshErasesItsOwn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		links, _ := wire([]wired{w})
+		w.ofNetwork = c.ofNetwork
+		links, _, _ := wire([]wired{w})
 		cables, err := fabric.NewCables(links)
 		if err != nil {
 			t.Fatal(err)

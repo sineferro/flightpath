@@ -9,6 +9,8 @@ import (
 	"crypto/tls"
 	"errors"
 
+	"github.com/sineferro/libhootl/net/tlsfiles"
+
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/gate"
 	"github.com/sineferro/flightpath/internal/held"
@@ -58,10 +60,11 @@ type DataPort struct {
 
 // UFM is the API by which others manage the partitions.
 type UFM struct {
-	Address      string            // host:port, of loopback where there is no certificate. The port 0 is settled once
-	Token        string            // that a client gives
-	Version      string            // of UFM, to be told
-	Certificates []tls.Certificate // none for plain text
+	Address string // host:port, of loopback where there is no certificate. The port 0 is settled once
+	Token   string // that a client gives
+	Version string // of UFM, to be told
+	// Certificate names the files of the API's certificate, none for plain text. They are read again as they are renewed.
+	Certificate tlsfiles.Files
 }
 
 // Network is a network.Network, and what InfiniBand alone has. It owns the partitions.
@@ -107,11 +110,15 @@ func Open(ctx context.Context, site network.Site, c Config) (*Network, error) {
 	e := &engine{}
 	e.gate = gate.New(func(all []fabric.Fault) { e.report.Faults("ufm", all) })
 	var err error
+	var secured *tls.Config
 	if u := c.UFM; u != nil {
 		if u.Token == "" {
 			return nil, errToken
 		}
-		if e.address, err = gate.Settle(ctx, u.Address, len(u.Certificates) == 0); err != nil {
+		if secured, err = gate.TLS(u.Certificate, site.Log); err != nil {
+			return nil, err
+		}
+		if e.address, err = gate.Settle(u.Address, secured == nil); err != nil {
 			return nil, err
 		}
 	}
@@ -126,7 +133,7 @@ func Open(ctx context.Context, site network.Site, c Config) (*Network, error) {
 	e.report, e.site = report, report.Site()
 	if u := c.UFM; u != nil {
 		e.api = &ufm.Server{Site: e.site.Source, Manager: e.fabric.Manager.Enclosure, Fabric: e.fabric, Partitions: e.partitions,
-			Token: u.Token, Certificates: u.Certificates, Version: u.Version, Log: e.site.Log}
+			Token: u.Token, TLS: secured, Version: u.Version, Log: e.site.Log}
 	}
 	return &Network{n, e}, nil
 }

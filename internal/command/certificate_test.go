@@ -3,6 +3,7 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/cli/exitcode"
+	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -111,7 +113,7 @@ func TestServeWithTLS(t *testing.T) {
 						return &tls.Certificate{Certificate: [][]byte{with.Raw}, PrivateKey: with.private}, nil
 					}
 				}
-				conn, err := grpc.NewClient(d.at["nvl"].NMXC, grpc.WithTransportCredentials(credentials.NewTLS(config)))
+				conn, err := grpc.NewClient(d.at["nvl"].NVLink.NMXC, grpc.WithTransportCredentials(credentials.NewTLS(config)))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -125,9 +127,66 @@ func TestServeWithTLS(t *testing.T) {
 	}
 }
 
+// shows is the certificate that the server at an address shows now.
+func shows(t *testing.T, at string, ca *issued) []byte {
+	t.Helper()
+	config := &tls.Config{RootCAs: x509.NewCertPool(), NextProtos: []string{"h2"}}
+	config.RootCAs.AddCert(ca.Certificate)
+	c, err := (&tls.Dialer{Config: config}).DialContext(standin.Context(t), "tcp", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	return c.(*tls.Conn).ConnectionState().PeerCertificates[0].Raw
+}
+
+// renew has by's certificate and key be in the files of at.
+func renew(t *testing.T, at, by *issued) {
+	t.Helper()
+	for to, from := range map[string]string{at.cert: by.cert, at.key: by.key} {
+		b, err := os.ReadFile(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(to, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestARenewedCertificate(t *testing.T) {
+	ca, at := authority(t), isolate.Loopback()
+	template := x509.Certificate{IPAddresses: []net.IP{netip.MustParseAddrPort(at).Addr().AsSlice()},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	first, second, third := issue(t, ca, template), issue(t, ca, template), issue(t, ca, template)
+	served := issue(t, ca, template)
+	renew(t, served, first)
+	d := one(t, "nvlink", "nvl", threeHosts("nvl", "NVLink", 2), "--nmxc-listen", at,
+		"--nmxc-cert", served.cert, "--nmxc-key", served.key)
+	log := new(await.Output)
+	d.log = log
+	d.start()
+	if !bytes.Equal(shows(t, d.at["nvl"].NVLink.NMXC, ca), first.Raw) {
+		t.Fatal("it does not show the certificate of the file")
+	}
+	renew(t, served, second)
+	if !bytes.Equal(shows(t, d.at["nvl"].NVLink.NMXC, ca), second.Raw) {
+		t.Error("a renewed certificate is not read")
+	}
+	renew(t, served, third)
+	if err := os.Chmod(served.key, 0o644); err != nil { //nolint:gosec // which is the case
+		t.Fatal(err)
+	}
+	if !bytes.Equal(shows(t, d.at["nvl"].NVLink.NMXC, ca), second.Raw) {
+		t.Error("a key that others can read is taken when it is renewed")
+	}
+	log.Await(t, "the last one stays")
+}
+
 func TestCertificateFiles(t *testing.T) {
 	good, other := issue(t, nil, x509.Certificate{}), issue(t, nil, x509.Certificate{})
 	old := issue(t, nil, x509.Certificate{NotAfter: time.Now().Add(-time.Hour)})
+	early := issue(t, nil, x509.Certificate{NotBefore: time.Now().Add(time.Hour), NotAfter: time.Now().Add(2 * time.Hour)})
 	const nowhere = "/nowhere/pem"
 	broken := pemFile(t, "CERTIFICATE", []byte("not one"))
 	bundle := filepath.Join(t.TempDir(), "bundle")
@@ -152,13 +211,14 @@ func TestCertificateFiles(t *testing.T) {
 		{"", "", good.cert, "", "--nmxc-client-ca: it is for a server that has a certificate"},
 		{nowhere, good.key, "", nowhere, "no such file"},
 		{broken, good.key, "", broken, "a certificate in"},
-		{good.key, good.key, "", good.key, "no certificate"},
+		{good.key, good.key, "", good.key, "no PEM certificate"},
 		{old.cert, old.key, "", old.cert, "expired"},
+		{early.cert, early.key, "", early.cert, "not valid before"},
 		{good.cert, nowhere, "", nowhere, "no such file"},
 		{good.cert, other.key, "", other.key, "does not match"},
 		{good.cert, good.key, nowhere, nowhere, "no such file"},
 		{good.cert, good.key, broken, broken, "a certificate in"},
-		{good.cert, good.key, good.key, good.key, "no certificate"},
+		{good.cert, good.key, good.key, good.key, "no PEM certificate"},
 		{good.cert, good.key, bundle, bundle, "expired"},
 	} {
 		line := args[:len(args):len(args)]

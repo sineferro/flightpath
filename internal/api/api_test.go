@@ -30,7 +30,7 @@ func (idle) Fail(context.Context, fabric.Fault) error { return nil }
 func (idle) Mend(context.Context, fabric.Fault) error { return nil }
 
 // begin serves a site of one cable, which has the ports that hasPort says.
-func begin(t *testing.T, hasPort func(fabric.End) bool) (api string, s *site.Site, over chan error, end func()) {
+func begin(t *testing.T, hasPort func(_, _ fabric.End) bool) (api string, s *site.Site, over chan error, end func()) {
 	t.Helper()
 	host, leaf := fabric.End{Enclosure: "host-1", Port: "eth0"}, fabric.End{Enclosure: "leaf-1", Port: "swp1"}
 	cables, err := fabric.NewCables([]fabric.Link{{A: host, B: leaf, Up: true}})
@@ -54,7 +54,7 @@ func begin(t *testing.T, hasPort func(fabric.End) bool) (api string, s *site.Sit
 
 func served(t *testing.T) (call func(token, method, path, body string) (int, string)) {
 	t.Helper()
-	api, s, over, end := begin(t, func(e fabric.End) bool { return e.Enclosure == "leaf-1" })
+	api, s, over, end := begin(t, func(_, e fabric.End) bool { return e.Enclosure == "leaf-1" })
 	t.Cleanup(func() {
 		end()
 		if err := await.Within(t, over, "its end"); err != nil {
@@ -93,7 +93,7 @@ func served(t *testing.T) (call func(token, method, path, body string) (int, str
 
 // It ends the API, whose error it is. Net/http by itself would log it and go on.
 func TestAPanicInACall(t *testing.T) {
-	api, s, over, end := begin(t, func(fabric.End) bool { panic("what it was") })
+	api, s, over, end := begin(t, func(_, _ fabric.End) bool { panic("what it was") })
 	defer func() { end(); s.Wait() }()
 	r, err := http.NewRequestWithContext(standin.Context(t), http.MethodPost, api+"/v0/facts/link",
 		strings.NewReader(`{"link": "host-1/eth0", "to": "leaf-1/swp2"}`))
@@ -137,5 +137,55 @@ func TestRefusals(t *testing.T) {
 	if code, body := call(right, "POST", "/v0/facts/feed", `{"feed": "leaf-1", "on": true}`); code != 200 ||
 		!strings.HasPrefix(body, `{"at":`) {
 		t.Errorf("an act that did not wait: %d %s", code, body)
+	}
+}
+
+// A state has so many cables at most, and a snapshot that goes with a call so many bytes of a body.
+func TestTheCaps(t *testing.T) {
+	call := served(t)
+	facts := func(links int) string {
+		all := strings.Repeat(`{"a":"","b":"","out":true},`, links)
+		return `{"number":1,"state":{"links":[` + strings.TrimSuffix(all, ",") + `],"enclosures":{}}}`
+	}
+	snapshot := func(size int) string {
+		body := `{"snapshot":"` + strings.Repeat("A", (size-16)/4*4) + `"}`
+		return body + strings.Repeat(" ", size-len(body))
+	}
+	for _, c := range []struct {
+		what, path, body string
+		code             int
+		reason           string
+	}{
+		{"131072 cables", "/v0/facts/set", facts(131072), 409, "free"},
+		{"131073 cables", "/v0/facts/set", facts(131073), 400, "bad-body"},
+		{"64 MiB of a snapshot", "/v0/restore/check", snapshot(64 << 20), 400, "not-snapshot"},
+		{"a byte more", "/v0/restore/check", snapshot(64<<20 + 1), 413, "too-large"},
+	} {
+		if code, body := call(right, "POST", c.path, c.body); code != c.code || !strings.Contains(body, `"`+c.reason+`"`) {
+			t.Errorf("%s: %d %.200s, want %d %s", c.what, code, body, c.code, c.reason)
+		}
+	}
+}
+
+func TestQuestions(t *testing.T) {
+	call := served(t)
+	deep := "{switches " + strings.Repeat("{ports {enclosure ", 9) + "{name}" + strings.Repeat("}}", 9) + "}"
+	for _, c := range []struct {
+		question string
+		code     int
+		has      string
+	}{
+		{`{"query": "{links {a {name} b {name} up}}"}`, 200, `{"data":{"links":[{"a":{"name":"host-1/eth0"},`},
+		{`{"query": "{links {nothing}}"}`, 400, `"reason":"bad-question","errors":[{"message":`},
+		{`{"query": "` + deep + `"}`, 400, `"reason":"too-deep","errors":[{"message":`},
+		{`{"ask": 1}`, 400, `"reason":"bad-body"`},
+	} {
+		if code, body := call(right, "POST", "/v0/graphql", c.question); code != c.code || !strings.Contains(body, c.has) {
+			t.Errorf("%s: %d %s", c.question, code, body)
+		}
+	}
+	if _, body := call(right, "POST", "/v0/graphql", `{"query": "{faults {kind}}"}`); !strings.Contains(body, `"extensions":`+
+		`{"run":"`) || !strings.Contains(body, `"now":"2`) || !strings.Contains(body, `"seq":0}`) {
+		t.Error("the moment is not told:", body)
 	}
 }

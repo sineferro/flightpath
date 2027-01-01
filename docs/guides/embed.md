@@ -15,13 +15,16 @@ These packages are for others, and all else is under `internal/`. The first five
 
 | Package | |
 |---|---|
-| `fabric` | `State`, `Link` and `Source`, which say what cables there are and what has power, `Cables` and `Board`, two ready ones, `Fault`, and `Clock` |
+| `fabric` | `State`, `Link` and `Source`, which say what cables there are and what has power, `Cables` and `Board`, two ready ones, `Pods`, which say how [a network is split](split.md), `Fault`, and `Clock` |
 | `network` | `Site`, which is what every network is given, and `Network`, which is one that is started, fails alone, and is told of |
 | `network/ether` | The Ethernet switches. No outside program |
 | `network/ib` | InfiniBand by ibsim and OpenSM, the partitions, and UFM's API. Linux only, and you bring the two programs |
 | `network/nvlink` | The NVLink domain of a rack as NMX-C. The only one that brings gRPC into your program |
 | `nmxc/gpuid` | Where the ids of GPUs are read: a BMC, or the file of them |
 | `api` | The OpenAPI document of `flightpath serve` |
+| `fabricapi` | The bodies of that API, and a client for a program that drives a run |
+| `fabricapi/fabrictest` | Tests that hold a server of that API to what a program may rely on |
+| `fabricapi/fake` | A second server of it, which keeps cables and power and carries nothing, for your tests |
 
 For a program that is to be used as `flightpath` is, [libhootl](https://github.com/sineferro/libhootl) has `operator`, `program`
 and `yamlfile`: an operator API, a command line and YAML files that people write. They were packages of this module.
@@ -59,11 +62,17 @@ without a look at any file, for a program that prepares settings for another com
 NMX-C and UFM's API listen only while their enclosure has power. With port 0, the default, another program may get the port while
 they do not, and the network fails: [choose one of your own](nvlink.md#what-it-serves) where you switch power.
 
-`Cables` holds the cables and the power, where nothing else in your program does. `Plug` has a cable in or out, `Move` puts a plug
-in another port, `Impair` has it lose or delay what goes over it, and `Power` switches an enclosure. A repeat changes nothing, and
-a refusal is a fixed error. In its `State` a cable that is in and has no power at an end is down like one that is out; `Save`
-tells the two apart, and `Restore` has all of it be as `Save` gave it. Where your program has them already, show them by a
-`Board`, which is given a whole new `State` each time, or by a `Source` of your own.
+`Cables` holds the cables and the power, where nothing else in your program does. `Plug` has a cable in or out, `Move` puts a
+plug in another port, `Impair` has it lose or delay what goes over it, and `Power` switches an enclosure. A repeat changes
+nothing, and a refusal is a fixed error. In its `State` a cable that is in and has no power at an end is down like one that is
+out, and so is one that is `Misplaced`, whose plug is moved to where its network does not have it. `Save` tells these from one
+that is out, and `Restore` has all of it be as `Save` gave it. Where your program has them already, show them by a `Board`,
+which is given a whole new `State` each time, or by a `Source` of your own.
+
+Each network runs the cables of its `Source`, all of them. So with several of a kind each needs a `Source` with its own cables
+alone: `Cables.Part` is one, of the cables that you pick, which changes only when one of these does. You say which ports are
+those of the network's switches, and whether it follows a plug that is moved among these, as an Ethernet does. A plug that is
+moved into a switch port of another part is gone from its own network, and is in `State.Strays` of the other, which logs it.
 
 A `State` has every cable, also those that are out, and every enclosure that one ends at. For InfiniBand the set of cables is that
 of `ib.Open`, for as long as the network is there: another set makes it fail. With a `Board`, `Up` is yours to work out: the cable

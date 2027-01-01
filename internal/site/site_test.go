@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/clock/duration"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -131,7 +132,8 @@ func try(t *testing.T, test func(*lab)) {
 		}
 		synctest.Wait()
 		ctx, cancel := context.WithCancel(t.Context())
-		l.Site = New(ctx, Config{Cables: cables, Clock: l.clock, HasPort: func(e fabric.End) bool { return e.Enclosure == "s" },
+		l.Site = New(ctx, Config{Cables: cables, Clock: l.clock,
+			HasPort: func(_, e fabric.End) bool { return e.Enclosure == "s" },
 			Networks: []Member{{Name: "n", Kind: Ethernet, Network: n, At: func() At { return At{} },
 				Settle: func(ctx context.Context) error {
 					if l.stuck {
@@ -273,7 +275,7 @@ func TestAnActIsInTheScheduleUntilItIsOver(t *testing.T) {
 func TestAnActThatTheEndCutsShortStaysInTheSchedule(t *testing.T) {
 	try(t, func(l *lab) {
 		l.engine.silent = true
-		id := l.in(time.Second, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, true}})
+		id := l.in(time.Second, faultOf(fabric.APIDown, true))
 		l.advance(time.Second)
 		l.group.End()
 		synctest.Wait()
@@ -295,9 +297,10 @@ func TestSchedule(t *testing.T) {
 				l.Fatal(id)
 			}
 		}
-		want := []Entry{{1, "facts-path", &PathAct{"a/1", true}, now.Add(time.Hour)}, {2, "facts-link", &link,
-			now.Add(2 * time.Hour)},
-			{3, "facts-feed", &feed, now.Add(3 * time.Hour)}, {4, "networks-fault", &fault, now.Add(4 * time.Hour)}}
+		want := []Entry{{ID: 1, Act: "facts-path", Body: &PathAct{"a/1", true}, Due: now.Add(time.Hour)},
+			{ID: 2, Act: "facts-link", Body: &link, Due: now.Add(2 * time.Hour)},
+			{ID: 3, Act: "facts-feed", Body: &feed, Due: now.Add(3 * time.Hour)},
+			{ID: 4, Act: "networks-fault", Body: &fault, Due: now.Add(4 * time.Hour)}}
 		if at, got := l.Schedule(); !at.Equal(now) || !reflect.DeepEqual(got, want) {
 			l.Errorf("at %v there wait %+v, want %+v", at, got, want)
 		}
@@ -386,7 +389,7 @@ func TestASnapshotHoldsWhatNetworksOwn(t *testing.T) {
 	n, _ := network.New(network.Site{Source: cables}, &engine{}, k)
 	t.Cleanup(func() { n.Close(context.Background()) })
 	s := New(t.Context(), Config{Cables: cables, Networks: []Member{{Name: "n", Network: n, At: func() At { return At{} }}}})
-	if _, err := s.Snapshot(filepath.Join(t.TempDir(), "s")); err != nil || k.held {
+	if _, err := s.Snapshot(filepath.Join(t.TempDir(), "s"), ""); err != nil || k.held {
 		t.Error("it is held still, or", err)
 	}
 }
@@ -401,8 +404,9 @@ func TestWhyALinkIsDown(t *testing.T) {
 			}
 		}
 		is := l.State().Facts
-		want := []Link{{A: "a/1", B: "s/1", Path: "a/1", To: "s/3", Why: []Cause{{Cause: PathOut}, {"s", NoPower}}},
-			{A: "b/1", B: "s/2", Path: "b/1", Why: []Cause{{"b", NoPower}, {"s", NoPower}}}}
+		want := []Link{{A: "a/1", B: "s/1", Path: "a/1", To: "s/3", Why: []Cause{{Cause: PathOut},
+			{Enclosure: "s", Cause: NoPower}}},
+			{A: "b/1", B: "s/2", Path: "b/1", Why: []Cause{{Enclosure: "b", Cause: NoPower}, {Enclosure: "s", Cause: NoPower}}}}
 		if !reflect.DeepEqual(is.Links, want) || !is.Paths["a/1"].Out || is.Paths["b/1"].Out || is.Feeds["b"].On ||
 			!is.Feeds["a"].On {
 			l.Errorf("%+v", is)
@@ -493,7 +497,7 @@ func TestTrouble(t *testing.T) {
 func TestANetworkThatDoesNotAnswer(t *testing.T) {
 	try(t, func(l *lab) {
 		l.engine.silent = true
-		a := Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.SwitchStop, Of: "s"}, true}}
+		a := Act{Fault: &FaultAct{Network: "n", Fault: fabric.Fault{Kind: fabric.SwitchStop, Of: "s"}, On: true}}
 		if _, _, err := l.Do(time.Time{}, a); err != ErrNoAnswer {
 			l.Error(err)
 		}
@@ -522,7 +526,7 @@ func TestANetworkThatDoesNotSettle(t *testing.T) {
 			l.Error("the act took", took)
 		}
 		file := filepath.Join(l.TempDir(), "snap")
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Error("a snapshot after it:", err)
 		}
 		if _, err := l.Restore(file); err != ErrHalf {
@@ -580,7 +584,7 @@ func TestNumbersGoOnAfterARestore(t *testing.T) {
 		for range 3 {
 			l.in(time.Hour, out("a/1", true))
 		}
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Error(err)
 		}
 	})
@@ -609,14 +613,14 @@ func TestOldEventsAreDropped(t *testing.T) {
 
 func TestARestoreThatIsHalfDone(t *testing.T) {
 	try(t, func(l *lab) {
-		if _, _, err := l.Do(time.Time{}, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, true}}); err != nil {
+		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, true)); err != nil {
 			l.Fatal(err)
 		}
 		file := filepath.Join(l.TempDir(), "s")
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Fatal(err)
 		}
-		if _, _, err := l.Do(time.Time{}, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, false}}); err != nil {
+		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, false)); err != nil {
 			l.Fatal(err)
 		}
 		before := l.State().Seq
@@ -650,7 +654,7 @@ func TestDoubtsAreSaved(t *testing.T) {
 			l.Fatal(err)
 		}
 		file := filepath.Join(l.TempDir(), "s")
-		if taken, err := l.Snapshot(file); err != nil || !slices.Equal(taken.Doubts, []string{NetworkFailed}) {
+		if taken, err := l.Snapshot(file, ""); err != nil || !slices.Equal(taken.Doubts, []string{NetworkFailed}) {
 			l.Error(taken, err)
 		}
 		if why := l.Accept(l.State().Seq); len(why) > 0 {
@@ -665,9 +669,46 @@ func TestDoubtsAreSaved(t *testing.T) {
 	})
 }
 
+// A cable whose other end another program has is in here, and has no carrier if that says so. Each reason is told.
+func TestALinkWithoutACarrier(t *testing.T) {
+	try(t, func(l *lab) {
+		at := l.State()
+		a := at.Facts.Links[0].A
+		for _, c := range []struct {
+			cut map[fabric.End]string
+			why []Cause
+		}{
+			{map[fabric.End]string{end(a): "no link"}, []Cause{{Cause: NoCarrier, Value: "no link"}}},
+			{map[fabric.End]string{end(a): "silent"}, []Cause{{Cause: NoCarrier, Value: "silent"}}},
+			{nil, nil},
+		} {
+			l.engine.Cut(c.cut)
+			synctest.Wait()
+			changes, err := l.Changes(t.Context(), eventlog.Query{After: at.Seq, Max: 10})
+			if err != nil || len(changes.Events) != 1 {
+				t.Fatalf("%v: %+v, %v", c.cut, changes.Events, err)
+			}
+			at = l.State()
+			is, e := at.Facts.Links[0], changes.Events[0]
+			if is.Up != (c.cut == nil) || !slices.Equal(is.Why, c.why) || at.Facts.Paths[a].Out {
+				t.Errorf("%v: %+v", c.cut, is)
+			}
+			if e.Key != "link/"+a || (e.Value == "up") != is.Up || e.Carrier != c.cut[end(a)] {
+				t.Errorf("%v: %+v", c.cut, e)
+			}
+		}
+		l.engine.Cut(map[fabric.End]string{end(a): "silent"})
+		l.engine.end <- errors.New("broken")
+		synctest.Wait()
+		if is := l.State().Facts.Links[0]; len(is.Why) != 0 {
+			t.Errorf("of a network that failed: %+v", is)
+		}
+	})
+}
+
 func TestKindsHaveTexts(t *testing.T) {
 	want := []string{Accepted, CutShort, Dropped, NewRun, Resumed, Fact, HalfRestored, NetworkFailed, NetworkFault,
-		NetworkRefused, NetworkTrouble, Phase, Refused, Restored}
+		NetworkRefused, NetworkTrouble, NoParent, Phase, Refused, Restored}
 	slices.Sort(want)
 	if got := slices.Sorted(maps.Keys(Kinds)); !slices.Equal(got, want) {
 		t.Error(got)
@@ -692,7 +733,8 @@ func TestPeriod(t *testing.T) {
 			}
 			return of, nil
 		}
-		want := Period{2, fabric.NotKept, .3, []string{"late"}, []string{"a/1"}, []Carried{{"a/1", "s/1", 1, 2, 3, .4, .5, 6}}}
+		want := Period{Seconds: 2, Verdict: fabric.NotKept, Spoiled: .3, Because: []string{"late"}, CannotWait: []string{"a/1"},
+			Cables: []Carried{{From: "a/1", To: "s/1", Limit: 1, Bytes: 2, Packets: 3, Share: .4, Waited: .5, Lost: 6}}}
 		if got, err := l.Period("n"); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("it is %+v, %v", got, err)
 		}
@@ -701,4 +743,8 @@ func TestPeriod(t *testing.T) {
 			t.Errorf("of one that is down it is %+v, %v", got, err)
 		}
 	})
+}
+
+func faultOf(kind fabric.Kind, on bool) Act {
+	return Act{Fault: &FaultAct{Network: "n", Fault: fabric.Fault{Kind: kind}, On: on}}
 }

@@ -62,7 +62,7 @@ func TestKeptBeforeTheAnswer(t *testing.T) {
 			}
 		}
 		file := filepath.Join(l.TempDir(), "s")
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Fatal(err)
 		}
 		id := l.in(time.Hour, out("b/1", true))
@@ -90,7 +90,7 @@ func TestKeptBeforeTheAnswer(t *testing.T) {
 	})
 }
 
-// A run that cannot keep what it is says so, and tries until it can.
+// A run that cannot keep what it is says so, and tries until it can, also while the site's time stands.
 func TestItIsNotKept(t *testing.T) {
 	try(t, func(l *lab) {
 		dir := filepath.Join(l.TempDir(), "later")
@@ -105,7 +105,8 @@ func TestItIsNotKept(t *testing.T) {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			l.Fatal(err)
 		}
-		l.advance(keepAgain)
+		time.Sleep(keepAgain) // of this computer
+		synctest.Wait()
 		if s := l.State(); len(s.Why) > 0 {
 			l.Error("with one it is", s.Why)
 		}

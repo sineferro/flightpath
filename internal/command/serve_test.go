@@ -67,7 +67,7 @@ func TestWire(t *testing.T) {
 	}
 	all := []wired{nvlink}
 	names := func(all []wired) (got []string) {
-		links, ports := wire(all)
+		links, ports, _ := wire(all)
 		for _, l := range links {
 			if !l.Up || !ports[l.A] || !ports[l.B] {
 				t.Errorf("%+v is out, or at no port", l)
@@ -94,7 +94,7 @@ func TestWire(t *testing.T) {
 	if got := names(append(all, eth)); !reflect.DeepEqual(got, both) {
 		t.Errorf("%q, want %q", got, both)
 	}
-	if _, ports := wire(all); len(ports) != 7 || !ports[fabric.End{Enclosure: "nvl-sw", Port: "p4"}] {
+	if _, ports, _ := wire(all); len(ports) != 7 || !ports[fabric.End{Enclosure: "nvl-sw", Port: "p4"}] {
 		t.Error("the ports are", ports)
 	}
 }
@@ -488,7 +488,7 @@ func TestServeNVLinkWithTLS(t *testing.T) {
 		}
 	}
 	at := func() (nvl object) { return d.status()["networks"].(object)["nvl"].(object) }
-	address := at()["nmxc"].(string)
+	address := at()["nvlink"].(object)["nmxc"].(string)
 	c, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
@@ -507,4 +507,18 @@ func TestServeNVLinkWithTLS(t *testing.T) {
 	d.after(0, "the end of the fault", func(e object) bool {
 		return e["key"] == "nvl/api-down" && e["value"] == "off"
 	})
+}
+
+func TestTheGraphCanBeOff(t *testing.T) {
+	const question = `{"query": "{faults {kind}}"}`
+	d := drive(t, true)
+	stop := d.start()
+	if code, answer := d.call("POST", "/v0/graphql", question); code != 200 {
+		t.Error("it is on if not said:", code, answer)
+	}
+	stop()
+	d.args = append(d.args, "--graphql=false")
+	defer d.start()()
+	d.refused("POST", "/v0/graphql", question, 404, "graphql-off")
+	d.refused("GET", "/v0/graphql?query=%7Bfaults%7Bkind%7D%7D", "", 404, "graphql-off")
 }

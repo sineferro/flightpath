@@ -18,6 +18,7 @@ type Cables struct {
 	mu    sync.Mutex
 	links []Link // Up is whether a cable is in
 	power map[string]Enclosure
+	parts []*part
 }
 
 // Why an act on Cables is refused.
@@ -45,8 +46,107 @@ func NewCables(links []Link) (*Cables, error) {
 	return c, nil
 }
 
-// State is a Source's. A cable is up while it is in, and the enclosures where its plugs are have power.
+// State is a Source's. A cable is up while it is in, the enclosures where its plugs are have power, and it is not Misplaced.
 func (c *Cables) State() (State, <-chan struct{}) { return c.board.State() }
+
+// Portion is the cables and the switches of one network of several.
+type Portion struct {
+	Cable func(Link) bool // whether a link, as it was made, is of it
+	Port  func(End) bool  // whether a port is one of its switches'
+	// Follows is whether a cable whose plug is moved within the portion is up all the same, as in an Ethernet.
+	Follows bool
+	// Stays is the cables whose plugs it does not follow though Follows is set, nil for none. The trunks of a network that
+	// is split by Pods are such, as the other part has them where they were.
+	Stays func(Link) bool
+}
+
+// Part is a Source of a portion of the cables, with the enclosures that their plugs are at and are meant for. Its state is
+// another only when one of these is, so that what runs over it is not told of others.
+//
+// A cable whose plug is moved to a port of another part's is gone from its own: it is not up, and has no To there. The other has
+// it in Strays.
+func (c *Cables) Part(of Portion) Source {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := &part{Portion: of}
+	for i, l := range c.links {
+		if of.Cable(l) {
+			p.links = append(p.links, i)
+		}
+	}
+	c.parts = append(c.parts, p)
+	p.Board = NewBoard(State{})
+	c.changed() // the ports of this part may be where a plug of another already is
+	return p
+}
+
+type part struct {
+	*Board
+	Portion
+	links []int // by their place in Cables
+	shown State // Cables.mu is held
+}
+
+// elsewhere says whether the plug of a link is in a port of another part's than p. It requires c.mu.
+func (c *Cables) elsewhere(p *part, l Link) bool {
+	return l.Moved() && !p.Port(l.To) && slices.ContainsFunc(c.parts, func(other *part) bool { return other.Port(l.To) })
+}
+
+// Misplaced says whether the plug of a cable is moved to where no network has the cable up: to another part's port, or to any
+// where its own does not follow it.
+func (c *Cables) Misplaced(l Link) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.misplaced(slices.IndexFunc(c.links, func(o Link) bool { return o.A == l.A }), l)
+}
+
+// misplaced is of the cable at a place. It requires c.mu.
+func (c *Cables) misplaced(at int, l Link) bool {
+	return l.Moved() && slices.ContainsFunc(c.parts, func(p *part) bool {
+		return slices.Contains(p.links, at) && (!p.Follows || p.Stays != nil && p.Stays(l) || c.elsewhere(p, l))
+	})
+}
+
+// show is the state of a part. It requires c.mu.
+func (c *Cables) show(p *part, all State) State {
+	s := State{Links: make([]Link, len(p.links)), Enclosures: map[string]Enclosure{}}
+	for i, at := range p.links {
+		l := all.Links[at]
+		if c.elsewhere(p, l) {
+			l.To = End{}
+		}
+		s.Links[i] = l
+		for _, name := range []string{l.A.Enclosure, l.B.Enclosure, l.To.Enclosure} {
+			if e, there := all.Enclosures[name]; there {
+				s.Enclosures[name] = e
+			}
+		}
+	}
+	for at, l := range all.Links {
+		if l.Moved() && p.Port(l.To) && !slices.Contains(p.links, at) {
+			s.Strays = append(s.Strays, l)
+		}
+	}
+	return s
+}
+
+// changed requires c.mu. The parts have the state before an act returns, as the whole has it.
+func (c *Cables) changed() {
+	all := c.now()
+	c.board.Set(all)
+	c.tell(all)
+}
+
+// tell requires c.mu.
+func (c *Cables) tell(all State) {
+	for _, p := range c.parts {
+		if is := c.show(p, all); !slices.Equal(is.Links, p.shown.Links) || !slices.Equal(is.Strays, p.shown.Strays) ||
+			!maps.Equal(is.Enclosures, p.shown.Enclosures) {
+			p.shown = is
+			p.Set(is)
+		}
+	}
+}
 
 // Plug has the cable of a port be in, or out.
 func (c *Cables) Plug(at End, in bool) error {
@@ -82,7 +182,46 @@ func (c *Cables) Power(enclosure string, on bool) error {
 		e.Run.Life++
 	}
 	c.power[enclosure] = e
-	c.board.Set(c.now())
+	c.changed()
+	return nil
+}
+
+// Set has all the cables and the power be as said, at one instant: each of them, with its lives. Up of a link is whether its
+// cable is in, whatever comes of that.
+func (c *Cables) Set(links []Link, enclosures map[string]Enclosure) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(links) != len(c.links) || len(enclosures) != len(c.power) {
+		return ErrOther
+	}
+	for name := range enclosures {
+		if _, there := c.power[name]; !there {
+			return ErrOther
+		}
+	}
+	given := map[[2]End]Link{}
+	for _, l := range links {
+		if l.To == l.B {
+			l.To = End{}
+		}
+		given[[2]End{l.A, l.B}] = l
+	}
+	next := make([]Link, len(c.links))
+	for i, had := range c.links {
+		l, there := given[[2]End{had.A, had.B}]
+		if !there {
+			return ErrOther
+		}
+		next[i] = l
+	}
+	if err := c.check(next); err != nil {
+		return err
+	}
+	if slices.Equal(c.links, next) && maps.Equal(c.power, enclosures) {
+		return nil
+	}
+	c.links, c.power = next, maps.Clone(enclosures)
+	c.changed()
 	return nil
 }
 
@@ -131,7 +270,7 @@ func (c *Cables) Restore(s Saved) error {
 		return nil
 	}
 	c.links, c.power = slices.Clone(s.Links), power
-	c.board.Set(c.now())
+	c.changed()
 	return nil
 }
 
@@ -150,7 +289,7 @@ func (c *Cables) change(at End, f func(*Link)) error {
 		return err
 	}
 	c.links = next
-	c.board.Set(c.now())
+	c.changed()
 	return nil
 }
 
@@ -191,7 +330,7 @@ func (c *Cables) now() State {
 	s := State{Links: slices.Clone(c.links), Enclosures: maps.Clone(c.power)}
 	for i, l := range s.Links {
 		at := l.plugs()
-		s.Links[i].Up = l.Up && c.power[at[0].Enclosure].Powered && c.power[at[1].Enclosure].Powered
+		s.Links[i].Up = l.Up && c.power[at[0].Enclosure].Powered && c.power[at[1].Enclosure].Powered && !c.misplaced(i, l)
 	}
 	return s
 }

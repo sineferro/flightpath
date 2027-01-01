@@ -6,15 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
 
@@ -54,26 +50,13 @@ func ethernetOptions(c *ether.Settings, cmd *cobra.Command) {
 	fl.Uint64Var(&c.Seed, "seed", 0, "what the frames that a cable loses are picked by. The same number picks the same")
 }
 
-// ownSockets are the sockets that each host's port of the network's own file has where nothing is said. The network's source has
-// the cables of the other files too, whose hosts' ports have other names.
-func (w wired) ownSockets(dir string) (all []string, err error) {
-	dir = filepath.Join(dir, "sockets")
-	if strings.Contains(dir, "%") {
-		return nil, usage("--dir has a % in it: say where the hosts' sockets are by --sockets, or give another directory")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, exitcode.Usage.Of(err)
-	}
-	for _, port := range w.hostPorts() {
-		all = append(all, "%h/"+port+"="+dir+"/%h-"+port)
-	}
-	return all, nil
-}
-
 var letter = regexp.MustCompile("%[a-z]") // of an option, for any text without a slash
 
 // checkPorts refuses an option that names no host's port with a cable, before anything is erased or started.
 func (w wired) checkPorts(options []string) error {
+	if w.whole != nil { // the options may be of any part
+		w.Design = w.whole
+	}
 	hosts, name := map[string]bool{}, w.PortNames()
 	for _, h := range w.Hosts {
 		hosts[h.Name] = true
@@ -125,9 +108,7 @@ A tap or a socket is open while flightpath says that its port has a link, by whi
 	cmd.MarkFlagsOneRequired("tap", "sockets")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		program.OutliveReaders()
-		host, port, err := net.SplitHostPort(to)
-		if n, unknown := net.DefaultResolver.LookupPort(cmd.Context(), "udp", port); err != nil || host == "" || unknown != nil ||
-			n == 0 {
+		if !ethernet.CanDial(cmd.Context(), to) {
 			return usage("--to is HOST:PORT")
 		}
 		var ports []ethernet.Port

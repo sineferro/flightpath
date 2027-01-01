@@ -6,13 +6,14 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/sineferro/libhootl/files/secret"
+	"github.com/sineferro/libhootl/net/tlsfiles"
 
-	"github.com/sineferro/flightpath/internal/credentials"
 	"github.com/sineferro/flightpath/internal/gate"
 	"github.com/sineferro/flightpath/internal/infiniband"
 	"github.com/sineferro/flightpath/network"
@@ -161,16 +162,33 @@ func (s UFMSettings) config(dir string) (*UFM, error) {
 		return nil, &network.SettingError{Setting: "ufm." + setting, Err: err}
 	}
 	u := &UFM{Address: cmp.Or(s.Listen, DefaultUFMListen), Version: cmp.Or(s.Version, DefaultUFMVersion)}
-	key := network.Path(dir, s.Key)
-	err := secret.Files{TakeOpen: s.InsecureFiles}.Check(key)
-	if errors.Is(err, secret.ErrOpen) {
-		return wrong("key", err)
+	if s.Cert != "" {
+		u.Certificate = tlsfiles.Files{Cert: network.Path(dir, s.Cert), Key: network.Path(dir, s.Key), Insecure: s.InsecureFiles}
+		// A key that is open is said first, whatever else is wrong.
+		if err := (secret.Files{TakeOpen: s.InsecureFiles}).Check(u.Certificate.Key); errors.Is(err, secret.ErrOpen) {
+			return wrong("key", err)
+		}
+		if _, err := gate.TLS(u.Certificate, slog.New(slog.DiscardHandler)); err != nil {
+			return wrong("cert", err)
+		}
 	}
-	if u.Certificates, err = credentials.KeyPair(network.Path(dir, s.Cert), key); err != nil {
-		return wrong("cert", err)
-	}
-	if u.Token, err = credentials.Token(network.Path(dir, s.TokenFile), s.InsecureFiles); err != nil {
+	var err error
+	if u.Token, err = token(network.Path(dir, s.TokenFile), s.InsecureFiles); err != nil {
 		return wrong("tokenFile", err)
 	}
 	return u, nil
+}
+
+// token reads the file of a token that others gave out, so it may be shorter than one of this program's. The file is closed to
+// others, or insecure takes it all the same.
+func token(file string, insecure bool) (string, error) {
+	b, err := secret.Files{TakeOpen: insecure}.Read(file, secret.MaxFile)
+	if err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(string(b))
+	if text == "" {
+		return "", fmt.Errorf("there is no token in %s", file)
+	}
+	return text, nil
 }

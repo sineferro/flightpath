@@ -49,6 +49,7 @@ type driven struct {
 	ready   ready                // the line that the program printed
 	at      map[string]site.At   // of the networks, by that line
 	pid     int                  // of the program as it was started last
+	joins   func()               // waits, once it has begun, until it is as a suite needs it. It may be nil
 	end     func(syscall.Signal) // the same
 }
 
@@ -746,7 +747,7 @@ func aSnapshotIsAnInstant(d *driven) {
 		now := d.status()
 		for _, s := range []object{saved, now} {
 			for _, n := range s["networks"].(object) {
-				for _, at := range []string{"nmxc", "ufm", "listen", "neighbours", "environment", "guids"} {
+				for _, at := range []string{"ethernet", "infiniband", "nvlink"} {
 					delete(n.(object), at) // which is of the process
 				}
 			}

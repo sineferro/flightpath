@@ -6,11 +6,14 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/files/secret"
+	"github.com/sineferro/libhootl/net/tlscert"
+	"github.com/sineferro/libhootl/net/tlsfiles"
 
-	"github.com/sineferro/flightpath/internal/credentials"
 	"github.com/sineferro/flightpath/internal/gate"
 	"github.com/sineferro/flightpath/network"
 )
@@ -93,15 +96,23 @@ func (s Settings) Config(dir string) (c Config, err error) {
 	if c, err = s.plain(); err != nil {
 		return Config{}, err
 	}
-	key := network.Path(dir, s.NMXC.Key)
-	if err := (secret.Files{TakeOpen: s.NMXC.InsecureFiles}).Check(key); errors.Is(err, secret.ErrOpen) {
+	if s.NMXC.Cert == "" {
+		return c, nil
+	}
+	c.Certificate = tlsfiles.Files{Cert: network.Path(dir, s.NMXC.Cert), Key: network.Path(dir, s.NMXC.Key),
+		Insecure: s.NMXC.InsecureFiles}
+	// A key that is open is said first, whatever else is wrong.
+	if err := (secret.Files{TakeOpen: s.NMXC.InsecureFiles}).Check(c.Certificate.Key); errors.Is(err, secret.ErrOpen) {
 		return wrong("nmxc.key", err)
 	}
-	if c.Certificates, err = credentials.KeyPair(network.Path(dir, s.NMXC.Cert), key); err != nil {
+	if _, err := gate.TLS(c.Certificate, slog.New(slog.DiscardHandler)); err != nil {
 		return wrong("nmxc.cert", err)
 	}
-	if c.Clients, err = credentials.Clients(network.Path(dir, s.NMXC.ClientCA)); err != nil {
-		return wrong("nmxc.clientCA", err)
+	// The CA is looked at by itself, so that what is wrong in it is not laid to the certificate.
+	if c.Certificate.ClientCA = network.Path(dir, s.NMXC.ClientCA); c.Certificate.ClientCA != "" {
+		if _, _, err := tlscert.Read(c.Certificate.ClientCA, clock.Real().Now()); err != nil {
+			return wrong("nmxc.clientCA", err)
+		}
 	}
 	return c, nil
 }

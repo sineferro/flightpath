@@ -3,6 +3,7 @@
 package ether
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -18,6 +19,7 @@ type Settings struct {
 	UDP          []string `yaml:"udp"`          // with host:port
 	Remote       []string `yaml:"remote"`       // each ENCLOSURE/PORT
 	RemoteListen string   `yaml:"remoteListen"` // the UDP address for those
+	Spine        string   `yaml:"spine"`        // HOST:PORT, by which the pods of a split network reach the spine
 	Uplink       string   `yaml:"uplink"`       // SWITCH/PORT=TAP
 	Seed         uint64   `yaml:"seed"`
 }
@@ -25,7 +27,7 @@ type Settings struct {
 // Config is what the settings say, but for Dir. A relative path of a socket is of dir, or of the directory of the process where
 // that is "". An error is a *network.SettingError.
 func (s Settings) Config(dir string) (c Config, err error) {
-	c = Config{Listen: s.RemoteListen, Seed: s.Seed}
+	c = Config{Listen: s.RemoteListen, Seed: s.Seed, Spine: s.Spine}
 	for _, ports := range []struct {
 		name  string
 		texts []string
@@ -47,10 +49,14 @@ func (s Settings) Config(dir string) (c Config, err error) {
 		}
 	}
 	switch {
+	case s.Spine != "" && !ethernet.CanDial(context.Background(), s.Spine):
+		return c, &network.SettingError{Setting: "spine", Err: errors.New("it is HOST:PORT")}
 	case len(s.Remote) > 0 && s.RemoteListen == "":
 		return c, &network.SettingError{Setting: "remoteListen", Err: errors.New("the ports of remote need it")}
-	case len(s.Remote) == 0 && s.RemoteListen != "":
-		return c, &network.SettingError{Setting: "remoteListen", Err: errors.New("it is for the ports of remote")}
+	case len(s.Remote) == 0 && s.Spine == "" && s.RemoteListen != "":
+		return c, &network.SettingError{Setting: "remoteListen", Err: errors.New("it is for the ports of remote, and for spine")}
+	case s.Spine != "" && s.RemoteListen == "":
+		return c, &network.SettingError{Setting: "remoteListen", Err: errors.New("the pods come to it, where spine leads")}
 	case s.Uplink != "":
 		u, err := ethernet.ParseUplink(s.Uplink)
 		if err != nil {

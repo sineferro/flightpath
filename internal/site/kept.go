@@ -146,5 +146,5 @@ func (s *Site) retry() <-chan time.Time {
 	if !s.unkept {
 		return nil
 	}
-	return s.Clock.After(keepAgain)
+	return s.Base.After(keepAgain) // the time of the site may stand
 }

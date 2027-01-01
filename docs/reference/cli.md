@@ -146,11 +146,14 @@ Flags:
       --cert string                   the file of the certificate of the operator API, PEM, with those that lead to its root
       --client-ca string              the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
+      --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
+      --graphql[=true|false]          answer questions in GraphQL about what hangs on what (default true)
   -h, --help[=true|false]             help for ethernet
       --insecure-files[=true|false]   take the files of tokens, keys and the BMCs even if their group or others can read or write them
       --key string                    the file of the certificate's key, PEM
       --listen string                 the address of the operator API: IP:PORT, or unix:/path for a socket of mode 0600. Without a certificate IP is of loopback, as the API is in plain text then (default "127.0.0.1:0")
+      --no-parent-after duration      with --driven: how long the parent may be silent before the status has no-parent (default 10s)
       --remote stringArray            ENCLOSURE/PORT: a host's port that flightpath ethernet-ports has elsewhere
       --remote-listen string          HOST:PORT: the UDP address for the ports of --remote, as :8433
       --seed uint                     what the frames that a cable loses are picked by. The same number picks the same
@@ -222,13 +225,16 @@ Flags:
       --data-listen string            HOST:PORT: the address, UDP over IPv4, that the cards of --data-port send to
       --data-port stringArray         ENCLOSURE/PORT[=GUID]: an adapter's port that a card of a guest is at, and sends data from. Without its GUID it has one that is made of its name
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
+      --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
+      --graphql[=true|false]          answer questions in GraphQL about what hangs on what (default true)
   -h, --help[=true|false]             help for infiniband
       --ibsim string                  the program ibsim (required)
       --insecure-files[=true|false]   take the files of tokens, keys and the BMCs even if their group or others can read or write them
       --key string                    the file of the certificate's key, PEM
       --listen string                 the address of the operator API: IP:PORT, or unix:/path for a socket of mode 0600. Without a certificate IP is of loopback, as the API is in plain text then (default "127.0.0.1:0")
       --manager string                the adapter's port that OpenSM is at, enclosure/port (default the first that has a cable)
+      --no-parent-after duration      with --driven: how long the parent may be silent before the status has no-parent (default 10s)
       --opensm string                 the program opensm (required)
       --qos[=true|false]              OpenSM's option qos, which some routing engines need against deadlocks
       --routes[=true|false]           write the topology and OpenSM's tables into the directory routes of the network, whenever OpenSM has set them
@@ -332,7 +338,9 @@ Flags:
       --cert string                   the file of the certificate of the operator API, PEM, with those that lead to its root
       --client-ca string              the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
+      --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
+      --graphql[=true|false]          answer questions in GraphQL about what hangs on what (default true)
   -h, --help[=true|false]             help for nvlink
       --insecure-files[=true|false]   take the files of tokens, keys and the BMCs even if their group or others can read or write them
       --key string                    the file of the certificate's key, PEM
@@ -342,6 +350,7 @@ Flags:
       --nmxc-client-ca string         the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
       --nmxc-key string               the file of the certificate's key, PEM
       --nmxc-listen string            the address of NMX-C, IP:PORT. It is of loopback where there is no certificate, as it is in plain text then (default "127.0.0.1:0")
+      --no-parent-after duration      with --driven: how long the parent may be silent before the status has no-parent (default 10s)
       --primary string                the primary switch of the NVLink domain (default the first that has a cable)
       --token-file string             the file of the operator API's token, mode 0600, which is made if it is not there (default token in --dir)
 ```
@@ -381,7 +390,26 @@ everywhere, and the next one with the same --dir goes on from what the last one 
 
 A file is one that flightpath make writes. The network has the name of the file, and its technology says what it is:
 "Ethernet 100" and the like are Ethernet, NVLink is NVLink, and all others are InfiniBand. There may be one of each. A
-host that is in several files is one host, and a switch has a name that no other file has.
+host that is in several files is one host, a port has one cable in all of them, and a switch has a name that no other
+file has.
+
+For several networks of a kind give a file of networks by --networks instead, and no options of a kind. It names each
+network, with its file and its settings, which have the names of the keys that parliament takes:
+
+  apiVersion: flightpath/v0
+  kind: Networks
+  networks:
+    mgmt: {file: mgmt.yaml}
+    storage: {file: storage.yaml, ethernet: {uplink: storage-leaf-1/swp9=tap0, seed: 7}}
+
+The key of an option is its name without what is said of its kind, as ufm.listen for --ufm-listen. Lists are of several, as
+sockets and data.ports, and bmcs is under nvlink. A relative path is of the directory of the file.
+
+A site whose file has pods can run in several processes, each with the same files and one --part: the name of a pod, which has
+the switches that the file names and their hosts, or spine for what is in no pod. Each Ethernet needs remoteListen, the UDP
+address of the spine's process, and spine, by which the pods reach it. Without --part all of it runs here.
+
+  pods: {p1: [leaf-1, leaf-2], p2: [leaf-3, leaf-4]}
 
 All names are those of the files, as host-1/eth0. What is at the hosts' Ethernet ports is said as in flightpath ethernet.
 If nothing is said each has a pair of sockets, sockets/HOST-PORT.sw and .vm in the directory of the network. An option of a kind
@@ -399,7 +427,7 @@ Exit codes:
   10  a network did not come up, or what serves it ended by itself
 
 Usage:
-  flightpath serve FILE... [flags]
+  flightpath serve {FILE... | --networks FILE} [flags]
 
 Flags:
       --bmcs string                   the file of the BMCs that tell the GPUs' ids, which nobody else can read. Without it they have none, their health is unknown, and no partition can have them
@@ -409,7 +437,9 @@ Flags:
       --data-listen string            HOST:PORT: the address, UDP over IPv4, that the cards of --data-port send to
       --data-port stringArray         ENCLOSURE/PORT[=GUID]: an adapter's port that a card of a guest is at, and sends data from. Without its GUID it has one that is made of its name
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
+      --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
+      --graphql[=true|false]          answer questions in GraphQL about what hangs on what (default true)
   -h, --help[=true|false]             help for serve
       --ibsim string                  the program ibsim (required for InfiniBand)
       --insecure-files[=true|false]   take the files of tokens, keys and the BMCs even if their group or others can read or write them
@@ -417,11 +447,14 @@ Flags:
       --listen string                 the address of the operator API: IP:PORT, or unix:/path for a socket of mode 0600. Without a certificate IP is of loopback, as the API is in plain text then (default "127.0.0.1:0")
       --manager string                the adapter's port that OpenSM is at, enclosure/port (default the first that has a cable)
       --multicast-groups uint32       how many multicast groups the partitions may be given in all, 0 for no limit
+      --networks string               a file that names the networks, with the file and the settings of each, instead of FILE
       --nmxc-cert string              the file of the certificate of NMX-C, PEM, with those that lead to its root
       --nmxc-client-ca string         the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
       --nmxc-key string               the file of the certificate's key, PEM
       --nmxc-listen string            the address of NMX-C, IP:PORT. It is of loopback where there is no certificate, as it is in plain text then (default "127.0.0.1:0")
+      --no-parent-after duration      with --driven: how long the parent may be silent before the status has no-parent (default 10s)
       --opensm string                 the program opensm (required for InfiniBand)
+      --part string                   run one part of the networks of --networks: a pod by its name there, or spine for what is in no pod
       --primary string                the primary switch of the NVLink domain (default the first that has a cable)
       --qos[=true|false]              OpenSM's option qos, which some routing engines need against deadlocks
       --remote stringArray            ENCLOSURE/PORT: a host's port that flightpath ethernet-ports has elsewhere

@@ -16,7 +16,9 @@ Kubernetes gives a Secret. Flightpath refuses it with exit code 4 otherwise: `ch
 [embeds a network](guides/embed.md) by its `Settings` has this check for the token of UFM's API and the keys of UFM's API and
 NMX-C, and turns it off by `InsecureFiles` there. The file of the BMCs is its own to check.
 
-The files of the operator API are read again while it runs, so whoever can write them decides who has the API from then on.
+The files of the operator API, and the certificates of NMX-C and UFM's API with their keys and CA, are read again while it
+runs, so whoever can write them decides who has the API from then on. A renewed key that others can read is refused too, and the
+last good one stays.
 
 ## Threat model
 
@@ -44,7 +46,8 @@ The files of the operator API are read again while it runs, so whoever can write
   of `--dir` does not cover them. Whoever is on the computer, in the same network namespace, can speak to ibsim as OpenSM and the
   cards do, and change or end the simulated fabric. A container with a network of its own keeps others out.
 - **Ports for frames and packets have no login.** `--udp`, `--remote-listen` and `--data-listen` take frames from
-  whoever reaches them. Keep them on a network of the lab.
+  whoever reaches them. Keep them on a network of the lab. The parts of [a split Ethernet](guides/split.md#who-can-join) come to
+  `remoteListen` too, and whoever claims to be a pod there has all frames of its trunks.
 - **A port can be taken by another program while it is closed.** NMX-C and UFM's API close theirs while their machine has no
   power, and all do between two runs. Another user of the computer may then listen there, and a client that does not check a
   certificate gives them its token. `--listen unix:PATH`, in a directory that only you can write, avoids this for the operator

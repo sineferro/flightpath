@@ -148,8 +148,9 @@ grpcurl -cacert ca.crt -cert client.crt -key client.key -import-path flightpath/
   127.0.0.1:9370 nmx_c.NMX_Controller/GetGpuInfoList
 ```
 
-For a new certificate start flightpath again. It keeps the partitions, and clients connect again. A connection that is open
-outlives its certificate.
+A renewed certificate, key or CA is used from the next connection on, without a restart: replace the files, each in one step.
+Where the new ones cannot be used, as a key that others can read, the last good ones stay and the log says so. A connection that
+is open keeps the certificate that it began with.
 
 ### infra-controller as the client
 

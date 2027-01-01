@@ -71,6 +71,15 @@ func TestTheSiteHasATimeOfItsOwn(t *testing.T) {
 		if len(card.out) != 1 {
 			t.Errorf("a second of the site has %d frames of LLDP", len(card.out))
 		}
+		// A parent may set the time far from where it was, and no second of what was passed over is made good.
+		for _, jump := range []time.Duration{time.Hour, -2 * time.Hour} {
+			c.now = c.now.Add(jump)
+			c.due <- c.now
+			synctest.Wait()
+			if d := <-c.asked; d != time.Second {
+				t.Error("after a jump of", jump, "the next second takes", d)
+			}
+		}
 		l.stop()
 	})
 }

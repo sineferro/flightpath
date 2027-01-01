@@ -32,7 +32,7 @@ func TestASnapshotWithAnActThatIsDue(t *testing.T) {
 		file := filepath.Join(l.TempDir(), "s")
 		wrote := make(chan error, 1)
 		var taken Taken
-		go func() { var err error; taken, err = l.Snapshot(file); wrote <- err }()
+		go func() { var err error; taken, err = l.Snapshot(file, ""); wrote <- err }()
 		synctest.Wait()
 		l.advance(2 * time.Second)
 		close(let)
@@ -82,7 +82,7 @@ func TestASnapshotIsOfTheInstantOfItsState(t *testing.T) {
 	happens()
 	n.then = happens
 	at := s.Now()
-	taken, err := s.Snapshot(filepath.Join(t.TempDir(), "s"))
+	taken, err := s.Snapshot(filepath.Join(t.TempDir(), "s"), "")
 	if err != nil || !taken.At.Equal(at) || taken.Seq != 1 || s.State().Seq != 2 {
 		t.Errorf("it is of %v and the event %d, %v; want %v and 1", taken.At, taken.Seq, err, at)
 	}
@@ -97,7 +97,7 @@ func TestASnapshotAfterAnActThatWasUnderWay(t *testing.T) {
 		waits := l.in(time.Hour, out("b/1", true))
 		l.advance(time.Second)
 		file, wrote := filepath.Join(l.TempDir(), "s"), make(chan error, 1)
-		go func() { _, err := l.Snapshot(file); wrote <- err }()
+		go func() { _, err := l.Snapshot(file, ""); wrote <- err }()
 		synctest.Wait()
 		if k := l.keeps(false); len(k.Waiting) != 1 || k.Waiting[0].ID != waits {
 			l.Errorf("for the next run there wait %+v", k.Waiting)
@@ -115,7 +115,7 @@ func TestASnapshotAfterAnActThatWasUnderWay(t *testing.T) {
 // Whatever is wrong in a file is found before anything becomes as it says.
 func TestASnapshotThatIsWrongInOnePlace(t *testing.T) {
 	try(t, func(l *lab) {
-		if _, _, err := l.Do(time.Time{}, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, true}}); err != nil {
+		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, true)); err != nil {
 			l.Fatal(err)
 		}
 		l.engine.end <- errors.New("broken")
@@ -123,13 +123,13 @@ func TestASnapshotThatIsWrongInOnePlace(t *testing.T) {
 		if err := l.Start("n"); err != nil {
 			l.Fatal(err)
 		}
-		if _, _, err := l.Do(time.Time{}, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, true}}); err != nil {
+		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, true)); err != nil {
 			l.Fatal(err)
 		}
 		l.in(time.Hour, out("a/1", true))
 		l.in(time.Hour, out("b/1", true))
 		file := filepath.Join(l.TempDir(), "s")
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Fatal(err)
 		}
 		good, err := snapshotForm.Read(file)
@@ -190,7 +190,7 @@ func TestAnEndInARestore(t *testing.T) {
 		kept, file := filepath.Join(t.TempDir(), "kept"), filepath.Join(t.TempDir(), "s")
 		s := New(ctx, Config{Cables: cables, Keep: kept,
 			Networks: []Member{{Name: "n", Kind: Ethernet, Network: n, At: func() At { return At{} }}}})
-		if _, err := s.Snapshot(file); err != nil {
+		if _, err := s.Snapshot(file, ""); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.Restore(file); err != context.Canceled {
@@ -232,12 +232,12 @@ func TestASnapshotIsANewFile(t *testing.T) {
 		for file, want := range map[string]error{there: ErrExists, link: ErrExists,
 			filepath.Join(dir, "none", "s"): ErrNoFile, filepath.Join(there, "s"): ErrNoFile,
 			filepath.Join(dir, strings.Repeat("s", 300)): ErrNoFile} {
-			if _, err := l.Snapshot(file); err != want {
+			if _, err := l.Snapshot(file, ""); err != want {
 				l.Errorf("%s: %v", file, err)
 			}
 		}
 		file := filepath.Join(dir, "s")
-		if _, err := l.Snapshot(file); err != nil {
+		if _, err := l.Snapshot(file, ""); err != nil {
 			l.Fatal(err)
 		}
 		if is, err := os.Stat(file); err != nil || is.Mode() != 0o600 {
@@ -259,7 +259,7 @@ func TestASnapshotIsThereAsAWhole(t *testing.T) {
 		go l.Do(time.Time{}, out("a/1", true))
 		synctest.Wait()
 		wrote := make(chan error, 1)
-		go func() { _, err := l.Snapshot(file); wrote <- err }()
+		go func() { _, err := l.Snapshot(file, ""); wrote <- err }()
 		synctest.Wait()
 		if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
 			l.Error("it is there before it is written:", err)

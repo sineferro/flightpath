@@ -36,8 +36,9 @@ hand. `flightpath report compute.yaml` then says [what it is worth](fabric-repor
 be. Once all networks are up there is a line in `ready.json`: the address of the API, the file of its token, and where programs
 find each network.
 
-One process runs at most one Ethernet, one InfiniBand and one NVLink. A host that is in several files is one host, so its power is
-one. For two networks of a kind run a second `flightpath serve`.
+Files on the command line are at most one Ethernet, one InfiniBand and one NVLink. A host that is in several files is one host,
+so its power is one. A port is on one cable, so the same port with a cable in two files is refused. [Several networks of a
+kind](#several-networks-of-a-kind) come in a file that names them.
 
 | | A host's ports | A switch's ports | `technology` |
 |---|---|---|---|
@@ -48,6 +49,59 @@ one. For two networks of a kind run a second `flightpath serve`.
 **All names are those of the file**, so what `flightpath report` says of `host-3/hca0` can be put into a call as it is. [The names
 of a file](../reference/network-file.md#names) say which port is which. `flightpath make compute` has the network's name in those
 of its switches, as `compute-leaf-1`, as two files with a switch of one name cannot run together.
+
+## Several networks of a kind
+
+A site has a management and a storage Ethernet, InfiniBand rails that are subnets of their own, or several NVLink domains. One
+`serve` runs them all from a file of networks, and each has only its own cables:
+
+```yaml
+apiVersion: flightpath/v0
+kind: Networks
+networks:
+  mgmt: {file: mgmt.yaml}
+  storage:
+    file: storage.yaml
+    ethernet: {seed: 7}
+```
+
+```
+flightpath serve --networks site.yaml --dir run
+```
+
+The name of a network is that of the file of networks, and it is the one in the status, the faults, `networks/start`, `period`,
+GraphQL, snapshots and `--dir`. `file` is the file of the network, as `flightpath make` writes it.
+
+What is one network's own is under its kind, `ethernet`, `infiniband` or `nvlink`, with the keys that
+[parliament](https://github.com/sineferro/parliament) takes for a network. A key is the option without the word of its kind, as
+`ufm.listen` for `--ufm-listen` and `nmxc.listen` for `--nmxc-listen`. Lists are of several, as `sockets`, `taps` and
+`data.ports`, and `data.limits` is `--cable-limit`. `nvlink` has `bmcs` too. A relative path is of the directory of the file of
+networks. An InfiniBand needs `ibsim`, `umad2sim` and `opensm`, each one its own. The options of a kind are refused beside
+`--networks`: those of all networks, as `--listen` and `--driven`, are options as ever.
+
+Why a file: an option of one network among several would have to say which, in every value. The one network of a kind keeps
+its options, and needs no file.
+
+A port has one cable, so a host that is in two Ethernets is there by two ports. In the file of the second, give its hosts an
+adapter more, and no cable to the first one. The second is then `eth1`:
+
+```yaml
+adapters: [{plane: 1}, {plane: 1}]
+cables:
+  - {a: "host-{1..8}/eth1", b: "storage-leaf-1/swp{1..8}"}
+```
+
+A plug that `facts/link` moves into a switch port of another network is gone from its own. The other network has a cable that
+its file does not name: its log says so once, and nothing goes over it there. The status, `changes` and GraphQL have the link
+down by `other-port`, with `to` for where the plug is. They do so too for a plug that is moved within an InfiniBand or an NVLink,
+which do not follow it. Moved back, it is as before.
+
+The file can name `pods` too, by which `--part` runs [one part of a large Ethernet](split.md) in a process.
+
+Hosts of two NVLink domains are different hosts, and need different names, as `tray-{9..16}` for the second.
+
+Addresses that nobody says are free ones: sockets in the directory of each network, and the ports of UFM and NMX-C that the
+system picks. Two networks that are told one address cannot both have it.
 
 ## Drive it
 
@@ -119,7 +173,7 @@ own time: wait for them, here by the second.
 `iblinkinfo` and its like see the fabric with the environment that the network has in `ready.json`:
 
 ```sh
-links() { env $(jq -r '.networks.compute.environment | to_entries[] | "\(.key)=\(.value)"' ready.json) iblinkinfo -l | grep '"  *compute-leaf-1"'; }
+links() { env $(jq -r '.networks.compute.infiniband.environment | to_entries[] | "\(.key)=\(.value)"' ready.json) iblinkinfo -l | grep '"  *compute-leaf-1"'; }
 links
 ```
 
@@ -165,6 +219,45 @@ call "changes?after=$(call status | jq .seq)&wait=10s" | jq -c '.changes[]'
 A network with `technology: NVLink` is served as [NMX-C](../reference/nmxc.md), by the primary switch, which is the first that has
 a cable unless `--primary` names another. `--nmxc-listen` is its address. The ids of its GPUs are read from the BMCs
 that [the file of `--bmcs`](nvlink.md#the-file-of-the-bmcs) names, and without it the domain is of little use.
+
+### Ask what hangs on what
+
+`graphql` answers questions in GraphQL about the networks, all of one moment. It takes them by POST, as here, or by GET with
+`query`, `operationName` and `variables` in the address. `--graphql=false` turns them off, which saves some memory, and the call
+is then refused with `graphql-off`. [The schema](../reference/schema.graphql) has what
+can be asked. What hangs on a switch, and which of its cables are up:
+
+```sh
+call graphql '{"query": "{enclosure(name: \"mgmt-leaf-1\") {ports {plugged {up} peer {enclosure {name switch}}}}}"}' | jq .data
+```
+
+Which hosts are cut off, as when a leaf is dark:
+
+```sh
+call facts/feed '{"feed": "mgmt-leaf-1", "on": false}'
+call graphql '{"query": "{hosts(cutOff: true) {name networks {name}}}"}' | jq -c .data
+call facts/feed '{"feed": "mgmt-leaf-1", "on": true}'
+```
+
+A host that is in two networks is cut off only once none of its cables is up.
+
+### Driven by a parent
+
+With `--driven` another program has the cables and the power, and tells flightpath all of them at once by `facts/set`. It
+numbers what it sends from 1, and sends the last again, the same, to say that it is still there:
+
+```
+curl -sS -H "Authorization: Bearer $TOKEN" "$API/v0/facts/set" -d '{"number": 1, "state": {
+  "links": [{"a": "host-1/eth0", "b": "leaf-1/swp1"}],
+  "enclosures": {"host-1": {"powered": true}, "leaf-1": {"powered": true}}}}'
+```
+
+The state has every cable and enclosure of the files. A link says what was done to its cable: `out` if it is pulled, `to` for
+where its plug is, `loss` and `delay`. Whether it is up is for flightpath to say. What one kind of network alone needs is under
+the name of that, as `nvlink` with its `bmcs`. `facts-path`, `facts-link` and `facts-feed` are refused with `driven`.
+`clock/line` gives it the time, as [the contract](../reference/contract.md#a-parent) says.
+On `out-of-step` send the whole state with the number in `expected`. A parent that is silent for `--no-parent-after`, 10 s
+if not said, is `no-parent` in `why`, and the networks go on with what they were last told.
 
 ## What it holds, and when that is in force
 

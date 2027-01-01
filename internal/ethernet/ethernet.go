@@ -47,9 +47,13 @@ type Config struct {
 
 	// SwitchPort says whether a port is a switch's and the fabric's, nil for by the names of package cabling.
 	SwitchPort func(fabric.End) bool
+	Split      *Split // the part that this is of a network, nil for the whole
 
 	Trouble func(error)          // is told what is missing after the beginning, and nil once nothing is. It may be nil
 	Faulty  func([]fabric.Fault) // is told all faults when they are others. It may be nil
+	// Cut is told why trunks have no carrier that are up at the end of this part, by that end, when that is another. It may be
+	// nil.
+	Cut func(map[fabric.End]string)
 }
 
 // Fabric is a site's Ethernet.
@@ -71,9 +75,19 @@ type Fabric struct {
 	began   bool                 // what is missing at the beginning is known
 	wires   map[fabric.End]*wire // of the hosts' ports that are open
 	written []byte               // the file of neighbours
+	up      []fabric.Link        // the cables of this part that are
+	ownUp   map[fabric.End]bool  // those between switches, by A
 	unnamed string               // ports of the fabric's cables that nothing in Config names
 	// switches are those with power, at the end of a cable of the fabric.
 	switches map[string]bool
+
+	// These are of a network that is split.
+	peers   map[string]*peer
+	away    map[string]*line                        // by the switches of other parts
+	edges   atomic.Pointer[[]*line]                 // those of away that have hosts
+	cut     atomic.Pointer[map[fabric.End]string]   // why a trunk of this end has no carrier, where that is for the other end
+	stirred chan struct{}                           // has one where the others are to be told of this part
+	dial    func(context.Context) (net.Conn, error) // of a test, nil for the network
 
 	mu         sync.RWMutex
 	stations   map[[6]byte]station
@@ -89,21 +103,25 @@ type heard struct {
 
 var cabledSwitch = regexp.MustCompile(`^swp\d+$`)
 
+func isCabledSwitch(e fabric.End) bool { return cabledSwitch.MatchString(e.Port) }
+
 // New is a fabric that Serve runs once.
 func New(c Config, log *slog.Logger) *Fabric {
 	f := &Fabric{Config: c, log: log, wires: map[fabric.End]*wire{}, stations: map[[6]byte]station{},
-		neighbours: map[fabric.End]heard{}, asked: make(chan func()), ended: make(chan struct{}, 1)}
+		neighbours: map[fabric.End]heard{}, asked: make(chan func()), ended: make(chan struct{}, 1),
+		peers: map[string]*peer{}, away: map[string]*line{}, stirred: make(chan struct{}, 1)}
 	f.stopped.Store(&map[string]struct{}{})
 	if f.Clock == nil {
 		f.Clock = fabric.Real{}
 	}
 	if f.SwitchPort == nil {
-		f.SwitchPort = func(e fabric.End) bool { return cabledSwitch.MatchString(e.Port) }
+		f.SwitchPort = isCabledSwitch
 	}
+	f.split()
 	f.group, _ = held.New(context.Background()) // until Serve has one of its own
 	f.open = f.connect
 	f.desk = newDesk(log, &f.real)
-	f.now.Store(&topology{ways: newWays(nil)})
+	f.now.Store(&topology{ways: newWays(nil, nil)})
 	return f
 }
 
@@ -208,6 +226,9 @@ func (f *Fabric) Serve(ctx context.Context, src fabric.Source, began func(listen
 	if err := errors.Join(missing, f.write()); err != nil {
 		return err
 	}
+	if err := f.join(ctx); err != nil {
+		return err
+	}
 	if socket != nil { // only now, as before that every port is unknown
 		f.group.Go(func() { f.desk.serve(socket) })
 	}
@@ -221,11 +242,19 @@ func (f *Fabric) Serve(ctx context.Context, src fabric.Source, began func(listen
 			missing = f.follow(state)
 		case <-second:
 			due = due.Add(time.Second)
-			second = f.Clock.After(due.Sub(f.Clock.Now()))
+			now := f.Clock.Now()
+			// A parent may have set the time elsewhere.
+			if wait := due.Sub(now); wait > time.Second || wait < -behindMost {
+				due = now.Add(time.Second)
+			}
+			second = f.Clock.After(due.Sub(now))
 			f.tick()
 		case <-f.ended:
+		case <-f.stirred:
+			f.tellParts(true)
 		case <-realSecond:
 			f.realTick()
+			f.watch()
 			if missing != nil && f.real.Load()%retryEvery == 0 {
 				missing = f.follow(state)
 			}
@@ -314,7 +343,7 @@ func (f *Fabric) follow(state fabric.State) error {
 			case e != f.Uplink.At && !f.SwitchPort(e):
 				unnamed += " " + e.Enclosure + "/" + e.Port
 				in = false
-			case state.Enclosures[e.Enclosure].Powered:
+			case state.Enclosures[e.Enclosure].Powered && !f.Split.foreign(e.Enclosure):
 				f.switches[e.Enclosure] = true
 			}
 		}
@@ -349,12 +378,13 @@ func (f *Fabric) follow(state fabric.State) error {
 }
 
 // lay makes the cables these, closes the hosts' ports that have none, and tells the neighbours at those that are new.
-func (f *Fabric) lay(cables []fabric.Link) {
-	old := f.now.Load()
-	t, added := newTopology(old, cables, f.wires)
+func (f *Fabric) lay(up []fabric.Link) {
+	f.up = up
+	old, cables := f.now.Load(), f.joined(up)
+	t, added := f.newTopology(old, cables)
 	for _, c := range cables {
 		for _, e := range []fabric.End{c.A, c.B} {
-			if l := t.lines[e]; l != nil {
+			if l := t.lines[e]; l != nil && !l.far {
 				f.impair(l, c.Loss, c.Delay)
 			}
 		}
@@ -374,6 +404,7 @@ func (f *Fabric) lay(cables []fabric.Link) {
 		}
 	}
 	f.forget()
+	f.tellParts(false) // before LLDP, or the other end would not have the trunk yet
 	for _, l := range added {
 		f.announce(l)
 	}
@@ -385,6 +416,9 @@ func (f *Fabric) realTick() {
 	f.desk.look()
 	for _, l := range f.now.Load().lines {
 		l.flooded.Store(0)
+	}
+	for _, p := range f.peers {
+		p.flooded.Store(0)
 	}
 }
 
@@ -405,7 +439,12 @@ func (f *Fabric) forget() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for address, s := range f.stations {
-		if t.lines[s.at.from] != s.at || now-s.seen > stationLife {
+		gone := t.lines[s.at.from] != s.at
+		if s.at.away {
+			_, leads := t.number[s.at.from.Enclosure]
+			gone = !leads
+		}
+		if gone || now-s.seen > stationLife {
 			s.at.stations--
 			delete(f.stations, address)
 		}
@@ -424,8 +463,8 @@ func (f *Fabric) announce(l *line) {
 }
 
 func (f *Fabric) tell(l *line) {
-	if l.switched {
-		f.cross(l, announcement(l.from, l.to), nil)
+	if l.switched && !l.far {
+		f.cross(l, announcement(l.from, l.to), trip{})
 	}
 }
 
@@ -468,6 +507,12 @@ func (f *Fabric) Heard() map[string]Neighbour {
 				all[port] = n
 			}
 		}
+	}
+	for end, why := range *f.cut.Load() {
+		port := end.Enclosure + "/" + end.Port
+		n := all[port]
+		n.Remote = why
+		all[port] = n
 	}
 	return all
 }

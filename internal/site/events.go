@@ -7,28 +7,13 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/clock"
-	"github.com/sineferro/libhootl/clock/duration"
 
 	"github.com/sineferro/flightpath/network"
 )
-
-// Event is one thing that happened.
-type Event struct {
-	Seq   uint64            `json:"seq" doc:"Its number in the run."`
-	At    time.Time         `json:"at" doc:"When it happened."`
-	Kind  string            `json:"kind" doc:"What happened."`
-	Key   string            `json:"key,omitempty" doc:"What it happened to, as 'path/host-1/eth0', or as the kind says."`
-	Value string            `json:"value,omitempty" doc:"What that has become, or as the kind says."`
-	To    string            `json:"to,omitzero" doc:"Of a link: the port that its plug is in, where that is not 'b'."`
-	Loss  float64           `json:"loss,omitzero" doc:"Of a link: the part of the frames that is lost, each way."`
-	Delay duration.Duration `json:"delay,omitzero" doc:"Of a link: how long a frame takes, each way."`
-	Error string            `json:"error,omitempty" doc:"What went wrong, for people. It is no fixed text."`
-	ActID int               `json:"actId,omitzero" doc:"The number of the act that made it, where that had to wait."`
-}
 
 // The kinds of an Event.
 const (
@@ -48,6 +33,8 @@ const (
 	NetworkTrouble = "network-trouble"
 	NetworkFault   = "network-fault"
 	NetworkRefused = "network-refused"
+
+	NoParent = driven.NoParent
 )
 
 // Kinds is what each says to a reader of the operator API.
@@ -76,13 +63,16 @@ var Kinds = map[string]string{
 		"the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.",
 	NetworkRefused: "A later act on a network was refused. The key is as that of `network-fault`, and the value why. With " +
 		"`no-answer` the network did not say in time that it has it, and it may have been done.",
+
+	NoParent: "A driven run has heard nothing of its parent for the time that it was started with, which is `on`, or hears it " +
+		"again, which is `off`.",
 }
 
 // Lasting is the words of why a run is not valid that stay until a driver accepts them or a restore replaces them. Each is
 // that of an event. Whys is every word.
 var (
 	Lasting = []string{CutShort, Dropped, HalfRestored, NetworkFailed, NewRun}
-	Whys    = append([]string{WhyDown, WhyTrouble, WhyUnkept}, Lasting...)
+	Whys    = append([]string{WhyDown, WhyNoParent, WhyTrouble, WhyUnkept}, Lasting...)
 )
 
 // The words that hold for as long as it is so.
@@ -90,6 +80,8 @@ const (
 	WhyDown    = "network-down"
 	WhyTrouble = NetworkTrouble
 	WhyUnkept  = "not-kept" // the next run would go on from an older state
+	// WhyNoParent is a driven site that heard nothing of its parent for the time that it was started with.
+	WhyNoParent = driven.NoParent
 )
 
 // kept is how many events there are at most.
@@ -156,6 +148,9 @@ func (s *Site) why() []string {
 	}
 	if s.unkept {
 		words[WhyUnkept] = true
+	}
+	if s.seen.silent {
+		words[WhyNoParent] = true
 	}
 	for _, n := range s.seen.networks {
 		if n.Phase != network.Up {

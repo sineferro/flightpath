@@ -31,9 +31,10 @@ type conn = io.ReadWriteCloser
 // wire is a host's end of its port.
 type wire struct {
 	conn
-	out   chan []byte
-	over  chan struct{}
-	ended atomic.Pointer[error] // why no more frames come, nil while they do
+	out    chan []byte
+	states int // places in that which are for states of another part
+	over   chan struct{}
+	ended  atomic.Pointer[error] // why no more frames come, nil while they do
 }
 
 func (f *Fabric) connected(e fabric.End, c conn) {
@@ -42,8 +43,15 @@ func (f *Fabric) connected(e fabric.End, c conn) {
 	f.group.Go(func() { f.read(e, w) })
 }
 
-func newWire(c conn, group *held.Group) *wire {
-	w := &wire{conn: c, out: make(chan []byte, maxWaiting), over: make(chan struct{})}
+func newWire(c conn, group *held.Group) *wire { return wireOf(c, maxWaiting, 0, group) }
+
+// newTrunkWire is for what another part says.
+func newTrunkWire(c conn, group *held.Group) *wire {
+	return wireOf(c, trunkWaiting, trunkStates, group)
+}
+
+func wireOf(c conn, waiting, states int, group *held.Group) *wire {
+	w := &wire{conn: c, out: make(chan []byte, waiting+states), states: states, over: make(chan struct{})}
 	group.Go(func() {
 		for {
 			select {
@@ -62,9 +70,16 @@ func (w *wire) end() {
 	w.Close()
 }
 
-func (w *wire) send(frame []byte) {
+func (w *wire) send(frame []byte) { enqueue(w.out, frame, w.states) }
+
+// enqueue has a frame wait, or loses it where there is no room. So many places are for states of another part alone. One calls
+// it at a time where there are such.
+func enqueue(to chan<- []byte, frame []byte, states int) {
+	if states > 0 && frame[0] != sayState && len(to) >= cap(to)-states {
+		return
+	}
 	select {
-	case w.out <- frame:
+	case to <- frame:
 	default:
 	}
 }

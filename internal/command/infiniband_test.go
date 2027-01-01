@@ -63,7 +63,7 @@ func TestInfinibandExitCodes(t *testing.T) {
 		cases = append(cases, refused{api("0.0.0.0:0"), exitcode.Usage, "--ufm-listen: without a certificate it is"},
 			refused{api("localhost"), exitcode.Usage, "--ufm-listen: without a certificate it is IP:PORT"},
 			refused{with("--ufm-cert", token, "--ufm-key", token), exitcode.Usage, "--ufm-cert is for --ufm-listen"},
-			refused{api("0.0.0.0:0", "--ufm-cert", token, "--ufm-key", token), exitcode.Usage, "no certificate in " + token},
+			refused{api("0.0.0.0:0", "--ufm-cert", token, "--ufm-key", token), exitcode.Usage, token + " has no PEM certificate"},
 			refused{api("127.0.0.1:0", "--ufm-token-file", networkFile(t, "none", "")), exitcode.Usage, "there is no token in"},
 			refused{api("127.0.0.1:0", "--ufm-token-file", openFile(t)), exitcode.Refused, "is open to its group or others"},
 			refused{api(taken.Addr().String()), exitcode.Usage, "address already in use"})

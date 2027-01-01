@@ -25,6 +25,23 @@ type line struct {
 	since    atomic.Int64 // when LLDP began anew
 	flooded  atomic.Int64 // frames of this second for all ports, of an edge
 	stations int          // that are at to. Fabric.mu is held
+	most     int          // of them
+
+	// Of a network that is split:
+	cable int   // by its place in the file
+	trunk *peer // that has to
+	far   bool  // from is another part's, which sends by it and not this one
+	away  bool  // it stands for all hosts at from, a switch of another part. None stands for every switch of the spine
+}
+
+// trip is where a frame is on its way to.
+type trip struct {
+	to   *line  // to a host, or one that is away. It is nil until that is looked up
+	from string // the switch where the frame came in
+	down bool   // it came from the spine, or is to stay in its pod
+	all  bool   // it is for all hosts at the switch that to is from
+	// copies gathers what leaves by trunks, nil where each goes at once.
+	copies copies
 }
 
 // ways are the shortest ones between switches. They pass from one topology to the next while the cables between switches stay.
@@ -33,13 +50,22 @@ type ways struct {
 	number  map[string]int
 	seeds   []uint64  // of what each switch chooses, by its name so that a flow keeps its way when others are counted anew
 	into    [][]*line // by the switch that they lead to
-	// to is by the switch to go to, and in it the first lines are by the switch to go from. It is worked out when a frame first
-	// needs it: a large site has thousands of switches, and most frames go to a few.
+	pod     []string  // of each switch, "" for the spine, as all of a network in one piece is
+	// to is by the switch to go to, and the last is to any of the spine. In it the first lines are by the node to go from. It is
+	// worked out when a frame first needs it: a large site has thousands of switches, and most frames go to a few.
 	to []atomic.Pointer[[][]*line]
 }
 
+// node is a switch, and in a pod whether a frame there may still go up: one that came down does not.
+func (w *ways) node(n int, down bool) int {
+	if down || w.pod[n] == "" {
+		return 2 * n
+	}
+	return 2*n + 1
+}
+
 // newTopology keeps the lines of the old one whose cable is still in place, and gives those that are new.
-func newTopology(old *topology, cables []fabric.Link, wires map[fabric.End]*wire) (t *topology, added []*line) {
+func (f *Fabric) newTopology(old *topology, cables []fabric.Link) (t *topology, added []*line) {
 	t = &topology{lines: make(map[fabric.End]*line, 2*len(cables))}
 	var between []*line
 	for _, c := range cables {
@@ -49,7 +75,9 @@ func newTopology(old *topology, cables []fabric.Link, wires map[fabric.End]*wire
 		for _, ends := range [][2]fabric.End{{c.A, c.B}, {c.B, c.A}} {
 			l := old.lines[ends[0]]
 			if l == nil || l.to != ends[1] {
-				l = &line{from: ends[0], to: ends[1], host: wires[ends[1]], switched: wires[ends[0]] == nil}
+				l = &line{from: ends[0], to: ends[1], host: f.wires[ends[1]], switched: f.wires[ends[0]] == nil,
+					most: maxStations}
+				f.place(l)
 				added = append(added, l)
 			}
 			t.lines[l.from] = l
@@ -63,12 +91,28 @@ func newTopology(old *topology, cables []fabric.Link, wires map[fabric.End]*wire
 		}
 	}
 	if t.ways = old.ways; t.ways == nil || !slices.Equal(old.between, between) {
-		t.ways = newWays(between)
+		t.ways = newWays(between, f.Split.pod)
 	}
 	return t, added
 }
 
-func newWays(between []*line) *ways {
+// place has a line of a network that is split know whose its ends are.
+func (f *Fabric) place(l *line) {
+	s := f.Split
+	if s == nil {
+		return
+	}
+	if l.far = s.foreign(l.from.Enclosure); !l.far && s.foreign(l.to.Enclosure) {
+		l.trunk = f.peers[s.parts[l.to.Enclosure]]
+		i, is := s.byEnd[l.from]
+		if !is {
+			i = s.byEnd[l.to]
+		}
+		l.cable = i
+	}
+}
+
+func newWays(between []*line, pod func(string) string) *ways {
 	w := &ways{between: between, number: map[string]int{}}
 	for _, l := range between { // each cable has a line either way, so every switch is at the end of one
 		to, known := w.number[l.to.Enclosure]
@@ -77,25 +121,52 @@ func newWays(between []*line) *ways {
 			w.number[l.to.Enclosure] = to
 			w.into = append(w.into, nil)
 			w.seeds = append(w.seeds, hash(0, []byte(l.to.Enclosure)))
+			w.pod = append(w.pod, pod(l.to.Enclosure))
 		}
 		w.into[to] = append(w.into[to], l)
 	}
-	w.to = make([]atomic.Pointer[[][]*line], len(w.into))
+	w.to = make([]atomic.Pointer[[][]*line], len(w.into)+1)
 	return w
 }
 
-// lead finds the ways to a switch from every other.
+// lead finds the ways to a switch from every node, or to the spine from the pods.
 func (w *ways) lead(to int) [][]*line {
-	first, far := make([][]*line, len(w.into)), make([]int, len(w.into)) // far is one more than the cables, and 0 for not seen
-	far[to] = 1
-	for queue := []int{to}; len(queue) > 0; queue = queue[1:] {
-		for _, l := range w.into[queue[0]] {
-			at := w.number[l.from.Enclosure]
+	first, far := make([][]*line, 2*len(w.into)), make([]int, 2*len(w.into)) // far is the cables and one, 0 for not seen
+	var queue []int
+	begin := func(node int) {
+		if far[node] == 0 {
+			far[node] = 1
+			queue = append(queue, node)
+		}
+	}
+	if to < len(w.into) {
+		begin(w.node(to, true))
+		begin(w.node(to, false))
+	} else {
+		for n, pod := range w.pod {
+			if pod == "" {
+				begin(w.node(n, true))
+			}
+		}
+	}
+	for ; len(queue) > 0; queue = queue[1:] {
+		next := queue[0]
+		into, down := next/2, next%2 == 0
+		for _, l := range w.into[into] {
+			n := w.number[l.from.Enclosure]
+			at := w.node(n, down)
+			switch {
+			case w.pod[n] == w.pod[into]:
+			case w.pod[into] == "": // from a pod up
+				at = w.node(n, false)
+			case !down: // from the spine down, after which it does not go up again
+				continue
+			}
 			if far[at] == 0 {
-				far[at] = far[queue[0]] + 1
+				far[at] = far[next] + 1
 				queue = append(queue, at)
 			}
-			if far[at] == far[queue[0]]+1 {
+			if far[at] == far[next]+1 {
 				first[at] = append(first[at], l)
 			}
 		}
@@ -103,27 +174,53 @@ func (w *ways) lead(to int) [][]*line {
 	return first
 }
 
-// way is the line that a frame takes from a switch towards an edge, one of the shortest ways and the same for all frames
-// between two stations. It is nil where no way is up.
-func (w *ways) way(at string, edge *line, frame []byte) *line {
-	if at == edge.from.Enclosure {
-		return edge
-	}
-	from, joined := w.number[at]
-	to, too := w.number[edge.from.Enclosure]
-	if !joined || !too {
-		return nil
-	}
+// leads is lead, once.
+func (w *ways) leads(to int) [][]*line {
 	first := w.to[to].Load()
 	if first == nil { // two may work it out at once, and find the same
 		found := w.lead(to)
 		first = &found
 		w.to[to].Store(first)
 	}
-	if ways := (*first)[from]; len(ways) > 0 {
+	return *first
+}
+
+// way is the line that a frame takes from a switch on its trip, one of the shortest ways and the same for all frames between two
+// stations. It is nil where no way is up.
+func (w *ways) way(at string, on trip, frame []byte) *line {
+	if at == on.to.from.Enclosure && !on.to.away {
+		return on.to
+	}
+	from, joined := w.number[at]
+	to, too := w.number[on.to.from.Enclosure]
+	if on.to == anySpine {
+		to, too = len(w.into), true
+	}
+	if !joined || !too {
+		return nil
+	}
+	if ways := w.leads(to)[w.node(from, on.down)]; len(ways) > 0 {
 		return ways[hash(w.seeds[from], frame[:12])%uint64(len(ways))]
 	}
 	return nil
+}
+
+// inside says whether a way between two switches of one part leads through no other.
+func (w *ways) inside(from, to string) bool {
+	a, is := w.number[from]
+	b, too := w.number[to]
+	return from == to || is && too && w.pod[a] == w.pod[b] && len(w.leads(b)[w.node(a, true)]) > 0
+}
+
+// above is the switches of the spine with a trunk to a pod, as far as a switch of that reaches them inside it.
+func (w *ways) above(entry string) []string {
+	all, seen := []string{}, map[string]bool{}
+	for _, l := range w.between {
+		if name := l.from.Enclosure; l.trunk != nil && !seen[name] && w.inside(entry, l.to.Enclosure) {
+			all, seen[name] = append(all, name), true
+		}
+	}
+	return all
 }
 
 func (c *Config) isHost(e fabric.End) bool {
@@ -134,6 +231,9 @@ func (c *Config) isHost(e fabric.End) bool {
 // cables are those that are the fabric's: of the hosts' ports, of the switches that they lead to, and so on from switch to
 // switch. A cable is where its plugs are now.
 func (c *Config) cables(links []fabric.Link) ([]fabric.Link, error) {
+	if c.Split != nil {
+		return c.Split.own(links)
+	}
 	own, switches := make([]bool, len(links)), map[string]bool{}
 	for before := -1; before != len(switches); {
 		before = len(switches)

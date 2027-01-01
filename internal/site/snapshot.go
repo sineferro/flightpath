@@ -10,7 +10,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/libhootl/files/bounded"
@@ -86,20 +85,15 @@ func heldOf(all []savedCable, power map[string]bool) fabric.Saved {
 	return h
 }
 
-// Taken is what a snapshot is of.
-type Taken struct {
-	At     time.Time `json:"at" doc:"The instant that the snapshot is of."`
-	Seq    uint64    `json:"seq" doc:"The number of the newest event that is in it."`
-	Doubts []string  `json:"doubts" doc:"Why the run of the snapshot was not valid, as 'why' of the status."`
-}
-
 // Snapshot writes all that the site has to a new file, as it is at one instant. An act or a change of partitions meanwhile waits
-// for its end. ErrNoFile is before anything was done.
-func (s *Site) Snapshot(file string) (Taken, error) {
+// for its end. ErrNoFile is before anything was done. It is taken under the hold with the ID that is given, or is
+// driven.ErrNotHeld. Without one it is for who saves this site alone, and a hold that there may be is no matter.
+func (s *Site) Snapshot(file, hold string) (Taken, error) {
+	defer s.calls()()
 	var taken *Taken
 	var refused error
 	err := snapshotForm.New(file, func() ([]byte, error) {
-		snap, of, err := s.save()
+		snap, of, err := s.save(hold)
 		if err != nil {
 			refused = err
 			return nil, err
@@ -120,18 +114,29 @@ func (s *Site) Snapshot(file string) (Taken, error) {
 	return Taken{}, ErrNoFile
 }
 
-func (s *Site) save() (*snapshot, Taken, error) {
+// save takes the site and its networks for itself, where no hold has them already.
+func (s *Site) save(hold string) (snap *snapshot, of Taken, err error) {
+	err = s.holds.While(hold, func() error { snap, of = s.saved(); return nil })
+	if err == nil || hold != "" {
+		return snap, of, err
+	}
 	if err := s.begin(); err != nil {
-		return nil, Taken{}, err
+		return nil, of, err
 	}
 	defer s.end()
 	for _, n := range s.Networks {
 		release, err := n.Hold(s.ctx)
 		if err != nil {
-			return nil, Taken{}, err
+			return nil, of, err
 		}
 		defer release()
 	}
+	snap, of = s.saved()
+	return snap, of, nil
+}
+
+// saved requires that nothing of the site moves.
+func (s *Site) saved() (*snapshot, Taken) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
@@ -145,13 +150,14 @@ func (s *Site) save() (*snapshot, Taken, error) {
 	for _, w := range s.waiting {
 		snap.Waiting = append(snap.Waiting, left{w.ID, duration.Of(max(0, w.At.Sub(now))), w.Act})
 	}
-	return snap, Taken{now, s.log.Last(), snap.Doubts}, nil
+	return snap, Taken{At: now, Seq: s.log.Last(), Doubts: snap.Doubts}
 }
 
 // Restore has all be as in a snapshot, and gives why the run of that was not valid, which holds for this one from now on. The
 // acts that wait are those of the snapshot, with the time that they had left. After ErrHalf a network has not all
 // that is in the snapshot, and the event says which part.
 func (s *Site) Restore(file string) (doubts []string, err error) {
+	defer s.calls()()
 	snap, err := read(file)
 	if err != nil {
 		return nil, err
@@ -207,6 +213,37 @@ func read(file string) (*snapshot, error) {
 	return snap, nil
 }
 
+func (s *snapshot) isOf(links []fabric.Link) bool {
+	return slices.EqualFunc(s.Cables, links, func(c savedCable, l fabric.Link) bool {
+		return c.A == text(l.A) && c.B == text(l.B)
+	})
+}
+
+// CheckRestore gives the error by which Restore would refuse a file, as things are now, and changes nothing. A restore can still
+// come to ErrHalf.
+func (s *Site) CheckRestore(file string) (doubts []string, err error) {
+	snap, err := read(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.fits(snap); err != nil {
+		return nil, err
+	}
+	has := s.Cables.Save()
+	if !snap.isOf(has.Links) || len(snap.Power) != len(has.Power) {
+		return nil, ErrOtherSite
+	}
+	for name := range snap.Power {
+		if _, there := has.Power[name]; !there {
+			return nil, ErrOtherSite
+		}
+	}
+	if _, err := fabric.NewCables(heldOf(snap.Cables, nil).Links); err != nil {
+		return nil, ErrSnapshot
+	}
+	return snap.Doubts, nil
+}
+
 // fits looks at all that can be refused before anything is changed. The cables are held to it by their own Restore.
 func (s *Site) fits(snap *snapshot) error {
 	if len(snap.Networks) != len(s.Networks) {
@@ -230,7 +267,12 @@ func (s *Site) fits(snap *snapshot) error {
 	}
 	given := map[int]bool{}
 	for _, w := range snap.Waiting {
-		if w.ID < 1 || w.ID > maxID || given[w.ID] || w.In.Duration < 0 || s.known(w.Act) != nil {
+		if w.ID < 1 || w.ID > maxID || given[w.ID] || w.In.Duration < 0 {
+			return ErrSnapshot
+		}
+		if err := s.known(w.Act); errors.Is(err, ErrDriven) {
+			return ErrDriven
+		} else if err != nil {
 			return ErrSnapshot
 		}
 		given[w.ID] = true
@@ -243,7 +285,11 @@ func (s *Site) become(snap *snapshot) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
-	if err := s.Cables.Restore(heldOf(snap.Cables, snap.Power)); errors.Is(err, fabric.ErrOther) {
+	if s.Parent != nil {
+		if !snap.isOf(s.Cables.Save().Links) {
+			return ErrOtherSite
+		}
+	} else if err := s.Cables.Restore(heldOf(snap.Cables, snap.Power)); errors.Is(err, fabric.ErrOther) {
 		return ErrOtherSite
 	} else if err != nil {
 		return ErrSnapshot

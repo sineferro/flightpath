@@ -527,7 +527,7 @@ func TestAnAnswerNeedsPower(t *testing.T) {
 
 // A client that says nothing holds up no end, with TLS or without.
 func TestServeEndsWithSilentClients(t *testing.T) {
-	for _, certificates := range [][]tls.Certificate{nil, {{}}} {
+	for _, secured := range []*tls.Config{nil, {Certificates: []tls.Certificate{{}}, MinVersion: tls.VersionTLS12}} {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -535,7 +535,7 @@ func TestServeEndsWithSilentClients(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		accepted, over := make(chan struct{}, 1), make(chan error, 1)
 		go func() {
-			over <- (&Server{Certificates: certificates}).Serve(ctx, telling{l, accepted})
+			over <- (&Server{TLS: secured}).Serve(ctx, telling{l, accepted})
 		}()
 		c, err := net.Dial("tcp", l.Addr().String())
 		if err != nil {

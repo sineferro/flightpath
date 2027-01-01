@@ -28,7 +28,9 @@ func TestSettings(t *testing.T) {
 		{"taps", Settings{Taps: []string{"a"}}}, {"sockets", Settings{Sockets: []string{"a"}}},
 		{"udp", Settings{UDP: []string{"a"}}}, {"remote", Settings{Remote: []string{"a"}, RemoteListen: ":1"}},
 		{"uplink", Settings{Uplink: "s"}}, {"remoteListen", Settings{RemoteListen: ":1"}},
-		{"remoteListen", Settings{Remote: []string{"a/b"}}},
+		{"remoteListen", Settings{Remote: []string{"a/b"}}}, {"remoteListen", Settings{Spine: "h:1"}},
+		{"spine", Settings{Spine: "nonsense", RemoteListen: ":1"}}, {"spine", Settings{Spine: ":1", RemoteListen: ":1"}},
+		{"spine", Settings{Spine: "h:0", RemoteListen: ":1"}}, {"spine", Settings{Spine: "h:no-such-port", RemoteListen: ":1"}},
 	} {
 		_, err := c.Config("")
 		if of, is := errors.AsType[*network.SettingError](err); !is || of.Setting != c.setting {

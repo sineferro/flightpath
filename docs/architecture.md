@@ -36,8 +36,7 @@ package gets its place there first.
 
 1. **The core.** `fabric` has cables, power and what may fail in a network. `internal/partition` has the members of partitions.
    They speak to nobody. `internal/held` is beside them: it starts every goroutine of the library, so that a panic ends one
-   network and not the program. `internal/credentials` is there too, and reads the files of tokens, certificates and keys for the
-   APIs of networks. libhootl reads those of the operator API.
+   network and not the program.
 2. **The figures.** `topology` works out from the cables what a network can carry. `topology/rails` judges and plans rails,
    `topology/dragonfly` does so for that shape, and `topology/routes` works out loads and deadlocks from the forwarding tables of
    a subnet manager. `topology/cabling` lays the cables of what was planned, port by port, and reads and writes the file of a

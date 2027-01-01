@@ -21,6 +21,19 @@ type Config struct {
 
 	// SwitchPort says whether a port is a switch's and the network's, nil for by the names of package cabling.
 	SwitchPort func(fabric.End) bool
+
+	Spine string // HOST:PORT, where the spine of a network that is split listens, for the pods
+	Split *Split // the part of the network that this is, nil for all of it
+}
+
+// Split says which part of a network one program runs, where others run the rest: each pod its hosts and leaves, and the spine
+// what is in no pod. Every cable between two parts is a trunk over UDP, which has a carrier while both ends have it in and hear
+// each other. Each program has the cables of its own part and the trunks in its Source, as fabric.Parts has them. What else is
+// there is passed over.
+type Split struct {
+	Pods   fabric.Pods
+	Part   string        // the name of a pod, or fabric.Spine
+	Cables []fabric.Link // all of the network, the same and in the same order in each part
 }
 
 // Pattern leads from a host's port to the name of what its frames come from.
@@ -45,13 +58,21 @@ type Uplink struct {
 	Tap string
 }
 
-func (c Config) engine(clock fabric.Clock) ethernet.Config {
+func (c Config) engine(clock fabric.Clock) (of ethernet.Config, err error) {
 	each := func(all []Pattern) (of []ethernet.Pattern) {
 		for _, p := range all {
 			of = append(of, p.of)
 		}
 		return of
 	}
-	return ethernet.Config{Dir: c.Dir, Taps: each(c.Taps), Sockets: each(c.Sockets), UDP: each(c.UDP), Remote: each(c.Remote),
+	of = ethernet.Config{Dir: c.Dir, Taps: each(c.Taps), Sockets: each(c.Sockets), UDP: each(c.UDP), Remote: each(c.Remote),
 		Listen: c.Listen, Uplink: ethernet.Uplink(c.Uplink), Seed: c.Seed, Clock: clock, SwitchPort: c.SwitchPort}
+	if c.Split == nil {
+		if c.Spine != "" && len(c.Remote) == 0 { // nobody comes to a network in one piece
+			of.Listen = ""
+		}
+	} else {
+		of.Split, err = ethernet.NewSplit(c.Split.Pods, c.Split.Part, c.Split.Cables, c.Spine, c.SwitchPort)
+	}
+	return of, err
 }
