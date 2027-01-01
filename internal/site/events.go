@@ -12,7 +12,6 @@ import (
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/network"
 )
 
@@ -175,8 +174,3 @@ func (s *Site) Accept(seq uint64) (why []string) {
 	}
 	return s.why()
 }
-
-// As the API has them.
-type (
-	Event = fabricapi.Event
-)

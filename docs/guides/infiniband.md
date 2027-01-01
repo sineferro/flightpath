@@ -35,7 +35,7 @@ Under `networks` the line has the environment that lets a diagnostic program see
 {"IBSIM_SOCKNAME":"flightpath-4711-K7QX2MRD","LD_PRELOAD":"/usr/lib/umad2sim/libumad2sim.so","SIM_HOST":"H-02a5596724f56100"}
 ```
 ```sh
-env $(jq -r '.networks.compute.environment | to_entries[] | "\(.key)=\(.value)"' ready.json) iblinkinfo -l
+env $(jq -r '.networks.compute.infiniband.environment | to_entries[] | "\(.key)=\(.value)"' ready.json) iblinkinfo -l
 ```
 
 - **`SIM_HOST`** is where the program is in the fabric. At first it is the port of OpenSM. You can name any other adapter's port,
@@ -131,7 +131,7 @@ refuses one that has no cable, one that is there twice, and one of the two optio
 **Flightpath knows a card by the GUID of its port**, so both sides have to have the same. There are two ways:
 
 - **Let flightpath make it**, of the names of host and port, and give it to the card. The network in the line that flightpath
-  prints has it, for example `"guids":{"host-3/hca0":"02:..."}`. It is the same in every run.
+  prints has it, for example `"infiniband":{"guids":{"host-3/hca0":"02:..."}}`. It is the same in every run.
 - **Say it behind the port**, as for `host-4` above, if the card has one already. Then it is the port's GUID everywhere: in
   OpenSM, in UFM's API and in that line. Write it with colons, or as `0x` and 16 digits, in lower case.
 
@@ -381,7 +381,7 @@ UFM is NVIDIA's manager for InfiniBand fabrics. With `--ufm-listen` flightpath s
   --ufm-listen 0.0.0.0:8443 --ufm-token-file ufm-token --ufm-cert ufm.crt --ufm-key ufm.key
 ```
 
-The network in the line that flightpath prints then also has `"ufm":"0.0.0.0:8443"`.
+The network in the line that flightpath prints then also has `"ufm":"0.0.0.0:8443"` under `infiniband`.
 
 - **When it listens**: only while the host of `--manager` has power. Without power the port is closed and connections break.
   Choose a port outside of the range that the system gives to any program, for the same reason as with

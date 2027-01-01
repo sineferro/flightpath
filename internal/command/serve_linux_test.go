@@ -56,7 +56,7 @@ func TestServeOnRealPrograms(t *testing.T) {
 	d.start()
 	env, in := os.Environ(), t.TempDir()
 	compute := d.status()["networks"].(object)["compute"].(object)
-	for name, value := range compute["environment"].(object) {
+	for name, value := range compute["infiniband"].(object)["environment"].(object) {
 		env = append(env, fmt.Sprint(name, "=", value))
 	}
 	see := func() string {

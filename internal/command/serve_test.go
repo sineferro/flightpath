@@ -488,7 +488,7 @@ func TestServeNVLinkWithTLS(t *testing.T) {
 		}
 	}
 	at := func() (nvl object) { return d.status()["networks"].(object)["nvl"].(object) }
-	address := at()["nmxc"].(string)
+	address := at()["nvlink"].(object)["nmxc"].(string)
 	c, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)

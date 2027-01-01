@@ -148,8 +148,8 @@ func (w wired) source(cables *fabric.Cables) fabric.Source {
 	for _, s := range w.Switches {
 		switches[s.Name] = true
 	}
-	return cables.Part(func(l fabric.Link) bool { return own[l.A] }, func(e fabric.End) bool { return switches[e.Enclosure] },
-		w.kind == site.Ethernet)
+	return cables.Part(fabric.Portion{Cable: func(l fabric.Link) bool { return own[l.A] },
+		Port: func(e fabric.End) bool { return switches[e.Enclosure] }, Follows: w.kind == site.Ethernet})
 }
 
 // wire has every cable of the networks, and every port, by the names that they have in the files. A host of one name is one host

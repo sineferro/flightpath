@@ -79,7 +79,7 @@ func (r *ibNet) start() {
 	r.Helper()
 	r.driven.start()
 	r.env = os.Environ()
-	for name, value := range r.at["ib"].Environment {
+	for name, value := range r.at["ib"].InfiniBand.Environment {
 		r.env = append(r.env, name+"="+value)
 	}
 }
@@ -218,7 +218,7 @@ func ibPrograms(t *testing.T) map[string]string {
 func TestInfiniband(t *testing.T) {
 	r := newIBNet(t, "--manager", "tray-1/hca0", "--routes")
 	r.start()
-	if at := r.at["ib"]; at.UFM != "" || at.GUIDs != nil {
+	if at := r.at["ib"]; at.InfiniBand.UFM != "" || at.InfiniBand.GUIDs != nil {
 		t.Errorf("it is ready with %+v", at) // of an API and cards that were not asked for
 	}
 	// The cable that is out at first gives its adapter the last LID. A manager without what it kept would give it another.
@@ -316,7 +316,7 @@ func TestInfinibandTwoSubnets(t *testing.T) {
 	sees := func(rail, port string, hosts ...int) {
 		t.Helper()
 		env := os.Environ()
-		for name, value := range r.at[rail].Environment {
+		for name, value := range r.at[rail].InfiniBand.Environment {
 			env = append(env, name+"="+value)
 		}
 		want := []string{}
@@ -540,7 +540,7 @@ func TestInfinibandUFM(t *testing.T) {
 	more, shown := ufmArgs(t)
 	r := newIBNet(t, append(more, "--manager", "tray-1/hca0")...)
 	r.start()
-	u := newUFM(t, r.at["ib"].UFM, shown)
+	u := newUFM(t, r.at["ib"].InfiniBand.UFM, shown)
 	lids := r.untilActive(12)
 	ports, guids := map[string]string{}, map[string]string{}
 	for _, tray := range trays {
@@ -555,7 +555,7 @@ func TestInfinibandUFM(t *testing.T) {
 	renewed := issue(t, nil, x509.Certificate{IPAddresses: shown.IPAddresses})
 	renew(t, shown, renewed)
 	u.http.CloseIdleConnections()
-	u = newUFM(t, r.at["ib"].UFM, renewed)
+	u = newUFM(t, r.at["ib"].InfiniBand.UFM, renewed)
 	shown.Certificate = renewed.Certificate // for a client of a later run
 	var version, conf map[string]any
 	u.call("GET", "app/ufm_version", nil, &version)
@@ -624,7 +624,7 @@ func TestInfinibandUFM(t *testing.T) {
 	u.bind("0x12", "full", false, guids["tray-4/hca0"])
 	r.end(syscall.SIGTERM)
 	r.start()
-	u = newUFM(t, r.at["ib"].UFM, shown)
+	u = newUFM(t, r.at["ib"].InfiniBand.UFM, shown)
 	now := maps.Clone(atSnapshot)
 	now["tray-4/hca0"] = "0xffff 0x8012"
 	r.untilKeys("a new run", now)
@@ -640,7 +640,7 @@ func TestInfinibandPortWithAllItsKeys(t *testing.T) {
 	more, shown := ufmArgs(t)
 	r := newIBNet(t, append(more, "--manager", "tray-1/hca0")...)
 	r.start()
-	u, guid := newUFM(t, r.at["ib"].UFM, shown), r.guid("tray-2/hca0")
+	u, guid := newUFM(t, r.at["ib"].InfiniBand.UFM, shown), r.guid("tray-2/hca0")
 	table := []string{"0xffff"}
 	for key := 1; key <= 63; key++ {
 		u.bind(fmt.Sprintf("0x%x", key), "full", false, guid)
@@ -659,9 +659,9 @@ func TestInfinibandUFMCannotListen(t *testing.T) {
 	d := one(t, "infiniband", "ib", threeHosts("ib", "NDR", 4), append(more, "--ibsim", ibsim, "--opensm", opensm,
 		"--umad2sim", os.DevNull)...)
 	d.start()
-	u := newUFM(t, d.at["ib"].UFM, shown)
+	u := newUFM(t, d.at["ib"].InfiniBand.UFM, shown)
 	d.act("feed", `{"feed": "host-1", "on": false}`)
-	address := strings.TrimPrefix(d.at["ib"].UFM, "https://")
+	address := strings.TrimPrefix(d.at["ib"].InfiniBand.UFM, "https://")
 	var l net.Listener
 	for limit := time.Now().Add(standin.Limit); l == nil; { // its own is closed a moment after the power
 		var err error
@@ -714,7 +714,7 @@ func testOutlives(t *testing.T, ibsim, opensm, umad2sim string) {
 	d := one(t, "infiniband", "ib", threeHosts("ib", "NDR", 4),
 		append(more, "--ibsim", ibsim, "--opensm", opensm, "--umad2sim", umad2sim)...)
 	d.start()
-	u := newUFM(t, d.at["ib"].UFM, shown)
+	u := newUFM(t, d.at["ib"].InfiniBand.UFM, shown)
 	if status, _, err := u.ask("another", "GET", "resources/ports", nil); status != http.StatusUnauthorized {
 		t.Errorf("with another token it answers %d, %v", status, err)
 	}
@@ -778,10 +778,10 @@ func TestInfinibandCards(t *testing.T) {
 		}
 		d.args = slices.Concat(args, []string{"--data-port", option})
 		stop := d.start()
-		text := d.at["ib"].GUIDs["host-3/hca0"]
+		text := d.at["ib"].InfiniBand.GUIDs["host-3/hca0"]
 		guid, err := strconv.ParseUint(strings.ReplaceAll(text, ":", ""), 16, 64)
-		if err != nil || len(d.at["ib"].GUIDs) != 1 || given != "" && text != given {
-			t.Fatalf("with %q the cards are %v, %v", given, d.at["ib"].GUIDs, err)
+		if err != nil || len(d.at["ib"].InfiniBand.GUIDs) != 1 || given != "" && text != given {
+			t.Fatalf("with %q the cards are %v, %v", given, d.at["ib"].InfiniBand.GUIDs, err)
 		}
 		card, err := net.Dial("udp4", at)
 		if err != nil {
@@ -789,7 +789,7 @@ func TestInfinibandCards(t *testing.T) {
 		}
 		defer card.Close()
 		isActive(t, card, guid)
-		u := newUFM(t, d.at["ib"].UFM, shown)
+		u := newUFM(t, d.at["ib"].InfiniBand.UFM, shown)
 		is := fmt.Sprintf("%016x", guid)
 		shows := strings.Fields(u.shows()["host-3/hca0"])
 		if shows[0] != is || shows[1] == lid {

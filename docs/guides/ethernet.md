@@ -157,10 +157,10 @@ flightpath ethernet-ports --to flightpath.example:8433 \
 ```
 
 `ethernet-ports` knows nothing of the network and has no token. So you name each of its ports in full. It prints
-`{"ports":["host-3/eth0",...]}` once it has seen that its taps and sockets are to be had. If one is missing then, it ends with
-exit code 10. It opens each while flightpath says that the port has a link. If one goes away later, it logs that and opens it
-again as soon as it can. With `--remote-listen` the line of `flightpath ethernet` has `"listen"` for the network too, with its
-address.
+`{"ports":["host-3/eth0",...]}` once it has seen that its taps and sockets are to be had. If one is missing then, it ends
+with exit code 10. It opens each while flightpath says that the port has a link. If one goes away later, it logs that and
+opens it again as soon as it can. With `--remote-listen` the line of `flightpath ethernet` has `"ethernet":{"listen":...}`
+for the network too, with its address.
 
 **Nothing is secret, and nobody proves who they are.** Anybody who reaches the address of `--remote-listen` can act as any host of
 `--remote`. They can take a port from the host that has it, and read what is sent to it. Use this only in a network that you

@@ -163,8 +163,20 @@ func (n *network) Phase() string         { return n.q.Text(string(n.is().Phase))
 func (n *network) Reason() *string       { return n.q.text(string(n.is().Reason)) }
 func (n *network) Failures() int32       { return int32(n.is().Failures) } //nolint:gosec // it counts failures of one run
 func (n *network) Trouble() *string      { return n.q.text(n.is().Trouble) }
-func (n *network) Nmxc() *string         { return n.q.text(n.is().NMXC) }
-func (n *network) Ufm() *string          { return n.q.text(n.is().UFM) }
+
+func (n *network) Nmxc() *string {
+	if at := n.is().NVLink; at != nil {
+		return n.q.text(at.NMXC)
+	}
+	return nil
+}
+
+func (n *network) Ufm() *string {
+	if at := n.is().InfiniBand; at != nil {
+		return n.q.text(at.UFM)
+	}
+	return nil
+}
 
 func (n *network) Links(a byUp) []*link {
 	var all []int
@@ -220,8 +232,8 @@ func (p *port) Peer() *port {
 
 func (p *port) Guid() *string {
 	for _, n := range p.q.is.Networks {
-		if guid := n.GUIDs[p.name]; guid != "" {
-			return p.q.text(guid)
+		if n.InfiniBand != nil && n.InfiniBand.GUIDs[p.name] != "" {
+			return p.q.text(n.InfiniBand.GUIDs[p.name])
 		}
 	}
 	return nil

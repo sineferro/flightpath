@@ -171,7 +171,7 @@ own time: wait for them, here by the second.
 `iblinkinfo` and its like see the fabric with the environment that the network has in `ready.json`:
 
 ```sh
-links() { env $(jq -r '.networks.compute.environment | to_entries[] | "\(.key)=\(.value)"' ready.json) iblinkinfo -l | grep '"  *compute-leaf-1"'; }
+links() { env $(jq -r '.networks.compute.infiniband.environment | to_entries[] | "\(.key)=\(.value)"' ready.json) iblinkinfo -l | grep '"  *compute-leaf-1"'; }
 links
 ```
 
@@ -246,11 +246,13 @@ numbers what it sends from 1, and sends the last again, the same, to say that it
 
 ```
 curl -sS -H "Authorization: Bearer $TOKEN" "$API/v0/facts/set" -d '{"number": 1, "state": {
-  "links": [{"a": "host-1/eth0", "b": "leaf-1/swp1", "up": true}],
+  "links": [{"a": "host-1/eth0", "b": "leaf-1/swp1"}],
   "enclosures": {"host-1": {"powered": true}, "leaf-1": {"powered": true}}}}'
 ```
 
-The state has every cable and enclosure of the files. `facts-path`, `facts-link` and `facts-feed` are refused with `driven`.
+The state has every cable and enclosure of the files. A link says what was done to its cable: `out` if it is pulled, `to` for
+where its plug is, `loss` and `delay`. Whether it is up is for flightpath to say. What one kind of network alone needs is under
+the name of that, as `nvlink` with its `bmcs`. `facts-path`, `facts-link` and `facts-feed` are refused with `driven`.
 `clock/line` gives it the time, as [the contract](../reference/contract.md#a-parent) says.
 On `out-of-step` send the whole state with the number in `expected`. A parent that is silent for `--no-parent-after`, 10 s
 if not said, is `no-parent` in `why`, and the networks go on with what they were last told.

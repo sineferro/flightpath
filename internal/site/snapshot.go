@@ -16,7 +16,6 @@ import (
 	"github.com/sineferro/libhootl/files/sealed"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/network"
 )
 
@@ -214,6 +213,10 @@ func read(file string) (*snapshot, error) {
 	return snap, nil
 }
 
+func (s *snapshot) isOf(links []fabric.Link) bool {
+	return slices.EqualFunc(s.Cables, links, func(c savedCable, l fabric.Link) bool { return c.A == text(l.A) && c.B == text(l.B) })
+}
+
 // CheckRestore gives the error by which Restore would refuse a file, as things are now, and changes nothing. A restore can still
 // come to ErrHalf.
 func (s *Site) CheckRestore(file string) (doubts []string, err error) {
@@ -224,9 +227,8 @@ func (s *Site) CheckRestore(file string) (doubts []string, err error) {
 	if err := s.fits(snap); err != nil {
 		return nil, err
 	}
-	same := func(c savedCable, l fabric.Link) bool { return c.A == text(l.A) && c.B == text(l.B) }
 	has := s.Cables.Save()
-	if !slices.EqualFunc(snap.Cables, has.Links, same) || len(snap.Power) != len(has.Power) {
+	if !snap.isOf(has.Links) || len(snap.Power) != len(has.Power) {
 		return nil, ErrOtherSite
 	}
 	for name := range snap.Power {
@@ -282,8 +284,7 @@ func (s *Site) become(snap *snapshot) error {
 	defer s.mu.Unlock()
 	s.look()
 	if s.Parent != nil {
-		same := func(c savedCable, l fabric.Link) bool { return c.A == text(l.A) && c.B == text(l.B) }
-		if !slices.EqualFunc(snap.Cables, s.Cables.Save().Links, same) {
+		if !snap.isOf(s.Cables.Save().Links) {
 			return ErrOtherSite
 		}
 	} else if err := s.Cables.Restore(heldOf(snap.Cables, snap.Power)); errors.Is(err, fabric.ErrOther) {
@@ -325,8 +326,3 @@ func (s *Site) unlessDown(do func(context.Context, fabric.Fault) error, f fabric
 	}
 	return nil
 }
-
-// As the API has them.
-type (
-	Taken = fabricapi.Taken
-)

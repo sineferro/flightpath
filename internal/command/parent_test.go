@@ -24,7 +24,7 @@ func factsOf(number int, up, power bool) string {
 	var links, boxes []string
 	for i := 1; i <= 3; i++ {
 		on := i < 3 || power
-		links = append(links, fmt.Sprintf(`{"a": "host-%d/eth0", "b": "mgmt-leaf-1/swp%d", "up": %t}`, i, i, (i > 1 || up) && on))
+		links = append(links, fmt.Sprintf(`{"a": "host-%d/eth0", "b": "mgmt-leaf-1/swp%d", "out": %t}`, i, i, i == 1 && !up))
 		boxes = append(boxes, fmt.Sprintf(`"host-%d": {"powered": %t, "life": 1}`, i, on))
 	}
 	boxes = append(boxes, `"mgmt-leaf-1": {"powered": true}`)
@@ -66,10 +66,10 @@ func TestAParentSetsTheFacts(t *testing.T) {
 	}
 	// A state that is refused takes no number.
 	d.refused("POST", "/v0/facts/set", strings.ReplaceAll(factsOf(2, true, true), "host-1/", "host-9/"), 409, "other-site")
-	d.refused("POST", "/v0/facts/set", strings.Replace(factsOf(2, true, true), `"up": true`,
-		`"up": true, "to": "mgmt-leaf-1/swp2"`, 1), 409, "conflict")
-	d.refused("POST", "/v0/facts/set", strings.Replace(factsOf(2, true, true), `"up": true`,
-		`"up": true, "loss": 2`, 1), 400, "bad-body")
+	d.refused("POST", "/v0/facts/set", strings.Replace(factsOf(2, true, true), `"out": false`,
+		`"out": false, "to": "mgmt-leaf-1/swp2"`, 1), 409, "conflict")
+	d.refused("POST", "/v0/facts/set", strings.Replace(factsOf(2, true, true), `"out": false`,
+		`"out": false, "loss": 2`, 1), 400, "bad-body")
 	d.does("POST", "/v0/facts/set", factsOf(2, true, true))
 	for path, body := range map[string]string{
 		"/v0/facts/path":   `{"path": "host-1/eth0", "out": true}`,
@@ -176,11 +176,11 @@ func TestAParentSaysWhereTheBMCsAre(t *testing.T) {
 	var links []string
 	boxes := []string{`"nvl-leaf-1": {"powered": true}`}
 	for i := 1; i <= 3; i++ {
-		links = append(links, fmt.Sprintf(`{"a": "host-%d/gpu0-nvlink0", "b": "nvl-leaf-1/p%d", "up": true}`, i, i))
+		links = append(links, fmt.Sprintf(`{"a": "host-%d/gpu0-nvlink0", "b": "nvl-leaf-1/p%d"}`, i, i))
 		boxes = append(boxes, fmt.Sprintf(`"host-%d": {"powered": true}`, i))
 	}
 	d.does("POST", "/v0/facts/set", fmt.Sprintf(`{"number": 1, "state": {"links": [%s], "enclosures": {%s}, `+
-		`"bmcs": {"host-1": {"redfish": %q, "user": %q, "password": %q}}}}`, strings.Join(links, ", "),
+		`"nvlink": {"bmcs": {"host-1": {"redfish": %q, "user": %q, "password": %q}}}}}`, strings.Join(links, ", "),
 		strings.Join(boxes, ", "), of.Redfish, of.User, of.Password))
 	d.untilGPU(0x2a, healthy)
 	if _, raw := d.send("GET", "/v0/status", ""); strings.Contains(string(raw), of.Redfish) {

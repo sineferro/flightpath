@@ -119,9 +119,9 @@ func started(t *testing.T, cables *fabric.Cables) *network.Network {
 
 func factsOf(number uint64, user string) fabricapi.SetFacts {
 	return fabricapi.SetFacts{Number: number, State: fabricapi.FactsState{
-		Links:      []fabricapi.FactsLink{{A: "a/1", B: "s/1", Up: true}},
+		Links:      []fabricapi.FactsLink{{A: "a/1", B: "s/1"}},
 		Enclosures: map[string]fabricapi.FactsEnclosure{"a": {Powered: true}, "s": {Powered: true}},
-		BMCs:       map[string]fabricapi.BMC{"a": {User: user}}}}
+		NVLink:     &fabricapi.FactsNVLink{BMCs: map[string]fabricapi.BMC{"a": {User: user}}}}}
 }
 
 // Facts with a right number, and every other call of a parent, say that it is there.

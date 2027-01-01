@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package fabricapi has the bodies of the operator API of flightpath serve, and a client for a program that drives it.
+//
+// The GraphQL of that program is not in here. It is for who looks at one, and another server of this API may have none.
 package fabricapi
 
 import (
@@ -20,15 +22,19 @@ type SetFacts struct {
 type FactsState struct {
 	Links      []FactsLink               `json:"links" doc:"Every cable of the files, each once." maxItems:"131072"`
 	Enclosures map[string]FactsEnclosure `json:"enclosures" doc:"Every enclosure that a cable is meant for."`
-	BMCs       map[string]BMC            `json:"bmcs,omitempty" doc:"Where the ids of an enclosure's GPUs are read, for NVLink."`
+	NVLink     *FactsNVLink              `json:"nvlink,omitempty" doc:"What NVLink alone needs."`
+}
+
+// FactsNVLink is for networks of the kind nvlink.
+type FactsNVLink struct {
+	BMCs map[string]BMC `json:"bmcs,omitempty" doc:"Where the ids of an enclosure's GPUs are read."`
 }
 
 // FactsLink is a cable, by the ends that it is meant for, each as 'enclosure/port'.
 type FactsLink struct {
 	A     string            `json:"a" doc:"One end."`
 	B     string            `json:"b" doc:"The other end."`
-	Up    bool              `json:"up" doc:"Whether it is in and both its ends have power."`
-	Out   bool              `json:"out,omitzero" doc:"Whether it is pulled, whatever 'up' says."`
+	Out   bool              `json:"out,omitzero" doc:"Whether it is pulled. Whether it is up comes of this and the power, and is read."`
 	To    string            `json:"to,omitzero" doc:"The port that the plug of 'b' is in, where that is another."`
 	Loss  float64           `json:"loss,omitzero" doc:"The part of what goes over it that is lost, each way."`
 	Delay duration.Duration `json:"delay,omitzero" doc:"How long a frame takes, each way."`

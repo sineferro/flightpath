@@ -295,9 +295,9 @@ func TestSchedule(t *testing.T) {
 				l.Fatal(id)
 			}
 		}
-		want := []Entry{{1, "facts-path", &PathAct{"a/1", true}, now.Add(time.Hour)}, {2, "facts-link", &link,
-			now.Add(2 * time.Hour)},
-			{3, "facts-feed", &feed, now.Add(3 * time.Hour)}, {4, "networks-fault", &fault, now.Add(4 * time.Hour)}}
+		want := []Entry{{ID: 1, Act: "facts-path", Body: &PathAct{"a/1", true}, Due: now.Add(time.Hour)}, {ID: 2, Act: "facts-link", Body: &link, Due: now.Add(2 * time.Hour)},
+			{ID: 3, Act: "facts-feed", Body: &feed, Due: now.Add(3 * time.Hour)},
+			{ID: 4, Act: "networks-fault", Body: &fault, Due: now.Add(4 * time.Hour)}}
 		if at, got := l.Schedule(); !at.Equal(now) || !reflect.DeepEqual(got, want) {
 			l.Errorf("at %v there wait %+v, want %+v", at, got, want)
 		}

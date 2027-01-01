@@ -93,14 +93,29 @@ type Network struct {
 	At
 }
 
-// At is where programs find a network. Each kind has some of these.
+// At is where programs find a network. It has what is of the network's kind, by the name of that.
 type At struct {
-	NMXC        string            `json:"nmxc,omitempty" doc:"The address of NMX-C, host:port."`
-	UFM         string            `json:"ufm,omitempty" doc:"The address of UFM's API, host:port."`
-	Listen      string            `json:"listen,omitempty" doc:"The UDP address for hosts' ports on other computers."`
-	Neighbours  string            `json:"neighbours,omitempty" doc:"The file of what each switch hears by LLDP."`
+	Ethernet   *AtEthernet   `json:"ethernet,omitempty" doc:"Of a network of this kind."`
+	InfiniBand *AtInfiniBand `json:"infiniband,omitempty" doc:"Of a network of this kind."`
+	NVLink     *AtNVLink     `json:"nvlink,omitempty" doc:"Of a network of this kind."`
+}
+
+// AtEthernet is where an Ethernet is found.
+type AtEthernet struct {
+	Listen     string `json:"listen,omitempty" doc:"The UDP address for hosts' ports on other computers."`
+	Neighbours string `json:"neighbours,omitempty" doc:"The file of what each switch hears by LLDP."`
+}
+
+// AtInfiniBand is where a subnet is found.
+type AtInfiniBand struct {
 	Environment map[string]string `json:"environment,omitempty" doc:"What a diagnostic program needs, as iblinkinfo."`
 	GUIDs       map[string]string `json:"guids,omitempty" doc:"The GUID of each port of a card."`
+	UFM         string            `json:"ufm,omitempty" doc:"The address of UFM's API, host:port."`
+}
+
+// AtNVLink is where a domain is found.
+type AtNVLink struct {
+	NMXC string `json:"nmxc,omitempty" doc:"The address of NMX-C, host:port."`
 }
 
 // Period is what cables with a limit did in a length of time.
@@ -152,6 +167,26 @@ type Taken struct {
 	At     time.Time `json:"at" doc:"The instant that the snapshot is of."`
 	Seq    uint64    `json:"seq" doc:"The number of the newest event that is in it."`
 	Doubts []string  `json:"doubts" doc:"Why the run of the snapshot was not valid, as 'why' of the status."`
+}
+
+// Schedule is the acts that are under way or wait, the next one first. An act that is gone from it has its events.
+type Schedule struct {
+	Now     time.Time `json:"now" doc:"The time."`
+	Entries []Entry   `json:"entries" doc:"The acts that are under way or wait, the next one first."`
+}
+
+// Entry is an act of a Schedule.
+type Entry struct {
+	ID   int       `json:"id" doc:"The number to take it back by."`
+	Act  string    `json:"act" doc:"The name of the act."`
+	Body any       `json:"body" doc:"The body of the act."`
+	Due  time.Time `json:"due" doc:"The instant that it is for."`
+}
+
+// Validity is whether anything speaks against the run.
+type Validity struct {
+	Valid bool     `json:"valid" doc:"Whether nothing speaks against the run."`
+	Why   []string `json:"why" doc:"Why the run is not valid, in fixed words."`
 }
 
 // Doubted is the answer to a restore and to its check.

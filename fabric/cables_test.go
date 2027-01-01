@@ -3,7 +3,6 @@
 package fabric
 
 import (
-	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -138,21 +137,27 @@ func TestCablesTakeThePortOfOneThatIsOut(t *testing.T) {
 	}
 }
 
-// A state says of a cable without power that it is not up, and only its name says whether it is pulled too.
-func TestCablesSetWhatIsPulled(t *testing.T) {
+// Who sets it all says which cables are in, and whether they are up comes of that and of the power.
+func TestCablesSetWhatIsIn(t *testing.T) {
 	c := twoCables(t)
+	links := c.Save().Links
+	links[0].Up = false
 	s, _ := c.State()
-	for i := range s.Links {
-		s.Links[i].Up = false
-	}
-	s.Enclosures = maps.Clone(s.Enclosures)
-	s.Enclosures["leaf"] = Enclosure{}
-	s.Enclosures["other"] = Enclosure{}
-	if err := c.Set(s, s.Links[0].B); err != nil {
+	all := s.Enclosures
+	all["other"] = Enclosure{}
+	if err := c.Set(links, all); err != nil {
 		t.Fatal(err)
 	}
-	if has := c.Save(); has.Links[0].Up || !has.Links[1].Up {
-		t.Errorf("%+v", has.Links)
+	has := c.Save()
+	if s, _ = c.State(); has.Links[0].Up || !has.Links[1].Up || s.Links[0].Up || s.Links[1].Up {
+		t.Errorf("%+v, and as a state %+v", has.Links, s.Links)
+	}
+	all["other"] = Enclosure{Powered: true}
+	if err := c.Set(links, all); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ = c.State(); s.Links[0].Up || !s.Links[1].Up {
+		t.Errorf("with power it is %+v", s.Links)
 	}
 }
 
@@ -248,7 +253,7 @@ func TestCablesSaveAndRestore(t *testing.T) {
 // A part shows its own cables and what they are at, and is another state only when one of these is.
 func TestAPartOfCables(t *testing.T) {
 	c := twoCables(t)
-	part := c.Part(func(l Link) bool { return l.A == hostPort }, func(End) bool { return false }, true)
+	part := c.Part(Portion{Cable: func(l Link) bool { return l.A == hostPort }, Port: func(End) bool { return false }, Follows: true})
 	want := State{Links: []Link{{A: hostPort, B: leafPort, Up: true}},
 		Enclosures: map[string]Enclosure{"host": {Powered: true}, "leaf": {Powered: true}}}
 	is, changed := part.State()
@@ -284,7 +289,7 @@ func TestAPlugInAnotherPart(t *testing.T) {
 	c := twoCables(t)
 	of := func(a, switchPort End) (Source, func(End) bool) {
 		has := func(e End) bool { return e.Enclosure == switchPort.Enclosure }
-		return c.Part(func(l Link) bool { return l.A == a }, has, true), has
+		return c.Part(Portion{Cable: func(l Link) bool { return l.A == a }, Port: has, Follows: true}), has
 	}
 	first, _ := of(hostPort, leafPort)
 	if err := c.Move(hostPort, freePort); err != nil {
@@ -307,8 +312,8 @@ func TestAPlugInAnotherPart(t *testing.T) {
 	if l := whole.Links[0]; l.Up || l.To != freePort || !c.Misplaced(l) || !c.Save().Links[0].Up {
 		t.Errorf("among all cables it is %+v", l)
 	}
-	if err := c.Set(whole); err != nil || !c.Save().Links[0].Up {
-		t.Errorf("a cable that is in and misplaced is out by its own state, %v", err)
+	if err := c.Set(c.Save().Links, whole.Enclosures); err != nil || !c.Save().Links[0].Up {
+		t.Errorf("a cable that is in and misplaced is out once it is set, %v", err)
 	}
 	if err := c.Move(hostPort, leafPort); err != nil {
 		t.Fatal(err)
@@ -326,7 +331,8 @@ func TestAPlugInAnotherPart(t *testing.T) {
 func TestAPlugThatIsNotFollowed(t *testing.T) {
 	for _, follows := range []bool{false, true} {
 		c := twoCables(t)
-		part := c.Part(func(l Link) bool { return l.A == hostPort }, func(End) bool { return true }, follows)
+		part := c.Part(Portion{Cable: func(l Link) bool { return l.A == hostPort }, Port: func(End) bool { return true },
+			Follows: follows})
 		if err := c.Move(hostPort, freePort); err != nil {
 			t.Fatal(err)
 		}

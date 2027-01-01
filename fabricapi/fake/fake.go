@@ -3,7 +3,7 @@
 // Package fake is a second server of the API of package fabricapi, trivial on purpose: it keeps cables and power and carries
 // nothing over them. It is for the tests of a program that drives a run, and passes package fabrictest.
 //
-// It takes no token and serves no document of itself.
+// It takes no token, serves no document of itself, and answers no questions in GraphQL.
 package fake
 
 import (
@@ -25,6 +25,7 @@ import (
 	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/clock/duration"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/fabricapi"
@@ -41,17 +42,23 @@ type Config struct {
 	// Strange has it be what a client must take all the same: what comes of an act is there only after a further read, no
 	// network is settled, answers have a member, an event and words that nobody knows, and a scale and a snapshot are refused.
 	Strange bool
-	// Base is the clock of the computer, nil for the real one: a hold ends by it, and the time of the run is made of it.
+	// Base is the clock of the computer, nil for the real one: a hold ends by it, a parent is missed by it, and the time of the run
+	// is made of it.
 	Base clock.Clock
 }
 
-// Server is an http.Handler, safe for concurrent use.
+// silence is how long a parent may say nothing.
+const silence = 10 * time.Second
+
+// Server is an http.Handler, safe for concurrent use. Close it after use.
 type Server struct {
 	Config
 	mux *http.ServeMux
 	log *eventlog.Log[event]
 	// It is never called with s.mu, which it takes itself when a hold ends.
-	holds *driven.Holds
+	holds  *driven.Holds
+	parent *driven.Parent
+	group  *held.Group
 
 	mu      sync.Mutex
 	cables  *fabric.Cables
@@ -59,8 +66,19 @@ type Server struct {
 	time    *driven.Clock
 	steps   driven.Steps[fabricapi.Set]
 	held    chan struct{} // closed at the release, nil where there is no hold
+	lined   bool          // a line came
+	silent  bool          // the parent is missed
+	given   int           // the newest number of an act that had to wait
+	waiting []*later
 	pending []func()      // of a Strange one: what has not come to be yet
 	stirred chan struct{} // closed where that may have become more that can come
+}
+
+// later is an act that waits for its instant, and then for the end of a hold.
+type later struct {
+	fabricapi.Entry
+	ripe   bool
+	change func()
 }
 
 type event struct {
@@ -94,12 +112,25 @@ func New(c Config) (*Server, error) {
 		time: driven.NewClock(c.Base),
 		log:  eventlog.New(10000, func(e *event, seq uint64) { e.Seq = seq })}
 	s.holds = driven.NewHolds(s.log.Run(), c.Base, s.time, 30*time.Second)
+	base := c.Base
+	if base == nil {
+		base = clock.Real()
+	}
+	s.parent = driven.NewParent(base, silence)
+	group, ctx := held.New(context.Background())
+	if s.group = group; c.Driven {
+		group.Go(func() { s.parent.Follow(ctx, s.missed) })
+	}
 	s.mux.HandleFunc("GET /v0/status", s.status)
 	s.mux.HandleFunc("GET /v0/changes", s.changes)
 	call(s, "facts/set", s.setFacts)
 	call(s, "facts/path", s.path)
 	call(s, "facts/feed", s.feed)
-	call(s, "clock/line", s.setLine)
+	serve(s, "clock/line", s.setLine) // what waits may become due by it
+	call(s, "accept", s.accept)
+	s.mux.HandleFunc("GET /v0/schedule", s.schedule)
+	call(s, "schedule/add", s.add)
+	call(s, "schedule/clear", s.clear)
 	call(s, "networks/fault", s.fault)
 	serve(s, "networks/hold", s.hold)
 	serve(s, "networks/release", s.release)
@@ -108,6 +139,21 @@ func New(c Config) (*Server, error) {
 	call(s, "restore/check", s.check)
 	return s, nil
 }
+
+// Close ends what goes on without a call.
+func (s *Server) Close() {
+	s.group.End()
+	s.group.Wait()
+}
+
+func (s *Server) missed(silent bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.silent = silent
+	s.log.Append(s.event("no-parent", "", onOff[silent]))
+}
+
+var onOff = map[bool]string{true: "on", false: "off"}
 
 // ServeHTTP is an http.Handler's.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
@@ -175,14 +221,15 @@ func (s *Server) wait(ctx context.Context) error {
 	return nil
 }
 
-// do has what an act changes come to be: now, or for a Strange one after the next read. It requires s.mu.
-func (s *Server) do(change func()) {
+// do has what an act changes come to be: now, or for a Strange one after the next read. The number is 0 of one that had not to
+// wait. It requires s.mu.
+func (s *Server) do(id int, change func()) {
 	if s.Strange {
-		s.pending = append(s.pending, change)
+		s.pending = append(s.pending, func() { s.tell(id, change) })
 		s.stir()
 		return
 	}
-	s.tell(change)
+	s.tell(id, change)
 }
 
 // stir has those that wait for changes let what is pending come. It requires s.mu.
@@ -197,7 +244,7 @@ func (s *Server) come() {
 		return
 	}
 	for _, change := range s.pending {
-		s.tell(change)
+		change()
 		s.log.Append(s.event("weather", "sky", "cloudy"))
 	}
 	s.pending = nil
@@ -212,13 +259,16 @@ func (s *Server) event(kind, key, value string) event {
 }
 
 // tell makes a change, and appends what is another after it. It requires s.mu.
-func (s *Server) tell(change func()) {
+func (s *Server) tell(id int, change func()) {
 	was, faults := s.facts(), slices.Clone(s.faults)
 	change()
 	is := s.facts()
 	var all []event
-	add := func(kind, key, value string) { all = append(all, s.event(kind, key, value)) }
-	onOff := map[bool]string{true: "on", false: "off"}
+	add := func(kind, key, value string) {
+		e := s.event(kind, key, value)
+		e.ActID = id
+		all = append(all, e)
+	}
 	for _, name := range slices.Sorted(maps.Keys(is.Feeds)) {
 		if on := is.Feeds[name].On; on != was.Feeds[name].On {
 			add("fact", "feed/"+name, onOff[on])
@@ -291,14 +341,122 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	for name, e := range has.Enclosures {
 		out.Enclosures[name] = fabricapi.Enclosure{Powered: e.Powered, Life: e.Run.Life}
 	}
+	v := s.validity()
+	out.Valid, out.Why = v.Valid, v.Why
 	if s.Strange {
-		out.Valid, out.Why = false, []string{"sunspots"}
 		network.Phase, network.Reason = "dreaming", "moonlight"
 	}
 	out.Networks[Network] = network
 	s.come() // which this answer has not yet
 	s.mu.Unlock()
 	s.answer(w, out, nil)
+}
+
+// validity requires s.mu.
+func (s *Server) validity() fabricapi.Validity {
+	why := []string{}
+	if s.silent {
+		why = append(why, "no-parent")
+	}
+	if s.Strange {
+		why = append(why, "sunspots")
+	}
+	return fabricapi.Validity{Valid: len(why) == 0, Why: why}
+}
+
+type acceptOf struct {
+	Run string `json:"run"`
+	Seq uint64 `json:"seq"`
+}
+
+// accept finds no word that would stay, as nothing goes wrong here for good.
+func (s *Server) accept(_ context.Context, of acceptOf) (any, error) {
+	if of.Run != s.log.Run() {
+		return nil, no("other-run")
+	}
+	return s.validity(), nil
+}
+
+func (s *Server) schedule(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	out := fabricapi.Schedule{Now: s.now(), Entries: []fabricapi.Entry{}}
+	for _, l := range s.waiting {
+		out.Entries = append(out.Entries, l.Entry)
+	}
+	s.mu.Unlock()
+	s.answer(w, out, nil)
+}
+
+type addOf struct {
+	Act   string            `json:"act"`
+	Body  jsontext.Value    `json:"body"`
+	After duration.Duration `json:"after"`
+}
+
+func (s *Server) add(_ context.Context, of addOf) (any, error) {
+	var change func()
+	var err error
+	switch of.Act {
+	case "facts-path":
+		change, err = decoded(of.Body, s.pathChange)
+	case "facts-feed":
+		change, err = decoded(of.Body, s.feedChange)
+	case "networks-fault":
+		change, err = decoded(of.Body, s.faultChange)
+	default:
+		err = no("no-act")
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.given++
+	l := &later{Entry: fabricapi.Entry{ID: s.given, Act: of.Act, Body: of.Body, Due: s.now().Add(of.After.Duration)}, change: change}
+	s.waiting = append(s.waiting, l)
+	slices.SortStableFunc(s.waiting, func(a, b *later) int { return a.Due.Compare(b.Due) })
+	s.time.AfterFunc(of.After.Duration, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		l.ripe = true
+		s.reap()
+	})
+	return struct {
+		ID int `json:"id"`
+	}{l.ID}, nil
+}
+
+func decoded[In any](b []byte, change func(In) (func(), error)) (func(), error) {
+	var in In
+	if json.Unmarshal(b, &in) != nil {
+		return nil, errBody
+	}
+	return change(in)
+}
+
+// reap does what is due, unless there is a hold. It requires s.mu.
+func (s *Server) reap() {
+	if s.held != nil && !s.Strange {
+		return
+	}
+	s.waiting = slices.DeleteFunc(s.waiting, func(l *later) bool {
+		if l.ripe {
+			s.do(l.ID, l.change)
+		}
+		return l.ripe
+	})
+}
+
+func (s *Server) clear(_ context.Context, of struct {
+	ID int `json:"id"`
+}) (any, error) {
+	i := slices.IndexFunc(s.waiting, func(l *later) bool { return l.ID == of.ID })
+	switch {
+	case i >= 0:
+		s.waiting = slices.Delete(s.waiting, i, i+1)
+		return nil, nil
+	case of.ID > 0 && of.ID <= s.given:
+		return nil, no("not-pending")
+	}
+	return nil, no("no-entry")
 }
 
 func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
@@ -338,6 +496,9 @@ func (s *Server) setFacts(ctx context.Context, f fabricapi.SetFacts) (any, error
 	if !s.Driven {
 		return nil, no(driven.Free)
 	}
+	if s.steps.Fits(f.Number) {
+		defer s.parent.Call()()
+	}
 	if err := s.wait(ctx); err != nil {
 		return nil, err
 	}
@@ -363,30 +524,27 @@ func refused(err error) error {
 
 // takeFacts requires s.mu.
 func (s *Server) takeFacts(f fabricapi.SetFacts) (none fabricapi.Set, _ error) {
-	state := fabric.State{Enclosures: map[string]fabric.Enclosure{}}
-	var out []fabric.End
+	var links []fabric.Link
+	enclosures := map[string]fabric.Enclosure{}
 	for _, l := range f.State.Links {
-		if l.Out {
-			out = append(out, end(l.A))
-		}
-		is := fabric.Link{A: end(l.A), B: end(l.B), Up: l.Up, Loss: l.Loss, Delay: l.Delay.Duration}
+		is := fabric.Link{A: end(l.A), B: end(l.B), Up: !l.Out, Loss: l.Loss, Delay: l.Delay.Duration}
 		if l.To != "" {
 			is.To = end(l.To)
 		}
-		state.Links = append(state.Links, is)
+		links = append(links, is)
 	}
 	for name, e := range f.State.Enclosures {
-		state.Enclosures[name] = fabric.Enclosure{Powered: e.Powered,
+		enclosures[name] = fabric.Enclosure{Powered: e.Powered,
 			Run: fabric.Run{Incarnation: e.Incarnation, Life: e.Life, Hardware: e.Hardware}}
 	}
 	trial, err := s.trial()
 	if err == nil {
-		err = trial.Set(state, out...)
+		err = trial.Set(links, enclosures)
 	}
 	if err != nil {
 		return none, no("other-site")
 	}
-	s.do(func() { s.cables.Set(state, out...) }) //nolint:errcheck // the trial took it
+	s.do(0, func() { s.cables.Set(links, enclosures) }) //nolint:errcheck // the trial took it
 	return fabricapi.Set{Number: f.Number, Settled: map[string]bool{Network: !s.Strange}}, nil
 }
 
@@ -405,7 +563,11 @@ type pathAct struct {
 }
 
 func (s *Server) path(ctx context.Context, a pathAct) (any, error) {
-	return s.act(ctx, func(c *fabric.Cables) error { return c.Plug(end(a.Path), !a.Out) })
+	return act(ctx, s, a, s.pathChange)
+}
+
+func (s *Server) pathChange(a pathAct) (func(), error) {
+	return s.change(func(c *fabric.Cables) error { return c.Plug(end(a.Path), !a.Out) })
 }
 
 type feedAct struct {
@@ -414,26 +576,41 @@ type feedAct struct {
 }
 
 func (s *Server) feed(ctx context.Context, a feedAct) (any, error) {
-	return s.act(ctx, func(c *fabric.Cables) error { return c.Power(a.Feed, a.On) })
+	return act(ctx, s, a, s.feedChange)
 }
 
-// act is one on the cables of a free run.
-func (s *Server) act(ctx context.Context, change func(*fabric.Cables) error) (any, error) {
-	if s.Driven {
-		return nil, no(driven.Driven)
+func (s *Server) feedChange(a feedAct) (func(), error) {
+	return s.change(func(c *fabric.Cables) error { return c.Power(a.Feed, a.On) })
+}
+
+// act is done once there is no hold.
+func act[In any](ctx context.Context, s *Server, in In, of func(In) (func(), error)) (any, error) {
+	if _, err := of(in); err != nil {
+		return nil, err
 	}
 	if err := s.wait(ctx); err != nil {
 		return nil, err
 	}
+	change, err := of(in)
+	if err == nil {
+		s.do(0, change)
+	}
+	return nil, err
+}
+
+// change is one on the cables of a free run.
+func (s *Server) change(do func(*fabric.Cables) error) (func(), error) {
+	if s.Driven {
+		return nil, no(driven.Driven)
+	}
 	trial, err := s.trial()
 	if err == nil {
-		err = change(trial)
+		err = do(trial)
 	}
 	if err != nil {
 		return nil, no("invalid")
 	}
-	s.do(func() { change(s.cables) }) //nolint:errcheck // the trial took it
-	return nil, nil
+	return func() { do(s.cables) }, nil //nolint:errcheck // the trial took it
 }
 
 func (s *Server) setLine(_ context.Context, l fabricapi.Line) (any, error) {
@@ -443,32 +620,51 @@ func (s *Server) setLine(_ context.Context, l fabricapi.Line) (any, error) {
 	case s.Strange && l.Scale != 1:
 		return nil, no("real-time")
 	}
+	was := s.now()
 	if err := s.time.Set(l); err != nil {
 		return nil, refused(err)
+	}
+	s.parent.Hear()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.lined { // what waits has as long left as it had
+		s.lined = true
+		for _, w := range s.waiting {
+			w.Due = w.Due.Add(s.now().Sub(was))
+		}
 	}
 	return fabricapi.Clock{Now: s.now(), Scale: s.scale()}, nil
 }
 
 func (s *Server) fault(ctx context.Context, a fabricapi.FaultAct) (any, error) {
+	return act(ctx, s, a, s.faultChange)
+}
+
+func (s *Server) faultChange(a fabricapi.FaultAct) (func(), error) {
 	switch {
 	case a.Network != Network:
 		return nil, no("invalid")
 	case a.Kind != fabric.APIDown || a.Of != "":
 		return nil, no("no-fault")
 	}
-	if err := s.wait(ctx); err != nil {
-		return nil, err
-	}
-	s.do(func() {
-		s.faults = slices.DeleteFunc(s.faults, func(f fabric.Fault) bool { return f == a.Fault })
+	return func() {
+		s.faults = slices.DeleteFunc(slices.Clone(s.faults), func(f fabric.Fault) bool { return f == a.Fault })
 		if a.On {
 			s.faults = append(s.faults, a.Fault)
 		}
-	})
-	return nil, nil
+	}, nil
+}
+
+// calls is for a call that the parent makes, if the run has one. It is not missed until over is called.
+func (s *Server) calls() (over func()) {
+	if !s.Driven {
+		return func() {}
+	}
+	return s.parent.Call()
 }
 
 func (s *Server) hold(context.Context, struct{}) (any, error) {
+	defer s.calls()()
 	h, err := s.holds.Take(func() (func(), error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -478,6 +674,7 @@ func (s *Server) hold(context.Context, struct{}) (any, error) {
 			defer s.mu.Unlock()
 			close(s.held)
 			s.held = nil
+			s.reap()
 			s.stir()
 		}, nil
 	})
@@ -489,7 +686,11 @@ type releaseOf struct {
 }
 
 func (s *Server) release(_ context.Context, of releaseOf) (any, error) {
-	return nil, refused(s.holds.Release(of.ID))
+	err := s.holds.Release(of.ID)
+	if err == nil {
+		s.calls()()
+	}
+	return nil, refused(err)
 }
 
 type kept struct {
@@ -506,6 +707,7 @@ type snapshotOf struct {
 }
 
 func (s *Server) snapshot(_ context.Context, of snapshotOf) (out any, err error) {
+	defer s.calls()()
 	take := func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -551,6 +753,7 @@ func (s *Server) check(_ context.Context, f from) (any, error) {
 }
 
 func (s *Server) restore(ctx context.Context, f from) (any, error) {
+	defer s.calls()()
 	if err := s.wait(ctx); err != nil {
 		return nil, err
 	}
@@ -558,7 +761,7 @@ func (s *Server) restore(ctx context.Context, f from) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.tell(func() {
+	s.tell(0, func() {
 		if !s.Driven {
 			s.cables.Restore(k.Cables) //nolint:errcheck // read has seen it
 		}

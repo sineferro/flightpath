@@ -49,18 +49,25 @@ func NewCables(links []Link) (*Cables, error) {
 // State is a Source's. A cable is up while it is in, the enclosures where its plugs are have power, and it is not Misplaced.
 func (c *Cables) State() (State, <-chan struct{}) { return c.board.State() }
 
-// Part is a Source of some of the cables, those that of takes by the link as it was made, with the enclosures that their plugs
-// are at and are meant for. Its state is another only when one of these is, so that what runs over it is not told of others.
+// Portion is the cables and the switches of one network of several.
+type Portion struct {
+	Cable func(Link) bool // whether a link, as it was made, is of it
+	Port  func(End) bool  // whether a port is one of its switches'
+	// Follows is whether a cable whose plug is moved within the portion is up all the same, as in an Ethernet.
+	Follows bool
+}
+
+// Part is a Source of a portion of the cables, with the enclosures that their plugs are at and are meant for. Its state is another
+// only when one of these is, so that what runs over it is not told of others.
 //
-// Has says which ports are those of the part's switches, by which several parts are several networks. A cable whose plug is moved
-// to a port of another part's is gone from its own: it is not up, and has no To there. The other has it in Strays. Follows says
-// whether a cable whose plug is moved within the part is up all the same, as in an Ethernet.
-func (c *Cables) Part(of func(Link) bool, has func(End) bool, follows bool) Source {
+// A cable whose plug is moved to a port of another part's is gone from its own: it is not up, and has no To there. The other has
+// it in Strays.
+func (c *Cables) Part(of Portion) Source {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	p := &part{has: has, follows: follows}
+	p := &part{Portion: of}
 	for i, l := range c.links {
-		if of(l) {
+		if of.Cable(l) {
 			p.links = append(p.links, i)
 		}
 	}
@@ -72,16 +79,14 @@ func (c *Cables) Part(of func(Link) bool, has func(End) bool, follows bool) Sour
 
 type part struct {
 	*Board
+	Portion
 	links []int // by their place in Cables
-	has   func(End) bool
 	shown State // Cables.mu is held
-
-	follows bool
 }
 
 // elsewhere says whether the plug of a link is in a port of another part's than p. It requires c.mu.
 func (c *Cables) elsewhere(p *part, l Link) bool {
-	return l.Moved() && !p.has(l.To) && slices.ContainsFunc(c.parts, func(other *part) bool { return other.has(l.To) })
+	return l.Moved() && !p.Port(l.To) && slices.ContainsFunc(c.parts, func(other *part) bool { return other.Port(l.To) })
 }
 
 // Misplaced says whether the plug of a cable is moved to where no network has the cable up: to another part's port, or to any
@@ -95,7 +100,7 @@ func (c *Cables) Misplaced(l Link) bool {
 // misplaced is of the cable at a place. It requires c.mu.
 func (c *Cables) misplaced(at int, l Link) bool {
 	return l.Moved() && slices.ContainsFunc(c.parts, func(p *part) bool {
-		return slices.Contains(p.links, at) && (!p.follows || c.elsewhere(p, l))
+		return slices.Contains(p.links, at) && (!p.Follows || c.elsewhere(p, l))
 	})
 }
 
@@ -115,7 +120,7 @@ func (c *Cables) show(p *part, all State) State {
 		}
 	}
 	for at, l := range all.Links {
-		if l.Moved() && p.has(l.To) && !slices.Contains(p.links, at) {
+		if l.Moved() && p.Port(l.To) && !slices.Contains(p.links, at) {
 			s.Strays = append(s.Strays, l)
 		}
 	}
@@ -178,50 +183,41 @@ func (c *Cables) Power(enclosure string, on bool) error {
 	return nil
 }
 
-// Set has it all be as a state of the same cables and enclosures says, with the lives of that. Up of a link there is as in State,
-// so a cable of an end without power, or that is Misplaced, counts as in, but for those that out names by either end, which are
-// out whatever Up says.
-func (c *Cables) Set(s State, out ...End) error {
+// Set has all the cables and the power be as said, at one instant: each of them, with its lives. Up of a link is whether its cable
+// is in, whatever comes of that.
+func (c *Cables) Set(links []Link, enclosures map[string]Enclosure) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(s.Links) != len(c.links) || len(s.Enclosures) != len(c.power) {
+	if len(links) != len(c.links) || len(enclosures) != len(c.power) {
 		return ErrOther
 	}
-	for name := range s.Enclosures {
+	for name := range enclosures {
 		if _, there := c.power[name]; !there {
 			return ErrOther
 		}
 	}
 	given := map[[2]End]Link{}
-	for _, l := range s.Links {
+	for _, l := range links {
+		if l.To == l.B {
+			l.To = End{}
+		}
 		given[[2]End{l.A, l.B}] = l
 	}
-	links := slices.Clone(c.links)
-	for i, had := range links {
+	next := make([]Link, len(c.links))
+	for i, had := range c.links {
 		l, there := given[[2]End{had.A, had.B}]
 		if !there {
 			return ErrOther
 		}
-		if l.To == l.B {
-			l.To = End{}
-		}
-		for _, e := range l.plugs() {
-			of, there := s.Enclosures[e.Enclosure]
-			if !there {
-				return ErrNoEnclosure
-			}
-			l.Up = l.Up || !of.Powered
-		}
-		l.Up = (l.Up || c.misplaced(i, l)) && !slices.Contains(out, l.A) && !slices.Contains(out, l.B)
-		links[i] = l
+		next[i] = l
 	}
-	if err := c.check(links); err != nil {
+	if err := c.check(next); err != nil {
 		return err
 	}
-	if slices.Equal(c.links, links) && maps.Equal(c.power, s.Enclosures) {
+	if slices.Equal(c.links, next) && maps.Equal(c.power, enclosures) {
 		return nil
 	}
-	c.links, c.power = links, maps.Clone(s.Enclosures)
+	c.links, c.power = next, maps.Clone(enclosures)
 	c.changed()
 	return nil
 }

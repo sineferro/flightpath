@@ -98,7 +98,7 @@ func TestItServesOnWithoutAReader(t *testing.T) {
 	d.args = append(d.args, "--remote", "%h/eth0", "--remote-listen", "127.0.0.1:0")
 	d.log = joined
 	d.start()
-	cmd, over := started(t, deaf(t), "ethernet-ports", "--to", d.at["mgmt"].Listen,
+	cmd, over := started(t, deaf(t), "ethernet-ports", "--to", d.at["mgmt"].Ethernet.Listen,
 		"--sockets", "host-1/eth0="+filepath.Join(newCards(t).dir, "1"))
 	joined.Await(t, "joined")
 	cmd.Process.Signal(syscall.SIGTERM)

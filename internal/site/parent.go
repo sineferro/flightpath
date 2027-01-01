@@ -110,12 +110,16 @@ func (s *Site) calls() (over func()) {
 
 // setFacts requires the site's turn.
 func (s *Site) setFacts(f fabricapi.SetFacts) (fabricapi.Set, error) {
-	state, out, err := s.stateOf(f.State)
+	links, enclosures, err := s.factsOf(f.State)
 	if err != nil {
 		return fabricapi.Set{}, err
 	}
 	defer s.store(false)
-	if err := s.apply(state, out, f.State.BMCs); err != nil {
+	var bmcs map[string]fabricapi.BMC
+	if f.State.NVLink != nil {
+		bmcs = f.State.NVLink.BMCs
+	}
+	if err := s.apply(links, enclosures, bmcs); err != nil {
 		return fabricapi.Set{}, err
 	}
 	set := fabricapi.Set{Number: f.Number, Settled: s.settled(func(limited context.Context, n Member) bool {
@@ -133,7 +137,7 @@ func (s *Site) setFacts(f fabricapi.SetFacts) (fabricapi.Set, error) {
 }
 
 // apply has the BMCs be there before a network sees the run that they are of.
-func (s *Site) apply(state fabric.State, out []fabric.End, bmcs map[string]fabricapi.BMC) error {
+func (s *Site) apply(links []fabric.Link, enclosures map[string]fabric.Enclosure, bmcs map[string]fabricapi.BMC) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
@@ -142,7 +146,7 @@ func (s *Site) apply(state fabric.State, out []fabric.End, bmcs map[string]fabri
 	was := p.bmcs
 	p.bmcs = bmcs
 	p.mu.Unlock()
-	if err := s.Cables.Set(state, out...); err != nil {
+	if err := s.Cables.Set(links, enclosures); err != nil {
 		p.mu.Lock()
 		p.bmcs = was
 		p.mu.Unlock()
@@ -155,26 +159,23 @@ func (s *Site) apply(state fabric.State, out []fabric.End, bmcs map[string]fabri
 	return nil
 }
 
-func (s *Site) stateOf(of fabricapi.FactsState) (state fabric.State, out []fabric.End, err error) {
-	state = fabric.State{Links: make([]fabric.Link, len(of.Links)), Enclosures: map[string]fabric.Enclosure{}}
+func (s *Site) factsOf(of fabricapi.FactsState) ([]fabric.Link, map[string]fabric.Enclosure, error) {
+	links, enclosures := make([]fabric.Link, len(of.Links)), map[string]fabric.Enclosure{}
 	for i, l := range of.Links {
-		is := fabric.Link{A: end(l.A), B: end(l.B), Up: l.Up, Loss: l.Loss, Delay: l.Delay.Duration}
+		is := fabric.Link{A: end(l.A), B: end(l.B), Up: !l.Out, Loss: l.Loss, Delay: l.Delay.Duration}
 		if l.To != "" {
 			if is.To = end(l.To); !s.HasPort(is.To) {
-				return state, nil, ErrUnknown
+				return nil, nil, ErrUnknown
 			}
 		}
 		if is.Delay < 0 || is.Delay > maxDelay {
-			return state, nil, fabric.ErrQuality
+			return nil, nil, fabric.ErrQuality
 		}
-		state.Links[i] = is
-		if l.Out {
-			out = append(out, is.A)
-		}
+		links[i] = is
 	}
 	for name, e := range of.Enclosures {
-		state.Enclosures[name] = fabric.Enclosure{Powered: e.Powered,
+		enclosures[name] = fabric.Enclosure{Powered: e.Powered,
 			Run: fabric.Run{Incarnation: e.Incarnation, Life: e.Life, Hardware: e.Hardware}}
 	}
-	return state, out, nil
+	return links, enclosures, nil
 }

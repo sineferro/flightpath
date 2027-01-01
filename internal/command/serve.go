@@ -439,7 +439,9 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 			return m, exitcode.Usage.Of(err)
 		}
 		m.Network, m.Settle = n.Network, n.Settle
-		m.At = func() site.At { return site.At{Neighbours: n.Neighbours(), Listen: n.Listen()} }
+		m.At = func() site.At {
+			return site.At{Ethernet: &site.AtEthernet{Listen: n.Listen(), Neighbours: n.Neighbours()}}
+		}
 	case site.InfiniBand:
 		settings := w.infiniband
 		// The options are there without a value, and a key of a file is not there or asks for the API.
@@ -466,7 +468,9 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 			return m, exitcode.Usage.Of(err)
 		}
 		m.Network, m.Settle, m.Period = n.Network, n.Settle, n.Period
-		m.At = func() site.At { return site.At{Environment: n.Environment(), UFM: n.UFM(), GUIDs: n.GUIDs()} }
+		m.At = func() site.At {
+			return site.At{InfiniBand: &site.AtInfiniBand{Environment: n.Environment(), GUIDs: n.GUIDs(), UFM: n.UFM()}}
+		}
 	default:
 		if err := c.refuseOpen(w.named("bmcs"), w.nvlink.bmcs); err != nil {
 			return m, err
@@ -490,7 +494,7 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		}
 		// NMX-C reads the cables at each call, so there is nothing to wait for.
 		m.Network = n.Network
-		m.At = func() site.At { return site.At{NMXC: n.NMXC()} }
+		m.At = func() site.At { return site.At{NVLink: &site.AtNVLink{NMXC: n.NMXC()}} }
 	}
 	return m, nil
 }

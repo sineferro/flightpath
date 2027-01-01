@@ -15,7 +15,7 @@ This page has only what is flightpath's own. [The guide](../guides/alone.md) has
 
 - `status` has the cables and the power in `facts`, the `enclosures`, and the `networks` with their phases and faults.
 - `graphql` answers questions about the same with the edges from either side, by [this schema](schema.graphql). It changes
-  nothing. Partitions are not in it, as the status has none.
+  nothing. A program that drives flightpath needs none of it. Partitions are not in it, as the status has none.
 - In a free run `clock` goes as fast as the real one. Its scale is 1, and it cannot be made to stand. A parent sets it by
   `clock/line`: events, the schedule, LLDP, how long a switch knows an address and the pause before a restart go by it.
   OpenSM, ibsim, guests, loss, delay and limits of cables go by real time.
@@ -33,8 +33,11 @@ the acts on cables and power.
 - The numbers of facts begin at 1 in each run. The last number with the same body has the same answer, and nothing is done twice.
   The next is done. Any other is `out-of-step`, with `expected`, and changes nothing. A state that is refused takes no number.
 - A state is whole: what it does not say of a cable or an enclosure is its zero, as no loss.
-- `up` is false of a cable that is pulled and of one with an end without power. `out` says that it is pulled, which the
-  status has then in `paths`, also while an end is dark.
+- A state says what was done: `out` of a cable that is pulled, `to`, `loss` and `delay`, and which enclosures have power. Whether
+  a link is up comes of that, and is only read. `why` of the link in the status has what keeps it down: `path-out`, `no-power`,
+  `other-port`, or `no-carrier` for a trunk whose other end is another program's, with the reason as `value`.
+- What only one kind of network needs or has is under the name of that kind, in the state, in the status and in the line that the
+  program prints: `nvlink`, `infiniband` or `ethernet`.
 - The run has `no-parent` once it has heard nothing of its parent for the time of `--no-parent-after`. Facts and a line with a
   right number count as heard, done or refused, and so do a hold, its release, a snapshot and a restore. The parent is not missed
   while such a call waits for its answer. An event of the kind `no-parent` says when it begins and when it is over. Reading the

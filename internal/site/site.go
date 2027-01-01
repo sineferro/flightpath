@@ -21,7 +21,6 @@ import (
 	"github.com/sineferro/libhootl/clock/duration"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/network"
 )
@@ -238,14 +237,7 @@ type Waiting struct {
 	Act
 }
 
-// Entry is a Waiting as a driver has it, by the act's name in the operator API and the body that it takes there.
-type Entry struct {
-	ID   int       `json:"id" doc:"The number to take it back by."`
-	Act  string    `json:"act" doc:"The name of the act."`
-	Body any       `json:"body" doc:"The body of the act."`
-	Due  time.Time `json:"due" doc:"The instant that it is for."`
-}
-
+// entry has the act's name in the operator API, and the body that it takes there.
 func (w Waiting) entry() Entry {
 	e := Entry{ID: w.ID, Due: w.At}
 	switch {
@@ -624,8 +616,3 @@ func word(err error) string {
 func Words() []string {
 	return slices.Compact(slices.Sorted(maps.Values(reasons)))
 }
-
-// As the API has them.
-type (
-	FaultAct = fabricapi.FaultAct
-)

@@ -58,7 +58,6 @@ func (s *server) write(w io.Writer, v any) error {
 var names = map[reflect.Type]string{
 	reflect.TypeFor[refusal]():                      "Reason",
 	reflect.TypeFor[eventlog.Changes[site.Event]](): "Changes",
-	reflect.TypeFor[trust]():                        "Validity",
 	reflect.TypeFor[fabricapi.Snapshot]():           "Taken",
 }
 

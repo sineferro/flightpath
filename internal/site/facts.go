@@ -155,15 +155,22 @@ const (
 
 // As the API has them.
 type (
-	State     = fabricapi.State
-	Facts     = fabricapi.Facts
-	Path      = fabricapi.Path
-	Feed      = fabricapi.Feed
-	Link      = fabricapi.Link
-	Cause     = fabricapi.Cause
-	Enclosure = fabricapi.Enclosure
-	Network   = fabricapi.Network
-	At        = fabricapi.At
-	Period    = fabricapi.Period
-	Carried   = fabricapi.Carried
+	State        = fabricapi.State
+	Event        = fabricapi.Event
+	FaultAct     = fabricapi.FaultAct
+	Entry        = fabricapi.Entry
+	Taken        = fabricapi.Taken
+	Facts        = fabricapi.Facts
+	Path         = fabricapi.Path
+	Feed         = fabricapi.Feed
+	Link         = fabricapi.Link
+	Cause        = fabricapi.Cause
+	Enclosure    = fabricapi.Enclosure
+	Network      = fabricapi.Network
+	At           = fabricapi.At
+	AtEthernet   = fabricapi.AtEthernet
+	AtInfiniBand = fabricapi.AtInfiniBand
+	AtNVLink     = fabricapi.AtNVLink
+	Period       = fabricapi.Period
+	Carried      = fabricapi.Carried
 )

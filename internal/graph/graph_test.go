@@ -32,8 +32,8 @@ func dark() *Graph {
 		Enclosures: map[string]fabricapi.Enclosure{"h1": {Powered: true}, "h2": {Powered: true, Life: 2}, "h3": {Powered: true},
 			"leaf1": {}, "leaf2": {Powered: true}},
 		Networks: map[string]fabricapi.Network{
-			"ib": {Kind: "infiniband", Phase: "up", At: fabricapi.At{UFM: "127.0.0.1:1",
-				GUIDs: map[string]string{"h2/hca0": "0x2"}}},
+			"ib": {Kind: "infiniband", Phase: "up", At: fabricapi.At{InfiniBand: &fabricapi.AtInfiniBand{
+				UFM: "127.0.0.1:1", GUIDs: map[string]string{"h2/hca0": "0x2"}}}},
 			"lan": {Kind: "ethernet", Phase: "failed", Reason: "ended", Failures: 1, Trouble: "a tap",
 				Faults: []fabric.Fault{{Kind: "switch-stop", Of: "leaf1"}}},
 		}}

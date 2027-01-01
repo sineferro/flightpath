@@ -35,16 +35,8 @@ var groups = []*huma.Tag{
 }
 
 type (
-	trust struct {
-		Valid bool     `json:"valid" doc:"Whether nothing speaks against the run."`
-		Why   []string `json:"why" doc:"Why the run is not valid, in fixed words."`
-	}
 	done struct {
 		At time.Time `json:"at" doc:"The instant that it was done at."`
-	}
-	schedule struct {
-		Now     time.Time    `json:"now" doc:"The time."`
-		Entries []site.Entry `json:"entries" doc:"The acts that are under way or wait, the next one first."`
 	}
 )
 
@@ -147,13 +139,13 @@ func (s *server) calls() []operator.Call {
 				"`, as far as they were in the status with that number, and gives whether the run is valid now. The others " +
 				"end by themselves.",
 			Example: `{"run": "RUN", "seq": 42}`, Refuses: refusals("bad-body", "other-run"),
-			Do: operator.Gives(func(_ context.Context, in *operator.Body[acceptBody]) (trust, error) {
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[acceptBody]) (fabricapi.Validity, error) {
 				b := in.Body
 				if b.Run != s.Site.Run() {
-					return trust{}, refused("other-run")
+					return fabricapi.Validity{}, refused("other-run")
 				}
 				why := s.Site.Accept(b.Seq)
-				return trust{len(why) == 0, why}, nil
+				return fabricapi.Validity{Valid: len(why) == 0, Why: why}, nil
 			}),
 		},
 		{
@@ -188,7 +180,7 @@ func (s *server) calls() []operator.Call {
 				"done, which is also how a parent says that it is still there. Any other number is `out-of-step`, and " +
 				"`expected` has the next: send the whole state anew. It is answered once each network that is up has the " +
 				"facts, or after 10 s for all of them.",
-			Example: `{"number": 1, "state": {"links": [{"a": "host-1/eth0", "b": "leaf-1/swp1", "up": true}], ` +
+			Example: `{"number": 1, "state": {"links": [{"a": "host-1/eth0", "b": "leaf-1/swp1"}], ` +
 				`"enclosures": {"host-1": {"powered": true}, "leaf-1": {"powered": true}}}}`,
 			Size:    factsBody,
 			Refuses: refusals("bad-body", "invalid", "conflict", "other-site", "free", "out-of-step", "stopping"),
@@ -235,9 +227,9 @@ func (s *server) calls() []operator.Call {
 			Text: "Gives the acts that are under way or wait, in the order in which they are done, and the time. An act is " +
 				"there until it is over or taken back. Once it is gone the changes have what came of it, by its number as " +
 				"`actId`, and one without any changed nothing. So look for it here first, and in the changes after that.",
-			Do: operator.Gives(func(context.Context, *struct{}) (schedule, error) {
+			Do: operator.Gives(func(context.Context, *struct{}) (fabricapi.Schedule, error) {
 				now, all := s.Site.Schedule()
-				return schedule{now, all}, nil
+				return fabricapi.Schedule{Now: now, Entries: all}, nil
 			}),
 		},
 		{

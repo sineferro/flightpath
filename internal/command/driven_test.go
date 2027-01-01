@@ -746,7 +746,7 @@ func aSnapshotIsAnInstant(d *driven) {
 		now := d.status()
 		for _, s := range []object{saved, now} {
 			for _, n := range s["networks"].(object) {
-				for _, at := range []string{"nmxc", "ufm", "listen", "neighbours", "environment", "guids"} {
+				for _, at := range []string{"ethernet", "infiniband", "nvlink"} {
 					delete(n.(object), at) // which is of the process
 				}
 			}

@@ -144,7 +144,7 @@ func TestRefusals(t *testing.T) {
 func TestTheCaps(t *testing.T) {
 	call := served(t)
 	facts := func(links int) string {
-		all := strings.Repeat(`{"a":"","b":"","up":true},`, links)
+		all := strings.Repeat(`{"a":"","b":"","out":true},`, links)
 		return `{"number":1,"state":{"links":[` + strings.TrimSuffix(all, ",") + `],"enclosures":{}}}`
 	}
 	snapshot := func(size int) string {

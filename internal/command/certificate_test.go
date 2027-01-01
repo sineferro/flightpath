@@ -113,7 +113,7 @@ func TestServeWithTLS(t *testing.T) {
 						return &tls.Certificate{Certificate: [][]byte{with.Raw}, PrivateKey: with.private}, nil
 					}
 				}
-				conn, err := grpc.NewClient(d.at["nvl"].NMXC, grpc.WithTransportCredentials(credentials.NewTLS(config)))
+				conn, err := grpc.NewClient(d.at["nvl"].NVLink.NMXC, grpc.WithTransportCredentials(credentials.NewTLS(config)))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -166,18 +166,18 @@ func TestARenewedCertificate(t *testing.T) {
 	log := new(await.Output)
 	d.log = log
 	d.start()
-	if !bytes.Equal(shows(t, d.at["nvl"].NMXC, ca), first.Raw) {
+	if !bytes.Equal(shows(t, d.at["nvl"].NVLink.NMXC, ca), first.Raw) {
 		t.Fatal("it does not show the certificate of the file")
 	}
 	renew(t, served, second)
-	if !bytes.Equal(shows(t, d.at["nvl"].NMXC, ca), second.Raw) {
+	if !bytes.Equal(shows(t, d.at["nvl"].NVLink.NMXC, ca), second.Raw) {
 		t.Error("a renewed certificate is not read")
 	}
 	renew(t, served, third)
 	if err := os.Chmod(served.key, 0o644); err != nil { //nolint:gosec // which is the case
 		t.Fatal(err)
 	}
-	if !bytes.Equal(shows(t, d.at["nvl"].NMXC, ca), second.Raw) {
+	if !bytes.Equal(shows(t, d.at["nvl"].NVLink.NMXC, ca), second.Raw) {
 		t.Error("a key that others can read is taken when it is renewed")
 	}
 	log.Await(t, "the last one stays")

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sineferro/libhootl/api/client"
 	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/clock/duration"
 )
 
 const (
@@ -109,6 +110,39 @@ func (c *Client) Start(ctx context.Context, name string) error {
 // Period ends the period of a network whose cables have a limit, and begins the next.
 func (c *Client) Period(ctx context.Context, name string) (Period, error) {
 	return ask[Period](ctx, c, http.MethodPost, "/v0/networks/period", named{name})
+}
+
+// Schedule is the acts that are under way or wait.
+func (c *Client) Schedule(ctx context.Context) (Schedule, error) {
+	return ask[Schedule](ctx, c, http.MethodGet, "/v0/schedule", nil)
+}
+
+// Later has an act done after a time of the site, and gives the number of it. The name is the act's path with dashes, as
+// "networks-fault", and the body what that takes, as a FaultAct. A run that is driven refuses acts on cables and power.
+func (c *Client) Later(ctx context.Context, act string, body any, after time.Duration) (id int, err error) {
+	due, err := ask[struct {
+		ID int `json:"id"`
+	}](ctx, c, http.MethodPost, "/v0/schedule/add", struct {
+		Act   string            `json:"act"`
+		Body  any               `json:"body"`
+		After duration.Duration `json:"after"`
+	}{act, body, duration.Of(after)})
+	return due.ID, err
+}
+
+// TakeBack has an act that waits not be done.
+func (c *Client) TakeBack(ctx context.Context, id int) error {
+	return c.call(ctx, http.MethodPost, "/v0/schedule/clear", struct {
+		ID int `json:"id"`
+	}{id}, nil)
+}
+
+// Accept takes the run as it was in a Status, by the Run and the Seq of that, and gives whether it is valid now.
+func (c *Client) Accept(ctx context.Context, run string, seq uint64) (Validity, error) {
+	return ask[Validity](ctx, c, http.MethodPost, "/v0/accept", struct {
+		Run string `json:"run"`
+		Seq uint64 `json:"seq"`
+	}{run, seq})
 }
 
 // Hold has nothing move until Release, or for 30 s. A run that is held refuses it as driven.Held.

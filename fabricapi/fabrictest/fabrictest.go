@@ -5,6 +5,8 @@
 //
 // What came of an act is waited for, in the status and the changes, and never taken from the answer or from the next read: a
 // server may do it later. A clock's scale and a snapshot may be refused, and what needs one is skipped then.
+//
+// Questions in GraphQL are not asked here: a server need not answer them.
 package fabrictest
 
 import (
@@ -32,13 +34,19 @@ type Rig struct {
 	// Elsewhere is a free port of a switch, as 'enclosure/port', in another network than that of the first cable. It is "" for a
 	// server with one network, which is not held to what is of two.
 	Elsewhere string
+	// Clock is that of the server's computer, where the server was given one that stands until it is advanced. It is nil for a
+	// server by the real time, and what takes long is skipped then.
+	Clock *clock.Driven
+	// Restart has the server end in order and begin anew on the same files, and gives a client of the new one. What needs it is
+	// skipped where it is nil.
+	Restart func(t *testing.T) *fabricapi.Client
 }
 
 // limit is how long anything may take, which only a broken server comes to.
 const limit = 30 * time.Second
 
 // Run runs every behaviour that applies to a free or a driven run, as its status says, each on a rig of its own. It gives what
-// was skipped because the server refused it.
+// was skipped because the server refused it, or the Rig has not what it takes.
 func Run(t *testing.T, start func(t *testing.T) Rig) (skipped []string) {
 	t.Helper()
 	for _, b := range []struct {
@@ -55,6 +63,13 @@ func Run(t *testing.T, start func(t *testing.T) Rig) (skipped []string) {
 		{"a fault is there until it is mended, on its network alone", "", faults},
 		{"a fault of a network that is not there is refused", "", faultRefused},
 		{"a hold has nothing move until its release", "", holds},
+		{"a snapshot under a hold does not wait, and one that is not under it is refused", "", holdSnapshots},
+		{"a restore waits for the end of a hold", "", holdRestores},
+		{"a hold ends by itself", "", holdEnds},
+		{"an act waits for its instant, and is not done if it is taken back", "", schedules},
+		{"a run is accepted by its own number alone", "", accepts},
+		{"a server that begins anew is another run, and its facts begin at 1", "", restarts},
+		{"a parent that is silent is missed until it is heard", "driven", silences},
 		{"a free run refuses what a parent sends", "free", freeRefuses},
 		{"a driven run refuses acts on cables and power", "driven", drivenRefuses},
 		{"the facts are numbered from 1, and the last again is no act", "driven", numbered},
@@ -88,6 +103,7 @@ type rig struct {
 	driven  bool
 	number  uint64 // of the last facts
 	name    string
+	step    time.Duration // by which a clock that stands went on last
 	skipped *[]string
 }
 
@@ -106,6 +122,42 @@ func (r *rig) may(err error) {
 		r.Skip("refused: ", no.Reason)
 	}
 	r.must(err)
+}
+
+// need skips the behaviour where the Rig has not what it takes.
+func (r *rig) need(has bool, what string) {
+	r.Helper()
+	if !has {
+		*r.skipped = append(*r.skipped, r.name)
+		r.Skip("the rig has no ", what)
+	}
+}
+
+// now is the time of the server's computer.
+func (r *rig) now() time.Time {
+	if r.Clock != nil {
+		return r.Clock.Now()
+	}
+	return clock.Real().Now()
+}
+
+// passes has a clock that stands go on, which it does again with each wait for what comes of that: a server may begin to count a
+// moment later. The real one goes on by itself.
+func (r *rig) passes(d time.Duration) {
+	if r.Clock != nil {
+		r.step = d
+		r.Clock.Advance(d)
+	}
+}
+
+// waits is for more to come after a number.
+func (r *rig) waits(after uint64) eventlog.Changes[fabricapi.Event] {
+	r.Helper()
+	c := r.changes(after, time.Second)
+	if len(c.Events) == 0 && r.step > 0 {
+		r.Clock.Advance(r.step)
+	}
+	return c
 }
 
 // refused gives the number that the refusal says is expected.
@@ -146,7 +198,7 @@ func (r *rig) until(what string, is func(fabricapi.Status) bool) fabricapi.Statu
 		if r.ctx.Err() != nil {
 			r.Fatal("never: ", what)
 		}
-		r.changes(s.Seq, time.Second)
+		r.waits(s.Seq)
 	}
 }
 
@@ -154,7 +206,7 @@ func (r *rig) until(what string, is func(fabricapi.Status) bool) fabricapi.Statu
 func (r *rig) event(after uint64, key, value string) fabricapi.Event {
 	r.Helper()
 	for {
-		c := r.changes(after, time.Second)
+		c := r.waits(after)
 		if !c.Whole {
 			r.Fatalf("the changes after %d are not whole", after)
 		}
@@ -174,7 +226,7 @@ func (r *rig) event(after uint64, key, value string) fabricapi.Event {
 func (r *rig) facts(s fabricapi.Status) fabricapi.FactsState {
 	state := fabricapi.FactsState{Enclosures: map[string]fabricapi.FactsEnclosure{}}
 	for _, l := range s.Facts.Links {
-		state.Links = append(state.Links, fabricapi.FactsLink{A: l.A, B: l.B, Up: l.Up, Out: s.Facts.Paths[l.A].Out, To: l.To,
+		state.Links = append(state.Links, fabricapi.FactsLink{A: l.A, B: l.B, Out: s.Facts.Paths[l.A].Out, To: l.To,
 			Loss: l.Loss, Delay: l.Delay})
 	}
 	for name, e := range s.Enclosures {
@@ -200,7 +252,7 @@ func (r *rig) pull(out bool) {
 		return
 	}
 	state := r.facts(r.first)
-	state.Links[0].Up, state.Links[0].Out = !out, out
+	state.Links[0].Out = out
 	r.set(state)
 }
 
@@ -218,11 +270,6 @@ func (r *rig) power(enclosure string, on bool) {
 		e.Life++
 	}
 	state.Enclosures[enclosure] = e
-	for i, l := range state.Links {
-		if of(l.A) == enclosure || of(l.B) == enclosure {
-			state.Links[i].Up = on && !l.Out
-		}
-	}
 	r.set(state)
 }
 
@@ -451,19 +498,14 @@ func holds(r *rig) {
 		var err error
 		if r.driven {
 			state := r.facts(r.first)
-			state.Links[0].Up = false
+			state.Links[0].Out = true
 			_, err = r.Client.SetFacts(r.ctx, fabricapi.SetFacts{Number: 1, State: state})
 		} else {
 			err = r.Client.PullCable(r.ctx, name, true)
 		}
 		done <- err
 	})
-	// A server that does not hold has the cable out within these.
-	for range 30 {
-		if s := r.status(); !up(s, 0) {
-			r.Fatal("an act was done under a hold")
-		}
-	}
+	r.stays("the cable is in under the hold", func(s fabricapi.Status) bool { return up(s, 0) })
 	r.refused("the release of another hold", r.Client.Release(r.ctx, hold.ID+"0"), "not-held")
 	r.must(r.Client.Release(r.ctx, hold.ID))
 	r.must(<-done)
@@ -472,6 +514,161 @@ func holds(r *rig) {
 	if next := r.hold(); next.ID == hold.ID {
 		r.Errorf("two holds have the id %q", next.ID)
 	}
+}
+
+// stays looks as often as has a server that does not wait show what it did.
+func (r *rig) stays(what string, is func(fabricapi.Status) bool) {
+	r.Helper()
+	for range 30 {
+		if !is(r.status()) {
+			r.Fatal("no longer: ", what)
+		}
+	}
+}
+
+func holdSnapshots(r *rig) {
+	hold := r.hold()
+	snap, err := r.Client.Snapshot(r.ctx, hold.ID)
+	r.may(err)
+	if len(snap.Snapshot) == 0 {
+		r.Error("the snapshot is empty")
+	}
+	done := make(chan error, 1)
+	r.meanwhile(func() { // an act that waits has the snapshot wait no more than it
+		f := r.Fault
+		f.On = true
+		done <- r.Client.Fault(r.ctx, f)
+	})
+	_, err = r.Client.Snapshot(r.ctx, hold.ID)
+	r.must(err)
+	_, err = r.Client.Snapshot(r.ctx, hold.ID+"0")
+	r.refused("a snapshot under another hold", err, "not-held")
+	r.must(r.Client.Release(r.ctx, hold.ID))
+	r.must(<-done)
+	_, err = r.Client.Snapshot(r.ctx, hold.ID)
+	r.refused("a snapshot after the release", err, "not-held")
+}
+
+func holdRestores(r *rig) {
+	r.fault(true)
+	r.until("the fault is there", r.hasFault)
+	snap, err := r.Client.Snapshot(r.ctx, "")
+	r.may(err)
+	r.fault(false)
+	none := func(s fabricapi.Status) bool { return !r.hasFault(s) }
+	r.until("the fault is gone", none)
+	hold := r.hold()
+	done := make(chan error, 1)
+	r.meanwhile(func() {
+		_, err := r.Client.Restore(r.ctx, snap.Snapshot)
+		done <- err
+	})
+	r.stays("there is no fault under the hold", none)
+	r.must(r.Client.Release(r.ctx, hold.ID))
+	r.must(<-done)
+	r.until("the fault is back", r.hasFault)
+}
+
+func holdEnds(r *rig) {
+	r.need(r.Clock != nil, "clock")
+	hold := r.hold()
+	done := make(chan error, 1)
+	r.meanwhile(func() {
+		f := r.Fault
+		f.On = true
+		done <- r.Client.Fault(r.ctx, f)
+	})
+	r.passes(hold.Lasts.Duration - time.Second)
+	r.stays("nothing moves before the end", func(s fabricapi.Status) bool { return !r.hasFault(s) })
+	r.passes(time.Second)
+	r.must(<-done)
+	r.until("the act is done", r.hasFault)
+	r.refused("the release of a hold that is over", r.Client.Release(r.ctx, hold.ID), "not-held")
+}
+
+func schedules(r *rig) {
+	const act = "networks-fault"
+	on, off := r.Fault, r.Fault
+	on.On, off.On = true, false
+	id, err := r.Client.Later(r.ctx, act, on, time.Millisecond)
+	r.must(err)
+	r.passes(time.Second)
+	if e := r.event(r.first.Seq, r.faultKey(), "on"); e.ActID != id {
+		r.Errorf("the event has the act %d, want %d", e.ActID, id)
+	}
+	r.until("the fault is there", r.hasFault)
+	next, err := r.Client.Later(r.ctx, act, off, time.Hour)
+	r.must(err)
+	s, err := r.Client.Schedule(r.ctx)
+	r.must(err)
+	if len(s.Entries) != 1 || s.Entries[0].ID != next || next == id || s.Entries[0].Act != act ||
+		s.Entries[0].Due.Sub(s.Now) > time.Hour || s.Entries[0].Due.Sub(s.Now) < time.Hour-limit {
+		r.Errorf("an act in an hour is %d, in the schedule %+v", next, s)
+	}
+	r.must(r.Client.TakeBack(r.ctx, next))
+	if s, err = r.Client.Schedule(r.ctx); err != nil || len(s.Entries) > 0 {
+		r.Errorf("taken back, the schedule is %+v, %v", s, err)
+	}
+	r.refused("to take it back again", r.Client.TakeBack(r.ctx, next), "")
+	r.passes(2 * time.Hour)
+	r.stays("the fault is there", r.hasFault)
+	_, err = r.Client.Later(r.ctx, "no-such-act", on, time.Hour)
+	r.refused("an act that there is not", err, "no-act")
+	if r.driven {
+		_, err = r.Client.Later(r.ctx, "facts-feed", struct {
+			Feed string `json:"feed"`
+			On   bool   `json:"on"`
+		}{of(r.cable()), false}, time.Hour)
+		r.refused("a later act on the power", err, "driven")
+	}
+}
+
+func accepts(r *rig) {
+	_, err := r.Client.Accept(r.ctx, r.first.Run+"0", r.first.Seq)
+	r.refused("the number of another run", err, "other-run")
+	v, err := r.Client.Accept(r.ctx, r.first.Run, r.first.Seq)
+	r.must(err)
+	if s := r.status(); v.Valid != s.Valid || !slices.Equal(v.Why, s.Why) {
+		r.Errorf("accepted it is %+v, and the status has %t by %q", v, s.Valid, s.Why)
+	}
+}
+
+func restarts(r *rig) {
+	r.need(r.Restart != nil, "restart")
+	if r.driven {
+		r.set(r.facts(r.first))
+	}
+	r.Client = r.Restart(r.T)
+	s := r.status()
+	if s.Run == r.first.Run || r.changes(0, 0).Run != s.Run {
+		r.Errorf("the run is %q, before it %q", s.Run, r.first.Run)
+	}
+	if r.driven {
+		state := fabricapi.SetFacts{Number: 2, State: r.facts(r.first)}
+		_, err := r.Client.SetFacts(r.ctx, state)
+		if is := r.refused("the next facts of the last run", err, "out-of-step"); is != 1 {
+			r.Errorf("%d is expected of a new run, want 1", is)
+		}
+		r.number = 0
+		r.set(state.State)
+	}
+}
+
+func silences(r *rig) {
+	r.need(r.Clock != nil, "clock")
+	const word = "no-parent"
+	r.set(r.facts(r.first))
+	s := r.status()
+	r.passes(time.Hour)
+	r.event(s.Seq, "", "on")
+	s = r.until("the parent is missed", func(s fabricapi.Status) bool { return slices.Contains(s.Why, word) })
+	if s.Valid {
+		r.Error("a run without its parent is valid")
+	}
+	r.step = 0
+	r.set(r.facts(r.first))
+	r.event(s.Seq, "", "off")
+	r.until("the parent is heard", func(s fabricapi.Status) bool { return !slices.Contains(s.Why, word) })
 }
 
 func (r *rig) hold() fabricapi.Hold {
@@ -503,7 +700,7 @@ func drivenRefuses(r *rig) {
 func numbered(r *rig) {
 	state := r.facts(r.first)
 	out := r.facts(r.first)
-	out.Links[0].Up = false
+	out.Links[0].Out = true
 	send := func(number uint64, state fabricapi.FactsState) (fabricapi.Set, error) {
 		return r.Client.SetFacts(r.ctx, fabricapi.SetFacts{Number: number, State: state})
 	}
@@ -543,7 +740,7 @@ func numbered(r *rig) {
 
 // line sends a line of a number by which the time is at at now.
 func (r *rig) line(number uint64, at time.Time, scale float64) error {
-	_, err := r.Client.SetLine(r.ctx, fabricapi.Line{Number: number, Epoch: clock.Real().Now(), Site: at, Scale: scale})
+	_, err := r.Client.SetLine(r.ctx, fabricapi.Line{Number: number, Epoch: r.now(), Site: at, Scale: scale})
 	return err
 }
 
@@ -552,12 +749,12 @@ var year2040 = time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)
 func lineNumbered(r *rig) {
 	r.must(r.line(3, year2040, 1))
 	for _, number := range []uint64{3, 2} {
-		is := r.refused(fmt.Sprintf("line %d after 3", number), r.line(number, year2040, 1), "out-of-step")
+		is := r.refused(fmt.Sprintf("line %d after 3", number), r.line(number, year2040.Add(time.Second), 1), "out-of-step")
 		if is != 4 {
 			r.Errorf("%d is expected after line 3, want 4", is)
 		}
 	}
-	again := fabricapi.Line{Number: 9, Epoch: clock.Real().Now(), Site: year2040, Scale: 1}
+	again := fabricapi.Line{Number: 9, Epoch: r.now(), Site: year2040, Scale: 1}
 	for range 2 { // the last line again, as after an answer that was lost
 		_, err := r.Client.SetLine(r.ctx, again)
 		r.must(err)

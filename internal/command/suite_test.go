@@ -4,6 +4,8 @@ package command
 
 import (
 	"fmt"
+	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -11,7 +13,8 @@ import (
 	"github.com/sineferro/flightpath/fabricapi/fabrictest"
 )
 
-// suite holds the program, as it serves by HTTP, to what package fabrictest asks of any server. Nothing may be skipped.
+// suite holds the program, as it serves by HTTP, to what package fabrictest asks of any server. What needs a clock that
+// stands is skipped.
 func suite(t *testing.T, program func(t *testing.T) *driven, fault fabricapi.FaultAct, elsewhere string) {
 	for _, mode := range []string{"free", "driven"} {
 		t.Run(mode, func(t *testing.T) {
@@ -21,15 +24,27 @@ func suite(t *testing.T, program func(t *testing.T) *driven, fault fabricapi.Fau
 					d.args = append(d.args, "--driven")
 				}
 				t.Cleanup(d.start())
-				client, err := fabricapi.Dial(d.ready.API, func() string { return d.token }, nil)
-				if err != nil {
-					t.Fatal(err)
+				dial := func(t *testing.T) *fabricapi.Client {
+					client, err := fabricapi.Dial(d.ready.API, func() string { return d.token }, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(client.Close)
+					return client
 				}
-				t.Cleanup(client.Close)
-				return fabrictest.Rig{Client: client, Fault: fault, Elsewhere: elsewhere}
+				restart := func(t *testing.T) *fabricapi.Client {
+					d.end(syscall.SIGTERM)
+					t.Cleanup(d.start())
+					return dial(t)
+				}
+				return fabrictest.Rig{Client: dial(t), Fault: fault, Elsewhere: elsewhere, Restart: restart}
 			})
-			if len(skipped) > 0 {
-				t.Error("skipped:", skipped)
+			want := []string{"a hold ends by itself"}
+			if mode == "driven" {
+				want = append(want, "a parent that is silent is missed until it is heard")
+			}
+			if !slices.Equal(skipped, want) { // a program goes by the real time. The same server is held to them in package api
+				t.Errorf("skipped %q, want %q", skipped, want)
 			}
 		})
 	}

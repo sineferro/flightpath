@@ -127,6 +127,51 @@
         ],
         "type": "object"
       },
+      "AtEthernet": {
+        "properties": {
+          "listen": {
+            "description": "The UDP address for hosts' ports on other computers.",
+            "type": "string"
+          },
+          "neighbours": {
+            "description": "The file of what each switch hears by LLDP.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AtInfiniBand": {
+        "properties": {
+          "environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What a diagnostic program needs, as iblinkinfo.",
+            "type": "object"
+          },
+          "guids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The GUID of each port of a card.",
+            "type": "object"
+          },
+          "ufm": {
+            "description": "The address of UFM's API, host:port.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AtNVLink": {
+        "properties": {
+          "nmxc": {
+            "description": "The address of NMX-C, host:port.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "BMC": {
         "properties": {
           "password": {
@@ -553,34 +598,34 @@
             "type": "number"
           },
           "out": {
-            "description": "Whether it is pulled, whatever `up` says.",
+            "description": "Whether it is pulled. Whether it is up comes of this and the power, and is read.",
             "type": "boolean"
           },
           "to": {
             "description": "The port that the plug of `b` is in, where that is another.",
             "type": "string"
-          },
-          "up": {
-            "description": "Whether it is in and both its ends have power.",
-            "type": "boolean"
           }
         },
         "required": [
           "a",
-          "b",
-          "up"
+          "b"
         ],
         "type": "object"
       },
-      "FactsState": {
+      "FactsNVLink": {
         "properties": {
           "bmcs": {
             "additionalProperties": {
               "$ref": "#/components/schemas/BMC"
             },
-            "description": "Where the ids of an enclosure's GPUs are read, for NVLink.",
+            "description": "Where the ids of an enclosure's GPUs are read.",
             "type": "object"
-          },
+          }
+        },
+        "type": "object"
+      },
+      "FactsState": {
+        "properties": {
           "enclosures": {
             "additionalProperties": {
               "$ref": "#/components/schemas/FactsEnclosure"
@@ -595,6 +640,10 @@
             },
             "maxItems": 131072,
             "type": "array"
+          },
+          "nvlink": {
+            "$ref": "#/components/schemas/FactsNVLink",
+            "description": "What NVLink alone needs."
           }
         },
         "required": [
@@ -954,16 +1003,13 @@
       },
       "Network": {
         "properties": {
-          "environment": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "What a diagnostic program needs, as iblinkinfo.",
-            "type": "object"
-          },
           "error": {
             "description": "The same for people. It is no fixed text.",
             "type": "string"
+          },
+          "ethernet": {
+            "$ref": "#/components/schemas/AtEthernet",
+            "description": "Of a network of this kind."
           },
           "failures": {
             "description": "How often it failed in this run. One more for the same reason is no event.",
@@ -976,12 +1022,9 @@
             },
             "type": "array"
           },
-          "guids": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "The GUID of each port of a card.",
-            "type": "object"
+          "infiniband": {
+            "$ref": "#/components/schemas/AtInfiniBand",
+            "description": "Of a network of this kind."
           },
           "kind": {
             "description": "What it is.",
@@ -992,17 +1035,9 @@
             ],
             "type": "string"
           },
-          "listen": {
-            "description": "The UDP address for hosts' ports on other computers.",
-            "type": "string"
-          },
-          "neighbours": {
-            "description": "The file of what each switch hears by LLDP.",
-            "type": "string"
-          },
-          "nmxc": {
-            "description": "The address of NMX-C, host:port.",
-            "type": "string"
+          "nvlink": {
+            "$ref": "#/components/schemas/AtNVLink",
+            "description": "Of a network of this kind."
           },
           "phase": {
             "description": "Where it is in its life.",
@@ -1025,10 +1060,6 @@
           },
           "trouble": {
             "description": "What went wrong by itself and is tried again, for people.",
-            "type": "string"
-          },
-          "ufm": {
-            "description": "The address of UFM's API, host:port.",
             "type": "string"
           }
         },
@@ -2315,8 +2346,7 @@
                   "links": [
                     {
                       "a": "host-1/eth0",
-                      "b": "leaf-1/swp1",
-                      "up": true
+                      "b": "leaf-1/swp1"
                     }
                   ]
                 }

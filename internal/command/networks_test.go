@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -71,7 +72,8 @@ func TestServeSeveralOfAKind(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(first)); !slices.Equal(got, []string{"blue", "mgmt", "oob", "red", "storage"}) {
 		t.Fatal("the networks are", got)
 	}
-	if a, b := first["blue"].(object)["nmxc"], first["red"].(object)["nmxc"]; a == b || a == "" {
+	if a, b := first["blue"].(object)["nvlink"], first["red"].(object)["nvlink"]; a == nil ||
+		reflect.DeepEqual(a, b) {
 		t.Error("NMX-C is at", a, b)
 	}
 	// Where nothing is said a network has sockets for the ports of its own cables, and for none of another's.
@@ -186,7 +188,7 @@ func TestServeTwoInfiniBands(t *testing.T) {
 	d := several(t, "  rail0: {file: rail0.yaml, "+each+"}\n  rail1: {file: rail1.yaml, "+each+"}\n",
 		map[string]string{"rail0.yaml": threeHosts("rail0", "NDR", 4), "rail1.yaml": secondPort("rail1", "NDR", 4)})
 	d.start()
-	a, b := d.at["rail0"].Environment, d.at["rail1"].Environment
+	a, b := d.at["rail0"].InfiniBand.Environment, d.at["rail1"].InfiniBand.Environment
 	if a["IBSIM_SOCKNAME"] == b["IBSIM_SOCKNAME"] || a["SIM_HOST"] == b["SIM_HOST"] || b["IBSIM_SOCKNAME"] == "" {
 		t.Errorf("the simulators are %v and %v", a, b)
 	}
