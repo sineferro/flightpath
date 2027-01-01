@@ -15,6 +15,7 @@ figure is given as two bounds, or is an error that says it is too large.
 | What | Limit | Constant | Past it |
 |---|---|---|---|
 | The file of a network | 16 MiB | `cabling.MaxBytes` | Refused. `flightpath make` writes none that is larger |
+| A file of networks, of `--networks` | 1 MiB | `command.maxNetworks` | Refused |
 | A snapshot, and what a run keeps for the next | 1 GiB | `site.maxSnapshot` | Refused, and nothing changes. Flightpath writes none that is larger |
 | Cables in the file of a network | 2097152 | `cabling.maxCables` | Refused |
 | A line of a routes file | 4 KiB | `routes.maxLine` | Refused |
@@ -121,6 +122,8 @@ an error:
 
 - **Files of flightpath's own and of credentials** are read whole: the partitions in `--dir`, what OpenSM writes there,
   certificates, keys, and the file of `--bmcs`. Whoever can write them is trusted.
+- **The networks of one `serve`** are as many as its files name. Each InfiniBand runs an ibsim and an OpenSM of its own, and
+  the limits of InfiniBand below are those of each.
 - **Acts that wait** are as many as were given, and all of them are written again at each change.
 - **The partitions of an NVLink domain**, and their names but for the size of a request. Each change writes all of them again.
 - **Connections** to the operator API and to NMX-C, as many as the system gives.

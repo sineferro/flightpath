@@ -300,6 +300,68 @@ func TestInfiniband(t *testing.T) {
 	sameLIDs("after the manager was dark")
 }
 
+// Two rails that are subnets of their own, in one serve: each manager has its own fabric, and what is done to one leaves the
+// other as it was.
+func TestInfinibandTwoSubnets(t *testing.T) {
+	programs := ibPrograms(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*standin.Limit)
+	defer cancel()
+	each := fmt.Sprintf("infiniband: {ibsim: %s, umad2sim: %s, opensm: %s}", programs["IBSIM"], programs["UMAD2SIM"],
+		programs["OPENSM"])
+	r := &ibNet{ctx: ctx, in: t.TempDir(), driven: several(t, "  rail0: {file: rail0.yaml, "+each+"}\n"+
+		"  rail1: {file: rail1.yaml, "+each+"}\n",
+		map[string]string{"rail0.yaml": threeHosts("rail0", "NDR", 4), "rail1.yaml": secondPort("rail1", "NDR", 4)})}
+	r.driven.start()
+	// sees waits until the manager of a rail has made these hosts' links active, and its fabric has no other node.
+	sees := func(rail, port string, hosts ...int) {
+		t.Helper()
+		env := os.Environ()
+		for name, value := range r.at[rail].Environment {
+			env = append(env, name+"="+value)
+		}
+		want := []string{}
+		for _, host := range hosts {
+			want = append(want, fmt.Sprintf("%s-leaf-1 host-%d/%s", rail, host, port))
+		}
+		r.until(rail, func() error {
+			cmd := exec.CommandContext(r.ctx, programs["IBLINKINFO"], "-l")
+			cmd.Dir, cmd.Env = r.in, env
+			out, err := cmd.Output()
+			if err != nil {
+				return err
+			}
+			got := []string{}
+			for _, l := range linkLine.FindAllStringSubmatch(string(out), -1) {
+				if l[7] != "" && strings.HasSuffix(l[1], "-leaf-1") {
+					if !strings.Contains(l[4], "Active/") {
+						return fmt.Errorf("%s to %s is %s", l[1], l[7], l[4])
+					}
+					got = append(got, l[1]+" "+l[7])
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				return fmt.Errorf("the links are %q, want %q", got, want)
+			}
+			return nil
+		})
+	}
+	sees("rail0", "hca0", 1, 2, 3)
+	sees("rail1", "hca1", 1, 2, 3)
+	r.act("fault", `{"network": "rail0", "kind": "manager-crash", "on": true}`)
+	r.pull("host-2/hca1", true)
+	sees("rail1", "hca1", 1, 3)
+	r.pull("host-2/hca1", false)
+	sees("rail1", "hca1", 1, 2, 3)
+	r.act("fault", `{"network": "rail0", "kind": "manager-crash", "on": false}`)
+	r.pull("host-3/hca0", true)
+	sees("rail0", "hca0", 1, 2)
+	sees("rail1", "hca1", 1, 2, 3)
+	if is := r.status(); is["valid"] != true {
+		t.Error("it is not valid:", is["why"])
+	}
+}
+
 // ufm is a client of UFM's API.
 type ufm struct {
 	*testing.T

@@ -18,6 +18,7 @@ type Cables struct {
 	mu    sync.Mutex
 	links []Link // Up is whether a cable is in
 	power map[string]Enclosure
+	parts []*part
 }
 
 // Why an act on Cables is refused.
@@ -47,6 +48,55 @@ func NewCables(links []Link) (*Cables, error) {
 
 // State is a Source's. A cable is up while it is in, and the enclosures where its plugs are have power.
 func (c *Cables) State() (State, <-chan struct{}) { return c.board.State() }
+
+// Part is a Source of some of the cables, those that of takes by the link as it was made, with the enclosures that their plugs
+// are at and are meant for. Its state is another only when one of these is, so that what runs over it is not told of others.
+func (c *Cables) Part(of func(Link) bool) Source {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := &part{}
+	for i, l := range c.links {
+		if of(l) {
+			p.links = append(p.links, i)
+		}
+	}
+	p.shown = p.of(c.now())
+	p.Board = NewBoard(p.shown)
+	c.parts = append(c.parts, p)
+	return p
+}
+
+type part struct {
+	*Board
+	links []int // by their place in Cables
+	shown State // Cables.mu is held
+}
+
+func (p *part) of(all State) State {
+	s := State{Links: make([]Link, len(p.links)), Enclosures: map[string]Enclosure{}}
+	for i, at := range p.links {
+		l := all.Links[at]
+		s.Links[i] = l
+		for _, name := range []string{l.A.Enclosure, l.B.Enclosure, l.To.Enclosure} {
+			if e, there := all.Enclosures[name]; there {
+				s.Enclosures[name] = e
+			}
+		}
+	}
+	return s
+}
+
+// changed requires c.mu. The parts have the state before an act returns, as the whole has it.
+func (c *Cables) changed() {
+	all := c.now()
+	c.board.Set(all)
+	for _, p := range c.parts {
+		if is := p.of(all); !slices.Equal(is.Links, p.shown.Links) || !maps.Equal(is.Enclosures, p.shown.Enclosures) {
+			p.shown = is
+			p.Set(is)
+		}
+	}
+}
 
 // Plug has the cable of a port be in, or out.
 func (c *Cables) Plug(at End, in bool) error {
@@ -82,7 +132,7 @@ func (c *Cables) Power(enclosure string, on bool) error {
 		e.Run.Life++
 	}
 	c.power[enclosure] = e
-	c.board.Set(c.now())
+	c.changed()
 	return nil
 }
 
@@ -130,7 +180,7 @@ func (c *Cables) Set(s State, out ...End) error {
 		return nil
 	}
 	c.links, c.power = links, maps.Clone(s.Enclosures)
-	c.board.Set(c.now())
+	c.changed()
 	return nil
 }
 
@@ -179,7 +229,7 @@ func (c *Cables) Restore(s Saved) error {
 		return nil
 	}
 	c.links, c.power = slices.Clone(s.Links), power
-	c.board.Set(c.now())
+	c.changed()
 	return nil
 }
 
@@ -198,7 +248,7 @@ func (c *Cables) change(at End, f func(*Link)) error {
 		return err
 	}
 	c.links = next
-	c.board.Set(c.now())
+	c.changed()
 	return nil
 }
 

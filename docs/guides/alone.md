@@ -36,8 +36,9 @@ hand. `flightpath report compute.yaml` then says [what it is worth](fabric-repor
 be. Once all networks are up there is a line in `ready.json`: the address of the API, the file of its token, and where programs
 find each network.
 
-One process runs at most one Ethernet, one InfiniBand and one NVLink. A host that is in several files is one host, so its power is
-one. For two networks of a kind run a second `flightpath serve`.
+Files on the command line are at most one Ethernet, one InfiniBand and one NVLink. A host that is in several files is one host,
+so its power is one. A port is on one cable, so the same port with a cable in two files is refused. [Several networks of a
+kind](#several-networks-of-a-kind) come in a file that names them.
 
 | | A host's ports | A switch's ports | `technology` |
 |---|---|---|---|
@@ -48,6 +49,52 @@ one. For two networks of a kind run a second `flightpath serve`.
 **All names are those of the file**, so what `flightpath report` says of `host-3/hca0` can be put into a call as it is. [The names
 of a file](../reference/network-file.md#names) say which port is which. `flightpath make compute` has the network's name in those
 of its switches, as `compute-leaf-1`, as two files with a switch of one name cannot run together.
+
+## Several networks of a kind
+
+A site has a management and a storage Ethernet, InfiniBand rails that are subnets of their own, or several NVLink domains. One
+`serve` runs them all from a file of networks, and each has only its own cables:
+
+```yaml
+apiVersion: flightpath/v0
+kind: Networks
+networks:
+  mgmt: {file: mgmt.yaml}
+  storage:
+    file: storage.yaml
+    ethernet: {seed: 7}
+```
+
+```
+flightpath serve --networks site.yaml --dir run
+```
+
+The name of a network is that of the file of networks, and it is the one in the status, the faults, `networks/start`, `period`,
+GraphQL, snapshots and `--dir`. `file` is the file of the network, as `flightpath make` writes it.
+
+What is one network's own is under its kind, `ethernet`, `infiniband` or `nvlink`, with the keys that
+[parliament](https://github.com/sineferro/parliament) takes for a network. A key is the option without the word of its kind, as
+`ufm.listen` for `--ufm-listen` and `nmxc.listen` for `--nmxc-listen`. Lists are of several, as `sockets`, `taps` and
+`data.ports`, and `data.limits` is `--cable-limit`. `nvlink` has `bmcs` too. A relative path is of the directory of the file of
+networks. An InfiniBand needs `ibsim`, `umad2sim` and `opensm`, each one its own. The options of a kind are refused beside
+`--networks`: those of all networks, as `--listen` and `--driven`, are options as ever.
+
+Why a file: an option of one network among several would have to say which, in every value. The one network of a kind keeps
+its options, and needs no file.
+
+A port has one cable, so a host that is in two Ethernets is there by two ports. In the file of the second, give its hosts an
+adapter more, and no cable to the first one. The second is then `eth1`:
+
+```yaml
+adapters: [{plane: 1}, {plane: 1}]
+cables:
+  - {a: "host-{1..8}/eth1", b: "storage-leaf-1/swp{1..8}"}
+```
+
+Hosts of two NVLink domains are different hosts, and need different names, as `tray-{9..16}` for the second.
+
+Addresses that nobody says are free ones: sockets in the directory of each network, and the ports of UFM and NMX-C that the
+system picks. Two networks that are told one address cannot both have it.
 
 ## Drive it
 

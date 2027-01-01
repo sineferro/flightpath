@@ -23,7 +23,8 @@ import (
 	"github.com/sineferro/flightpath/internal/held"
 )
 
-// Rig is a server just started: all cables in, power everywhere, no fault and no hold. It has two cables at least.
+// Rig is a server just started: all cables in, power everywhere, no fault and no hold. It has two cables at least. Where it
+// has several networks, an act on one is held to leave the others alone.
 type Rig struct {
 	Client *fabricapi.Client
 	// Fault is one that a network of it takes. On is passed over.
@@ -47,7 +48,7 @@ func Run(t *testing.T, start func(t *testing.T) Rig) (skipped []string) {
 		{"a cable that is pulled is out until it is put back", "", cableOut},
 		{"a cable that is pulled and without power is out all the same", "", pulledDark},
 		{"an enclosure without power takes its cables down from either end", "", powerOff},
-		{"a fault is there until it is mended", "", faults},
+		{"a fault is there until it is mended, on its network alone", "", faults},
 		{"a fault of a network that is not there is refused", "", faultRefused},
 		{"a hold has nothing move until its release", "", holds},
 		{"a free run refuses what a parent sends", "free", freeRefuses},
@@ -383,6 +384,11 @@ func faults(r *rig) {
 	r.fault(true)
 	r.event(r.first.Seq, r.faultKey(), "on")
 	s := r.until("the fault is there", r.hasFault)
+	for name, n := range s.Networks {
+		if name != r.Fault.Network && len(n.Faults) > 0 {
+			r.Errorf("%s has the faults %v, of an act on %s", name, n.Faults, r.Fault.Network)
+		}
+	}
 	r.fault(true) // a repeat
 	r.fault(false)
 	r.event(s.Seq, r.faultKey(), "off")

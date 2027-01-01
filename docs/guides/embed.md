@@ -68,6 +68,9 @@ a refusal is a fixed error. In its `State` a cable that is in and has no power a
 tells the two apart, and `Restore` has all of it be as `Save` gave it. Where your program has them already, show them by a
 `Board`, which is given a whole new `State` each time, or by a `Source` of your own.
 
+Each network runs the cables of its `Source`, all of them. So with several of a kind each needs a `Source` with its own cables
+alone: `Cables.Part` is one, of the cables that you pick, which changes only when one of these does.
+
 A `State` has every cable, also those that are out, and every enclosure that one ends at. For InfiniBand the set of cables is that
 of `ib.Open`, for as long as the network is there: another set makes it fail. With a `Board`, `Up` is yours to work out: the cable
 is in, and both ends have power. The `Run` of an enclosure matters to NVLink alone, which reads the ids of GPUs again when it is

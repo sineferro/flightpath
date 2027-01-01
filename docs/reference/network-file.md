@@ -31,9 +31,9 @@ port is `host-1/eth0`, with a name that its technology gives it:
 A switch with `ports: 8, hosts: 4` of InfiniBand has `p1` to `p8`, of which `p1` to `p4` are for hosts and `p5` to `p8` for
 switches. Port 1 in words is `p1` or `swp1`, and that of a host `hca0`, `eth0` or `gpu0-nvlink0`.
 
-**A host that is in several files is one host**, and in files that run together no switch has the name of another switch, or of a
-host. So `flightpath make compute` calls its first leaf `compute-leaf-1`. In a file of your own, begin a switch's name with the
-network's.
+**A host that is in several files is one host**, and in files that run together a port has one cable, and no switch has the name
+of another switch, or of a host. So `flightpath make compute` calls its first leaf `compute-leaf-1`. In a file of your own,
+begin a switch's name with the network's.
 
 A file that people changed is read like one that was made. **It is broken**, and refused, if a port has two cables, if a name or
 a port is not there, as `leaf-1/3` for `leaf-1/p3`, or with a key that is not above. **It is no error** if it is off what it is

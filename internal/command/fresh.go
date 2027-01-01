@@ -100,7 +100,7 @@ func (c *serveConfig) try(ctx context.Context, all []wired, cables *fabric.Cable
 	members := []site.Member{}
 	defer func() { err = errors.Join(err, closeAll(members), os.RemoveAll(c.dir)) }()
 	for _, w := range all {
-		m, err := c.member(ctx, w, network.Site{Source: cables, Log: slog.New(slog.DiscardHandler)})
+		m, err := c.member(ctx, w, network.Site{Source: w.source(cables), Log: slog.New(slog.DiscardHandler)})
 		if err != nil {
 			return err
 		}

@@ -387,7 +387,20 @@ everywhere, and the next one with the same --dir goes on from what the last one 
 
 A file is one that flightpath make writes. The network has the name of the file, and its technology says what it is:
 "Ethernet 100" and the like are Ethernet, NVLink is NVLink, and all others are InfiniBand. There may be one of each. A
-host that is in several files is one host, and a switch has a name that no other file has.
+host that is in several files is one host, a port has one cable in all of them, and a switch has a name that no other
+file has.
+
+For several networks of a kind give a file of networks by --networks instead, and no options of a kind. It names each
+network, with its file and its settings, which have the names of the keys that parliament takes:
+
+  apiVersion: flightpath/v0
+  kind: Networks
+  networks:
+    mgmt: {file: mgmt.yaml}
+    storage: {file: storage.yaml, ethernet: {uplink: storage-leaf-1/swp9=tap0, seed: 7}}
+
+The key of an option is its name without what is said of its kind, as ufm.listen for --ufm-listen. Lists are of several, as
+sockets and data.ports, and bmcs is under nvlink. A relative path is of the directory of the file.
 
 All names are those of the files, as host-1/eth0. What is at the hosts' Ethernet ports is said as in flightpath ethernet.
 If nothing is said each has a pair of sockets, sockets/HOST-PORT.sw and .vm in the directory of the network. An option of a kind
@@ -405,7 +418,7 @@ Exit codes:
   10  a network did not come up, or what serves it ended by itself
 
 Usage:
-  flightpath serve FILE... [flags]
+  flightpath serve {FILE... | --networks FILE} [flags]
 
 Flags:
       --bmcs string                   the file of the BMCs that tell the GPUs' ids, which nobody else can read. Without it they have none, their health is unknown, and no partition can have them
@@ -424,6 +437,7 @@ Flags:
       --listen string                 the address of the operator API: IP:PORT, or unix:/path for a socket of mode 0600. Without a certificate IP is of loopback, as the API is in plain text then (default "127.0.0.1:0")
       --manager string                the adapter's port that OpenSM is at, enclosure/port (default the first that has a cable)
       --multicast-groups uint32       how many multicast groups the partitions may be given in all, 0 for no limit
+      --networks string               a file that names the networks, with the file and the settings of each, instead of FILE
       --nmxc-cert string              the file of the certificate of NMX-C, PEM, with those that lead to its root
       --nmxc-client-ca string         the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
       --nmxc-key string               the file of the certificate's key, PEM

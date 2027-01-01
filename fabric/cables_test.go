@@ -243,3 +243,37 @@ func TestCablesSaveAndRestore(t *testing.T) {
 		}
 	}
 }
+
+// A part shows its own cables and what they are at, and is another state only when one of these is.
+func TestAPartOfCables(t *testing.T) {
+	c := twoCables(t)
+	part := c.Part(func(l Link) bool { return l.A == hostPort })
+	want := State{Links: []Link{{A: hostPort, B: leafPort, Up: true}},
+		Enclosures: map[string]Enclosure{"host": {Powered: true}, "leaf": {Powered: true}}}
+	is, changed := part.State()
+	if !reflect.DeepEqual(is, want) {
+		t.Fatalf("%+v", is)
+	}
+	for _, other := range []func() error{
+		func() error { return c.Plug(otherPort, false) }, func() error { return c.Power("far", false) },
+		func() error { return c.Power("other", false) },
+	} {
+		if err := other(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-changed:
+		t.Fatal("what is of another part tells this one")
+	default:
+	}
+	if err := c.Move(hostPort, freePort); err != nil { // its plug is now at an enclosure that is not its own
+		t.Fatal(err)
+	}
+	<-changed
+	want.Links[0].To, want.Links[0].Up = freePort, false
+	want.Enclosures["far"] = Enclosure{}
+	if is, _ := part.State(); !reflect.DeepEqual(is, want) {
+		t.Errorf("%+v", is)
+	}
+}

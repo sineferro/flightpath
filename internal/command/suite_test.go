@@ -48,6 +48,16 @@ func TestSuiteOfNVLink(t *testing.T) {
 		fabricapi.FaultAct{Network: "nvl", Fault: fabric.Fault{Kind: fabric.APIDown}})
 }
 
+// Two networks of a kind in one serve are held to the same, and a fault of one to stay its own.
+func TestSuiteOfTwoEthernets(t *testing.T) {
+	t.Parallel()
+	suite(t, func(t *testing.T) *driven {
+		return several(t, "  mgmt: {file: mgmt.yaml}\n  storage: {file: storage.yaml}\n",
+			map[string]string{"mgmt.yaml": threeHosts("mgmt", "Ethernet 25", 1),
+				"storage.yaml": secondPort("stor", "Ethernet 25", 1)})
+	}, fabricapi.FaultAct{Network: "mgmt", Fault: fabric.Fault{Kind: fabric.SwitchStop, Of: "mgmt-leaf-1"}})
+}
+
 // What the files say of switches and networks is in the answers, as the program serves them.
 func TestQuestionsOfAServe(t *testing.T) {
 	t.Parallel()

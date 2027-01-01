@@ -39,12 +39,9 @@ type serveConfig struct {
 	dir, listen, tokenFile, cert, key, clientCA string
 	fresh, insecureFiles, driven                bool
 	noParentAfter                               time.Duration
-	given                                       []option // to serve, of kinds that may be in none of its files
-
-	ethernet   ether.Settings
-	infiniband ib.Settings
-	nvlink     nvlinkConfig
-	parent     *site.Parent // nil for a run that is free
+	given                                       []option     // to serve, of kinds that may be in none of its files
+	ofNetwork                                                // those of the options
+	parent                                      *site.Parent // nil for a run that is free
 }
 
 // option is one of the command line, with the only kind of network that has it.
@@ -52,15 +49,38 @@ type option struct{ name, kind string }
 
 func serveCommand() *cobra.Command {
 	var c serveConfig
-	cmd := &cobra.Command{Use: "serve FILE...", Short: "Run networks from their files, with an API that drives them",
-		Args: cobra.MinimumNArgs(1),
+	var networks string
+	cmd := &cobra.Command{Use: "serve {FILE... | --networks FILE}",
+		Short: "Run networks from their files, with an API that drives them",
+		Args: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case networks == "":
+				return cobra.MinimumNArgs(1)(cmd, args)
+			case len(args) > 0:
+				return errors.New("--networks has the files of the networks: give none beside it")
+			}
+			return nil
+		},
 		Long: `Run the network of each file, and serve an operator API that pulls cables, switches power, makes faults, and
 saves and restores all of it, until SIGINT, SIGTERM or SIGHUP. The first run has all cables in and power
 everywhere, and the next one with the same --dir goes on from what the last one left.
 
 A file is one that flightpath make writes. The network has the name of the file, and its technology says what it is:
 "Ethernet 100" and the like are Ethernet, NVLink is NVLink, and all others are InfiniBand. There may be one of each. A
-host that is in several files is one host, and a switch has a name that no other file has.
+host that is in several files is one host, a port has one cable in all of them, and a switch has a name that no other
+file has.
+
+For several networks of a kind give a file of networks by --networks instead, and no options of a kind. It names each
+network, with its file and its settings, which have the names of the keys that parliament takes:
+
+  apiVersion: flightpath/v0
+  kind: Networks
+  networks:
+    mgmt: {file: mgmt.yaml}
+    storage: {file: storage.yaml, ethernet: {uplink: storage-leaf-1/swp9=tap0, seed: 7}}
+
+The key of an option is its name without what is said of its kind, as ufm.listen for --ufm-listen. Lists are of several, as
+sockets and data.ports, and bmcs is under nvlink. A relative path is of the directory of the file.
 
 All names are those of the files, as host-1/eth0. What is at the hosts' Ethernet ports is said as in flightpath ethernet.
 If nothing is said each has a pair of sockets, sockets/HOST-PORT.sw and .vm in the directory of the network. An option of a kind
@@ -70,6 +90,8 @@ It prints one line of JSON on stdout once every network is up: api is the URL of
 token, and networks has for each where programs find it, as the status of the API has it. A network that fails
 later is down until it is started again by the API, and the others go on.`}
 	c.flags(cmd)
+	cmd.Flags().StringVar(&networks, "networks", "",
+		"a file that names the networks, with the file and the settings of each, instead of FILE")
 	of := map[string]string{} // the kind of an option, "" for one of all networks
 	added := func(kind string) {
 		cmd.Flags().VisitAll(func(f *pflag.Flag) {
@@ -91,7 +113,17 @@ later is down until it is started again by the API, and the others go on.`}
 				c.given = append(c.given, option{f.Name, kind})
 			}
 		})
-		return serveFiles(cmd.Context(), c, "", args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+		if networks == "" {
+			return serveFiles(cmd.Context(), c, "", args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+		}
+		if len(c.given) > 0 {
+			return usage(fmt.Sprintf("--%s is of one network: say it under its name in the file of --networks", c.given[0].name))
+		}
+		all, err := readNetworks(networks)
+		if err != nil {
+			return err
+		}
+		return serveNetworks(cmd.Context(), c, all, cmd.OutOrStdout(), cmd.ErrOrStderr())
 	}
 	return cmd
 }
@@ -147,8 +179,7 @@ var standIns = map[string][]string{
 }
 
 // serveFiles runs the networks of the files, which are all of the kind where that is not "".
-func serveFiles(ctx context.Context, c serveConfig, kind string, files []string, stdout, stderr io.Writer) (err error) {
-	program.OutliveReaders()
+func serveFiles(ctx context.Context, c serveConfig, kind string, files []string, stdout, stderr io.Writer) error {
 	var all []wired
 	for _, path := range files {
 		w, err := readNetwork(path)
@@ -160,8 +191,9 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 		}
 		if slices.ContainsFunc(all, func(o wired) bool { return o.kind == w.kind || o.name == w.name }) {
 			return usage(fmt.Sprintf("two networks have one name, or are both of %s: "+
-				"run a second flightpath for one of them", w.kind))
+				"name several of a kind in a file of --networks", w.kind))
 		}
+		w.ofNetwork = c.ofNetwork
 		all = append(all, w)
 	}
 	for _, o := range c.given {
@@ -169,6 +201,11 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 			return usage(fmt.Sprintf("--%s is for a network of %s, and no file has one", o.name, o.kind))
 		}
 	}
+	return serveNetworks(ctx, c, all, stdout, stderr)
+}
+
+func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stderr io.Writer) (err error) {
+	program.OutliveReaders()
 	if c.dir == "" {
 		return usage("--dir is empty: give the directory by its name, and . for the one that you are in")
 	}
@@ -226,7 +263,7 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	members := []site.Member{}
 	defer func() { err = errors.Join(err, closeAll(members)) }()
 	for _, w := range all {
-		in := network.Site{Source: cables, Log: log.With("network", w.name)}
+		in := network.Site{Source: w.source(cables), Log: log.With("network", w.name)}
 		var m site.Member
 		if c.parent != nil {
 			in.Clock = c.parent.Time
@@ -339,12 +376,20 @@ func optionOf(setting string) string {
 	return strings.ToLower(capital.ReplaceAllString(strings.ReplaceAll(setting, ".", "-"), "$1-$2"))
 }
 
-// wrong is an error of the settings of a network, by the option that has it.
-func wrong(err error) error {
+// wrong is an error of the settings of the network, by the option or the key that has it.
+func (w wired) wrong(err error) error {
 	if of, is := errors.AsType[*network.SettingError](err); is {
-		err = fmt.Errorf("--%s: %w", optionOf(of.Setting), of.Err)
+		err = fmt.Errorf("%s: %w", w.named(of.Setting), of.Err)
 	}
 	return refused(err)
+}
+
+// named is a setting of the network as whoever gave it knows it.
+func (w wired) named(setting string) string {
+	if w.said == "" {
+		return "--" + optionOf(setting)
+	}
+	return w.said + setting
 }
 
 // refused gives an error of what the command line says its code.
@@ -363,11 +408,11 @@ func orInsecure(err error) error {
 	return err
 }
 
-// refuseOpen is for the file of a secret, by the option that names it. What else is wrong with one, or that there is none, is for
+// refuseOpen is for the file of a secret, by what names it. What else is wrong with one, or that there is none, is for
 // who reads it to tell.
-func (c *serveConfig) refuseOpen(option, file string) error {
+func (c *serveConfig) refuseOpen(named, file string) error {
 	if err := (secret.Files{TakeOpen: c.insecureFiles}).Check(file); errors.Is(err, secret.ErrOpen) {
-		return refused(fmt.Errorf("--%s: %w", option, err))
+		return refused(fmt.Errorf("%s: %w", named, err))
 	}
 	return nil
 }
@@ -378,18 +423,11 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 	dir := filepath.Join(c.dir, w.name)
 	switch w.kind {
 	case site.Ethernet:
-		settings := c.ethernet
+		settings := w.ethernet
 		ports := slices.Concat(settings.Taps, settings.Sockets, settings.UDP, settings.Remote)
-		if len(ports) == 0 {
-			own, err := w.ownSockets(dir)
-			if err != nil {
-				return m, err
-			}
-			settings.Sockets = own
-		}
-		config, err := settings.Config("")
+		config, err := settings.Config(w.dir)
 		if err != nil {
-			return m, wrong(err)
+			return m, w.wrong(err)
 		}
 		if err := w.checkPorts(ports); err != nil {
 			return m, err
@@ -402,21 +440,24 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		m.Network, m.Settle = n.Network, n.Settle
 		m.At = func() site.At { return site.At{Neighbours: n.Neighbours(), Listen: n.Listen()} }
 	case site.InfiniBand:
-		settings := c.infiniband
-		if settings.UFM.Listen == "" {
+		settings := w.infiniband
+		// The options are there without a value, and a key of a file is not there or asks for the API.
+		if w.said == "" && settings.UFM != nil && settings.UFM.Listen == "" {
 			if settings.UFM.Cert != "" {
 				return m, usage("--ufm-cert is for --ufm-listen")
 			}
 			settings.UFM = nil
-		} else {
-			settings.UFM.InsecureFiles = c.insecureFiles
+		}
+		if settings.UFM != nil {
+			ufm := *settings.UFM
+			ufm.InsecureFiles, settings.UFM = c.insecureFiles, &ufm
 		}
 		if err := ib.CheckTechnology(w.Technology); err != nil {
 			return m, exitcode.Usagef("the network %s: %w", w.name, err)
 		}
-		config, err := settings.Config("")
+		config, err := settings.Config(w.dir)
 		if err != nil {
-			return m, wrong(err)
+			return m, w.wrong(err)
 		}
 		config.Dir, config.Speed = dir, w.Technology
 		n, err := ib.Open(ctx, in, config)
@@ -426,19 +467,19 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		m.Network, m.Settle, m.Period = n.Network, n.Settle, n.Period
 		m.At = func() site.At { return site.At{Environment: n.Environment(), UFM: n.UFM(), GUIDs: n.GUIDs()} }
 	default:
-		if err := c.refuseOpen("bmcs", c.nvlink.bmcs); err != nil {
+		if err := c.refuseOpen(w.named("bmcs"), w.nvlink.bmcs); err != nil {
 			return m, err
 		}
-		settings := c.nvlink.Settings
+		settings := w.nvlink.Settings
 		settings.NMXC.InsecureFiles = c.insecureFiles
-		config, err := settings.Config("")
+		config, err := settings.Config(w.dir)
 		if err != nil {
-			return m, wrong(err)
+			return m, w.wrong(err)
 		}
 		config.Dir, config.Name, config.Version = dir, name, program.Version()
 		switch {
-		case c.nvlink.bmcs != "":
-			config.BMC = closedBMCs(c.nvlink.bmcs, c.insecureFiles)
+		case w.nvlink.bmcs != "":
+			config.BMC = closedBMCs(w.nvlink.bmcs, c.insecureFiles)
 		case c.parent != nil:
 			config.BMC = parentsBMCs(c.parent)
 		}

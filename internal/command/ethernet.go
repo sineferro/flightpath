@@ -7,14 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
 
@@ -52,22 +49,6 @@ func ethernetOptions(c *ether.Settings, cmd *cobra.Command) {
 	fl.StringVar(&c.Uplink, "uplink", "",
 		"SWITCH/PORT=NAME: the tap that a port of a switch leads to, out of the network. Linux only")
 	fl.Uint64Var(&c.Seed, "seed", 0, "what the frames that a cable loses are picked by. The same number picks the same")
-}
-
-// ownSockets are the sockets that each host's port of the network's own file has where nothing is said. The network's source has
-// the cables of the other files too, whose hosts' ports have other names.
-func (w wired) ownSockets(dir string) (all []string, err error) {
-	dir = filepath.Join(dir, "sockets")
-	if strings.Contains(dir, "%") {
-		return nil, usage("--dir has a % in it: say where the hosts' sockets are by --sockets, or give another directory")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, exitcode.Usage.Of(err)
-	}
-	for _, port := range w.hostPorts() {
-		all = append(all, "%h/"+port+"="+dir+"/%h-"+port)
-	}
-	return all, nil
 }
 
 var letter = regexp.MustCompile("%[a-z]") // of an option, for any text without a slash

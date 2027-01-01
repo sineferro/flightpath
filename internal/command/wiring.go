@@ -16,6 +16,8 @@ import (
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/graph"
 	"github.com/sineferro/flightpath/internal/site"
+	"github.com/sineferro/flightpath/network/ether"
+	"github.com/sineferro/flightpath/network/ib"
 	"github.com/sineferro/flightpath/topology/cabling"
 )
 
@@ -23,6 +25,16 @@ import (
 type wired struct {
 	file, name, kind string
 	*cabling.Design
+	ofNetwork
+	dir  string // that relative paths in the settings are of, "" for that of the process
+	said string // what is before the key of a setting, "" where the settings are options
+}
+
+// ofNetwork are the settings of one network, of which only those of its kind count.
+type ofNetwork struct {
+	ethernet   ether.Settings
+	infiniband ib.Settings
+	nvlink     nvlinkConfig
 }
 
 // kinds is that of each family.
@@ -30,6 +42,22 @@ var kinds = map[string]string{cabling.Ethernet: site.Ethernet, cabling.InfiniBan
 
 // readNetwork reads the file of a network, which has its name from the file.
 func readNetwork(path string) (w wired, err error) {
+	if w, err = readDesign(path); err != nil {
+		return w, err
+	}
+	base := filepath.Base(path)
+	if ext := filepath.Ext(base); ext != "" && ext != ".yaml" {
+		return w, usage(fmt.Sprintf("the file of a network ends in .yaml, and what is before that is its name: %s", path))
+	}
+	if w.name = strings.TrimSuffix(base, ".yaml"); !networkName.MatchString(w.name) {
+		return w, usage(fmt.Sprintf(
+			"a network has its name from its file, of lower-case letters, digits and inner hyphens: %s", path))
+	}
+	return w, nil
+}
+
+// readDesign reads the file of a network, and gives it no name.
+func readDesign(path string) (w wired, err error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return w, exitcode.Usage.Of(err)
@@ -43,29 +71,11 @@ func readNetwork(path string) (w wired, err error) {
 		return w, exitcode.Usage.Of(yamlfile.At(path, err))
 	}
 	w.file, w.kind = path, kinds[family]
-	base := filepath.Base(path)
-	if ext := filepath.Ext(base); ext != "" && ext != ".yaml" {
-		return w, usage(fmt.Sprintf("the file of a network ends in .yaml, and what is before that is its name: %s", path))
-	}
-	if w.name = strings.TrimSuffix(base, ".yaml"); !networkName.MatchString(w.name) {
-		return w, usage(fmt.Sprintf(
-			"a network has its name from its file, of lower-case letters, digits and inner hyphens: %s", path))
-	}
 	return w, nil
 }
 
-// hostPorts are what the ports of every host are called.
-func (w wired) hostPorts() (names []string) {
-	name := w.PortNames()
-	for _, h := range w.Hosts[:min(1, len(w.Hosts))] {
-		for p := range w.Adapters {
-			names = append(names, name(cabling.End{Name: h.Name, Port: p + 1}))
-		}
-	}
-	return names
-}
-
-// apart refuses a switch that has the name of another of the files. A host may be in several.
+// apart refuses a switch that has the name of another of the files, and a port that has a cable in two of them. A host may be in
+// several.
 func apart(all []wired) error {
 	type box struct {
 		file     string
@@ -90,7 +100,51 @@ func apart(all []wired) error {
 			seen[s.Name] = box{w.file, true}
 		}
 	}
+	return oneCable(all)
+}
+
+// oneCable refuses a port that has a cable in two networks.
+func oneCable(all []wired) error {
+	type plug struct{ network, peer string }
+	cabled := map[fabric.End]plug{}
+	for _, w := range all {
+		for _, l := range w.links() {
+			for _, end := range [2][2]fabric.End{{l.A, l.B}, {l.B, l.A}} {
+				port, peer := end[0], end[1].Enclosure+"/"+end[1].Port
+				if was, is := cabled[port]; is {
+					from := port.Enclosure + "/" + port.Port
+					return usage(fmt.Sprintf("%s has a cable from %s to %s, and %s one from %s to %s: a port has one cable",
+						was.network, from, was.peer, w.name, from, peer))
+				}
+				cabled[port] = plug{w.name, peer}
+			}
+		}
+	}
 	return nil
+}
+
+// end is the end of a cable of the file by the names of its ports.
+func (w wired) end() func(cabling.End) fabric.End {
+	name := w.PortNames()
+	return func(e cabling.End) fabric.End { return fabric.End{Enclosure: e.Name, Port: name(e)} }
+}
+
+// links are the cables of the file.
+func (w wired) links() (all []fabric.Link) {
+	end := w.end()
+	for _, c := range w.Cables {
+		all = append(all, fabric.Link{A: end(c.A), B: end(c.B), Up: true})
+	}
+	return all
+}
+
+// source is the cables of the network alone, among those of all.
+func (w wired) source(cables *fabric.Cables) fabric.Source {
+	own := map[fabric.End]bool{}
+	for _, l := range w.links() {
+		own[l.A] = true
+	}
+	return cables.Part(func(l fabric.Link) bool { return own[l.A] })
 }
 
 // wire has every cable of the networks, and every port, by the names that they have in the files. A host of one name is one host
@@ -98,8 +152,7 @@ func apart(all []wired) error {
 func wire(all []wired) (links []fabric.Link, ports map[fabric.End]bool) {
 	ports = map[fabric.End]bool{}
 	for _, w := range all {
-		name := w.PortNames()
-		end := func(e cabling.End) fabric.End { return fabric.End{Enclosure: e.Name, Port: name(e)} }
+		end := w.end()
 		for _, s := range w.Switches {
 			for p := range s.Ports {
 				ports[end(cabling.End{Name: s.Name, Port: p + 1})] = true
@@ -110,9 +163,7 @@ func wire(all []wired) (links []fabric.Link, ports map[fabric.End]bool) {
 				ports[end(cabling.End{Name: h.Name, Port: p + 1})] = true
 			}
 		}
-		for _, c := range w.Cables {
-			links = append(links, fabric.Link{A: end(c.A), B: end(c.B), Up: true})
-		}
+		links = append(links, w.links()...)
 	}
 	return links, ports
 }
