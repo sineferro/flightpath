@@ -4,11 +4,14 @@ package api
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"errors"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/sineferro/libhootl/api/gqlguard"
 	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/flightpath/fabricapi"
@@ -99,6 +102,18 @@ func (s *server) calls() []operator.Call {
 				return fabricapi.Status{Site: s.Name, Run: s.Site.Run(), Scale: s.Site.Scale(), Mode: mode, State: s.Site.State(),
 					StandIns: s.StandIns}, nil
 			}),
+		},
+		{
+			Method: "POST", Path: graphqlPath, ID: "graphql", Group: groupRun, Summary: "Ask what hangs on what",
+			Text: "Answers a question in [GraphQL](" + pages + "guides/alone.md#ask-what-hangs-on-what) about the networks: " +
+				"their switches, hosts, ports, cables and faults. [The schema](" + pages + "reference/schema.graphql) has what " +
+				"can be asked. Nothing can be changed.\n\n" +
+				"All of an answer is of one moment, whose number is in `extensions`. There is an answer to the whole question " +
+				"or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type " +
+				"`application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+			Example: `{"query": "{switches {name ports {peer {name}}}}"}`,
+			Refuses: refusals("bad-body", "bad-question", "too-deep", "too-much", "stopping"),
+			Refused: inGraphQL, Do: operator.Gives(s.ask),
 		},
 		{
 			Method: "GET", Path: "/v0/clock", ID: "clock", Group: groupRun, Summary: "The time",
@@ -338,4 +353,45 @@ func onFile[T any](file string, do func(string) (T, error)) (of T, err error) {
 		return of, refused("bad-body")
 	}
 	return do(file)
+}
+
+// questionBody has the members that clients of GraphQL send.
+type questionBody struct {
+	Query         string         `json:"query" doc:"The question, in the language of GraphQL."`
+	OperationName string         `json:"operationName,omitempty" doc:"The operation to answer, where the question has several."`
+	Variables     map[string]any `json:"variables,omitempty" doc:"The values of the variables of the question, by name."`
+	Extensions    map[string]any `json:"extensions,omitempty" doc:"What a client says beside that. Nothing is done with it."`
+}
+
+// answered has no members but those that GraphQL has for an answer.
+type answered struct {
+	Data       jsontext.Value `json:"data" doc:"The answer, in the form of the question."`
+	Extensions moment         `json:"extensions" doc:"What all of the answer is of."`
+}
+
+func (answered) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["data"].Type = huma.TypeObject
+	return s
+}
+
+type moment struct {
+	Run string    `json:"run" doc:"The run that 'seq' is of."`
+	Seq uint64    `json:"seq" doc:"The number of the newest event in the answer, as an 'after' for the changes."`
+	Now time.Time `json:"now" doc:"The time, by which every event and act is dated."`
+}
+
+func (s *server) ask(client context.Context, in *operator.Body[questionBody]) (answered, error) {
+	data, seq, now, err := s.graph.Ask(client, in.Body.Query, in.Body.OperationName, in.Body.Variables)
+	mistakes, are := errors.AsType[gqlguard.Mistakes](err)
+	switch {
+	case err != nil && client.Err() != nil: // by the end of the site too
+		return answered{}, refused("stopping")
+	case are:
+		return answered{}, refusal{Refusal: refused("bad-question"), Errors: mistakes}
+	case errors.Is(err, gqlguard.ErrDeep):
+		return answered{}, refused("too-deep")
+	case errors.Is(err, gqlguard.ErrMuch):
+		return answered{}, refused("too-much")
+	}
+	return answered{jsontext.Value(data), moment{s.Site.Run(), seq, now}}, err
 }

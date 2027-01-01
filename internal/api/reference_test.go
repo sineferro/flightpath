@@ -16,10 +16,12 @@ import (
 
 	"github.com/sineferro/libhootl/testing/reference"
 
+	"github.com/sineferro/flightpath/internal/graph"
 	"github.com/sineferro/flightpath/internal/site"
 )
 
 func TestReference(t *testing.T) {
+	reference.Matches(t, "schema.graphql", graph.Schema)
 	b, err := json.Marshal(Document(), json.Deterministic(true), jsontext.WithIndent("  "))
 	if err != nil {
 		t.Fatal(err)

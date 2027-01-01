@@ -62,13 +62,15 @@ var layers = map[string][]string{
 	"internal/site": {"fabric", "fabricapi", "network", "internal/held", hootl + "/api/eventlog", hootl + "/api/validity",
 		hootl + "/clock",
 		hootl + "/clock/duration", hootl + "/files/bounded", hootl + "/files/sealed"},
-	"api": {"internal/api"},
-	"internal/api": {"fabric", "fabricapi", "network", "internal/site", "internal/held", "net/http",
+	"internal/graph": {"fabric", "fabricapi", hootl + "/api/gqlguard"},
+	"api":            {"internal/api"},
+	"internal/api": {"fabric", "fabricapi", "network", "internal/graph", "internal/site", "internal/held", "net/http",
+		hootl + "/api/gqlguard",
 		"github.com/danielgtaylor/huma/v2", hootl + "/api/endpoint", hootl + "/api/eventlog", hootl + "/api/operator"},
 	"examples/embed":   {"fabric", "network", "network/ether"},       // public packages alone
 	"internal/standin": {"net/http/...", hootl + "/testing/isolate"}, // for tests
 	".":                {"internal/command"},
-	"internal/command": {"fabric", "internal/ethernet", "internal/infiniband", "network",
+	"internal/command": {"fabric", "internal/graph", "internal/ethernet", "internal/infiniband", "network",
 		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api",
 		"topology/cabling", "topology/report", hootl + "/api/endpoint", hootl + "/cli/exitcode", hootl + "/cli/program",
 		hootl + "/clock", hootl + "/files/yamlfile",

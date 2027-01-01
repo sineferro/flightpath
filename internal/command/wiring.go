@@ -4,14 +4,17 @@ package command
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/files/yamlfile"
 
 	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/internal/graph"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/topology/cabling"
 )
@@ -112,4 +115,19 @@ func wire(all []wired) (links []fabric.Link, ports map[fabric.End]bool) {
 		}
 	}
 	return links, ports
+}
+
+// design is what the files say beside their cables, for questions about them.
+func design(all []wired, ports map[fabric.End]bool) graph.Design {
+	d := graph.Design{Ports: slices.Collect(maps.Keys(ports)), Network: map[string]string{}}
+	for _, w := range all {
+		for _, s := range w.Switches {
+			d.Switches = append(d.Switches, s.Name)
+		}
+		name := w.PortNames()
+		for _, c := range w.Cables {
+			d.Network[c.A.Name+"/"+name(c.A)] = w.name
+		}
+	}
+	return d
 }

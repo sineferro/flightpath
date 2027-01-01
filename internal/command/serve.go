@@ -259,7 +259,8 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	json.NewEncoder(stdout).Encode(line) //nolint:errcheck // it serves on without a reader
 	served := make(chan error, 1)
 	go func() {
-		served <- api.Serve(ctx, server, api.Config{Name: strings.Join(names, "+"), Site: s, StandIns: assumed, Log: log})
+		served <- api.Serve(ctx, server, api.Config{Name: strings.Join(names, "+"), Site: s, StandIns: assumed, Log: log,
+			Design: design(all, ports)})
 	}()
 	select {
 	case err = <-served:

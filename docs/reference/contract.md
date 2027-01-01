@@ -14,6 +14,8 @@ This page has only what is flightpath's own. [The guide](../guides/alone.md) has
 ## The state
 
 - `status` has the cables and the power in `facts`, the `enclosures`, and the `networks` with their phases and faults.
+- `graphql` answers questions about the same with the edges from either side, by [this schema](schema.graphql). It changes
+  nothing. Partitions are not in it, as the status has none.
 - In a free run `clock` goes as fast as the real one. Its scale is 1, and it cannot be made to stand. A parent sets it by
   `clock/line`: events, the schedule, LLDP, how long a switch knows an address and the pause before a restart go by it.
   OpenSM, ibsim, guests, loss, delay and limits of cables go by real time.

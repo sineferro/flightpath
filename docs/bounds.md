@@ -38,6 +38,8 @@ figure is given as two bounds, or is an error that says it is too large.
 | The facts of a parent, by `facts/set` | 32 MiB, and 131072 cables | `api.factsBody` | Refused |
 | A snapshot in a request of `restore` or `restore/check` | 64 MiB | `api.snapshotBody` | Refused. Use a file |
 | A hold of `networks/hold` | 30 s | `site.holdLimit` | It ends |
+| A question in GraphQL | 16 fields deep, 30000 things visited, 1000 fields named, 16 operations and fragments | those of libhootl's gqlguard package | Refused, `too-deep` or `too-much` |
+| An answer to a question | 8 MiB, by 16 bytes for each field and those of its texts | `graph.maxAnswer` | Refused, `too-much` |
 | A token, and its file | At least 16 characters for the operator API, 1 for UFM's, and 64 KiB for either file | those of libhootl's secret package | Refused at the start |
 | A connection without a request | 30 s | that of libhootl's httpserver package | It is closed |
 | Connections to one API | 64 | that of libhootl's httpserver package | More wait until one closes |

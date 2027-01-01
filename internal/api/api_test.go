@@ -166,3 +166,26 @@ func TestTheCaps(t *testing.T) {
 		}
 	}
 }
+
+func TestQuestions(t *testing.T) {
+	call := served(t)
+	deep := "{switches " + strings.Repeat("{ports {enclosure ", 9) + "{name}" + strings.Repeat("}}", 9) + "}"
+	for _, c := range []struct {
+		question string
+		code     int
+		has      string
+	}{
+		{`{"query": "{links {a {name} b {name} up}}"}`, 200, `{"data":{"links":[{"a":{"name":"host-1/eth0"},`},
+		{`{"query": "{links {nothing}}"}`, 400, `"reason":"bad-question","errors":[{"message":`},
+		{`{"query": "` + deep + `"}`, 400, `"reason":"too-deep","errors":[{"message":`},
+		{`{"ask": 1}`, 400, `"reason":"bad-body"`},
+	} {
+		if code, body := call(right, "POST", "/v0/graphql", c.question); code != c.code || !strings.Contains(body, c.has) {
+			t.Errorf("%s: %d %s", c.question, code, body)
+		}
+	}
+	if _, body := call(right, "POST", "/v0/graphql", `{"query": "{faults {kind}}"}`); !strings.Contains(body, `"extensions":`+
+		`{"run":"`) || !strings.Contains(body, `"seq":0,"now":"2`) {
+		t.Error("the moment is not told:", body)
+	}
+}

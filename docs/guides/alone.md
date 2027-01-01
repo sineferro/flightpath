@@ -166,6 +166,25 @@ A network with `technology: NVLink` is served as [NMX-C](../reference/nmxc.md), 
 a cable unless `--primary` names another. `--nmxc-listen` is its address. The ids of its GPUs are read from the BMCs
 that [the file of `--bmcs`](nvlink.md#the-file-of-the-bmcs) names, and without it the domain is of little use.
 
+### Ask what hangs on what
+
+`graphql` answers questions in GraphQL about the networks, all of one moment. [The schema](../reference/schema.graphql) has what
+can be asked. What hangs on a switch, and which of its cables are up:
+
+```sh
+call graphql '{"query": "{enclosure(name: \"mgmt-leaf-1\") {ports {plugged {up} peer {enclosure {name switch}}}}}"}' | jq .data
+```
+
+Which hosts are cut off, as when a leaf is dark:
+
+```sh
+call facts/feed '{"feed": "mgmt-leaf-1", "on": false}'
+call graphql '{"query": "{hosts(cutOff: true) {name networks {name}}}"}' | jq -c .data
+call facts/feed '{"feed": "mgmt-leaf-1", "on": true}'
+```
+
+A host that is in two networks is cut off only once none of its cables is up.
+
 ### Driven by a parent
 
 With `--driven` another program has the cables and the power, and tells flightpath all of them at once by `facts/set`. It

@@ -17,6 +17,7 @@ require (
 )
 
 require (
+	github.com/graph-gophers/graphql-go v1.11.3 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/yuin/goldmark v1.8.8 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect

@@ -3,6 +3,7 @@
 package command
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -45,4 +46,18 @@ func TestSuiteOfNVLink(t *testing.T) {
 	t.Parallel()
 	suite(t, func(t *testing.T) *driven { return one(t, "nvlink", "nvl", threeHosts("nvl", "NVLink", 2)) },
 		fabricapi.FaultAct{Network: "nvl", Fault: fabric.Fault{Kind: fabric.APIDown}})
+}
+
+// What the files say of switches and networks is in the answers, as the program serves them.
+func TestQuestionsOfAServe(t *testing.T) {
+	t.Parallel()
+	d := drive(t, true)
+	defer d.start()()
+	d.act("feed", `{"feed": "mgmt-leaf-1", "on": false}`)
+	got := d.does("POST", "/v0/graphql", `{"query": "{hosts(cutOff: true) {name} network(name: \"mgmt\") {links {a {name}}}}"}`)
+	want := `map[hosts:[map[name:host-1] map[name:host-2] map[name:host-3]] network:map[links:[map[a:map[name:host-1/eth0]] ` +
+		`map[a:map[name:host-2/eth0]] map[a:map[name:host-3/eth0]]]]]`
+	if is := fmt.Sprint(got["data"]); is != want {
+		t.Error(is)
+	}
 }
