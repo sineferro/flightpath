@@ -3,12 +3,18 @@
 package command
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/flightpath/nmxc/gpuid"
 )
@@ -174,5 +180,61 @@ func TestAParentSaysWhereTheBMCsAre(t *testing.T) {
 	d.untilGPU(0x2a, healthy)
 	if _, raw := d.send("GET", "/v0/status", ""); strings.Contains(string(raw), of.Redfish) {
 		t.Error("the status says where the BMC is")
+	}
+}
+
+// A parent by the client: all that a program with the networks inside does with them.
+func TestTheClient(t *testing.T) {
+	d := drive(t, true)
+	d.args = append(d.args, "--driven")
+	defer d.start()()
+	ctx := standin.Context(t)
+	c, err := fabricapi.Dial(strings.TrimPrefix(d.api, "http://"), d.token, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := c.Status(ctx)
+	must(err)
+	if s.Mode != "driven" || s.Networks["mgmt"].Kind != "ethernet" {
+		t.Fatal(s.Mode, s.Networks)
+	}
+	var state fabricapi.SetFacts
+	must(json.Unmarshal([]byte(factsOf(1, false, true)), &state))
+	set, err := c.SetFacts(ctx, state)
+	must(err)
+	if !set.Settled["mgmt"] || set.Number != 1 {
+		t.Error(set)
+	}
+	changes, err := c.Changes(ctx, s.Seq, time.Second)
+	must(err)
+	if !slices.ContainsFunc(changes.Events, func(e fabricapi.Event) bool { return e.Key == "link/host-1/eth0" }) {
+		t.Error(changes.Events)
+	}
+	at := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	now, err := c.SetLine(ctx, fabricapi.Line{Number: 1, Epoch: at, Site: at})
+	must(err)
+	if !now.Now.Equal(at) || now.Scale != 0 {
+		t.Error(now)
+	}
+	stop := fabric.Fault{Kind: fabric.SwitchStop, Of: "mgmt-leaf-1"}
+	must(c.Fault(ctx, fabricapi.FaultAct{Network: "mgmt", Fault: stop, On: true}))
+	must(c.Start(ctx, "mgmt"))
+	must(c.Hold(ctx))
+	taken, err := c.Snapshot(ctx)
+	must(err)
+	must(c.Release(ctx))
+	must(c.CheckRestore(ctx, taken.Snapshot))
+	_, err = c.Restore(ctx, taken.Snapshot)
+	must(err)
+	_, err = c.Period(ctx, "mgmt")
+	if no, is := errors.AsType[*fabricapi.Refused](err); !is || no.Reason != "no-limit" {
+		t.Error(err)
 	}
 }

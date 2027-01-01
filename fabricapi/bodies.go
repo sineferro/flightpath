@@ -11,29 +11,30 @@ import (
 
 // SetFacts is all the facts at once, from a parent.
 type SetFacts struct {
-	Number uint64 `json:"number" doc:"1 for the first of a run, and one more for each next. The last again is a repeat."`
-	State  State  `json:"state" doc:"The cables and the power."`
+	Number uint64     `json:"number" doc:"1 for the first of a run, and one more for each next. The last again is a repeat."`
+	State  FactsState `json:"state" doc:"The cables and the power."`
 }
 
-// State is a fabric at one instant.
-type State struct {
-	Links      []Link               `json:"links" doc:"Every cable of the files, each once." maxItems:"131072"`
-	Enclosures map[string]Enclosure `json:"enclosures" doc:"Every enclosure that a cable is meant for."`
-	BMCs       map[string]BMC       `json:"bmcs,omitempty" doc:"Where the ids of an enclosure's GPUs are read, for NVLink."`
+// FactsState is a fabric at one instant.
+type FactsState struct {
+	Links      []FactsLink               `json:"links" doc:"Every cable of the files, each once." maxItems:"131072"`
+	Enclosures map[string]FactsEnclosure `json:"enclosures" doc:"Every enclosure that a cable is meant for."`
+	BMCs       map[string]BMC            `json:"bmcs,omitempty" doc:"Where the ids of an enclosure's GPUs are read, for NVLink."`
 }
 
-// Link is a cable, by the ends that it is meant for, each as 'enclosure/port'.
-type Link struct {
+// FactsLink is a cable, by the ends that it is meant for, each as 'enclosure/port'.
+type FactsLink struct {
 	A     string            `json:"a" doc:"One end."`
 	B     string            `json:"b" doc:"The other end."`
 	Up    bool              `json:"up" doc:"Whether it is in and both its ends have power."`
+	Out   bool              `json:"out,omitzero" doc:"Whether it is pulled, whatever 'up' says."`
 	To    string            `json:"to,omitzero" doc:"The port that the plug of 'b' is in, where that is another."`
 	Loss  float64           `json:"loss,omitzero" doc:"The part of what goes over it that is lost, each way."`
 	Delay duration.Duration `json:"delay,omitzero" doc:"How long a frame takes, each way."`
 }
 
-// Enclosure is a host or a switch.
-type Enclosure struct {
+// FactsEnclosure is a host or a switch.
+type FactsEnclosure struct {
 	Powered     bool `json:"powered" doc:"Whether it has power at its ports."`
 	Incarnation int  `json:"incarnation,omitzero" doc:"Which node simulates it. Another is another run of it."`
 	Life        int  `json:"life,omitzero" doc:"How often it has got power."`

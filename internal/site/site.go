@@ -19,6 +19,7 @@ import (
 	"github.com/sineferro/libhootl/clock/duration"
 
 	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/network"
 )
@@ -206,13 +207,6 @@ type LinkAct struct {
 type FeedAct struct {
 	Feed string `json:"feed" doc:"The feed, which is the name of the enclosure."`
 	On   bool   `json:"on" doc:"Whether it is to give power."`
-}
-
-// FaultAct makes a fault in a network, or mends it.
-type FaultAct struct {
-	Network string `json:"network" doc:"The network, by its name."`
-	fabric.Fault
-	On bool `json:"on" doc:"Whether it is to be there."`
 }
 
 // key is what the act is for, as an event has it.
@@ -565,7 +559,8 @@ func (s *Site) Period(name string) (p Period, err error) {
 		p.CannotWait = append(p.CannotWait, text(e))
 	}
 	for _, c := range of.Cables {
-		p.Cables = append(p.Cables, Carried{text(c.From), text(c.To), c.Limit, c.Bytes, c.Packets, c.Share, c.Waited, c.Lost})
+		p.Cables = append(p.Cables, Carried{From: text(c.From), To: text(c.To), Limit: c.Limit, Bytes: c.Bytes,
+			Packets: c.Packets, Share: c.Share, Waited: c.Waited, Lost: c.Lost})
 	}
 	return p, nil
 }
@@ -599,3 +594,8 @@ func word(err error) string {
 func Words() []string {
 	return slices.Compact(slices.Sorted(maps.Values(reasons)))
 }
+
+// As the API has them.
+type (
+	FaultAct = fabricapi.FaultAct
+)

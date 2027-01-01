@@ -7,28 +7,13 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/clock"
-	"github.com/sineferro/libhootl/clock/duration"
 
+	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/network"
 )
-
-// Event is one thing that happened.
-type Event struct {
-	Seq   uint64            `json:"seq" doc:"Its number in the run."`
-	At    time.Time         `json:"at" doc:"When it happened."`
-	Kind  string            `json:"kind" doc:"What happened."`
-	Key   string            `json:"key,omitempty" doc:"What it happened to, as 'path/host-1/eth0', or as the kind says."`
-	Value string            `json:"value,omitempty" doc:"What that has become, or as the kind says."`
-	To    string            `json:"to,omitzero" doc:"Of a link: the port that its plug is in, where that is not 'b'."`
-	Loss  float64           `json:"loss,omitzero" doc:"Of a link: the part of the frames that is lost, each way."`
-	Delay duration.Duration `json:"delay,omitzero" doc:"Of a link: how long a frame takes, each way."`
-	Error string            `json:"error,omitempty" doc:"What went wrong, for people. It is no fixed text."`
-	ActID int               `json:"actId,omitzero" doc:"The number of the act that made it, where that had to wait."`
-}
 
 // The kinds of an Event.
 const (
@@ -184,3 +169,8 @@ func (s *Site) Accept(seq uint64) (why []string) {
 	}
 	return s.why()
 }
+
+// As the API has them.
+type (
+	Event = fabricapi.Event
+)

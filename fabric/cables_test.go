@@ -3,6 +3,7 @@
 package fabric
 
 import (
+	"maps"
 	"math"
 	"reflect"
 	"sync"
@@ -133,6 +134,24 @@ func TestCablesTakeThePortOfOneThatIsOut(t *testing.T) {
 	}
 	if s, _ := c.State(); s.Links[0].Up || !s.Links[1].Up {
 		t.Errorf("%+v", s.Links)
+	}
+}
+
+// A state says of a cable without power that it is not up, and only its name says whether it is pulled too.
+func TestCablesSetWhatIsPulled(t *testing.T) {
+	c := twoCables(t)
+	s, _ := c.State()
+	for i := range s.Links {
+		s.Links[i].Up = false
+	}
+	s.Enclosures = maps.Clone(s.Enclosures)
+	s.Enclosures["leaf"] = Enclosure{}
+	s.Enclosures["other"] = Enclosure{}
+	if err := c.Set(s, s.Links[0].B); err != nil {
+		t.Fatal(err)
+	}
+	if has := c.Save(); has.Links[0].Up || !has.Links[1].Up {
+		t.Errorf("%+v", has.Links)
 	}
 }
 

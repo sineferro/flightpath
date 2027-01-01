@@ -32,26 +32,9 @@ var groups = []*huma.Tag{
 }
 
 type (
-	status struct {
-		Site  string  `json:"site" doc:"The names of the networks, with a + between two."`
-		Run   string  `json:"run" doc:"Another text each time that the program starts."`
-		Scale float64 `json:"scale" doc:"How fast the time goes against real time, which is 1 in a run that is free."`
-		site.State
-		Mode     string              `json:"mode" doc:"'driven' where a parent sets the facts, else 'free'." enum:"free,driven"`
-		StandIns map[string][]string `json:"standIns" doc:"What is assumed of each kind of network, in fixed words."`
-	}
 	trust struct {
 		Valid bool     `json:"valid" doc:"Whether nothing speaks against the run."`
 		Why   []string `json:"why" doc:"Why the run is not valid, in fixed words."`
-	}
-	doubted struct {
-		fabricapi.Clock
-		Doubts []string `json:"doubts" doc:"Why the run of the snapshot was not valid, as 'why' of the status."`
-	}
-	taken struct {
-		fabricapi.Clock
-		site.Taken
-		Snapshot []byte `json:"snapshot,omitempty" doc:"Where no file was named: all that a restore takes. Nobody reads into it."`
 	}
 	done struct {
 		At time.Time `json:"at" doc:"The instant that it was done at."`
@@ -108,12 +91,12 @@ func (s *server) calls() []operator.Call {
 			Text: "Gives the run, the time, the number of the newest event, the cables and the power, the networks, " +
 				"what is assumed, and whether the run is valid. All of it is of one instant, so the events " +
 				"after `seq` are what changed since.",
-			Do: operator.Gives(func(_ context.Context, _ *struct{}) (status, error) {
+			Do: operator.Gives(func(_ context.Context, _ *struct{}) (fabricapi.Status, error) {
 				mode := "free"
 				if s.Site.Parent != nil {
 					mode = "driven"
 				}
-				return status{Site: s.Name, Run: s.Site.Run(), Scale: s.Site.Scale(), Mode: mode, State: s.Site.State(),
+				return fabricapi.Status{Site: s.Name, Run: s.Site.Run(), Scale: s.Site.Scale(), Mode: mode, State: s.Site.State(),
 					StandIns: s.StandIns}, nil
 			}),
 		},
@@ -284,13 +267,13 @@ func (s *server) calls() []operator.Call {
 				"partitions meanwhile waits, and one that is under way is done first.",
 			Example: `{"file": "/home/me/all-up"}`,
 			Refuses: refusals("bad-body", "no-file", "exists", "not-written", "stopping"),
-			Do: operator.Gives(func(_ context.Context, in *operator.Body[fileBody]) (taken, error) {
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[fileBody]) (fabricapi.Snapshot, error) {
 				if in.Body.File == "" {
 					b, of, err := s.Site.SnapshotBytes()
-					return taken{s.clock(), of, b}, err
+					return fabricapi.Snapshot{Clock: s.clock(), Taken: of, Snapshot: b}, err
 				}
 				of, err := onFile(in.Body.File, s.Site.Snapshot)
-				return taken{s.clock(), of, nil}, err
+				return fabricapi.Snapshot{Clock: s.clock(), Taken: of}, err
 			}),
 		},
 		{
@@ -301,9 +284,9 @@ func (s *server) calls() []operator.Call {
 			Example: `{"file": "/home/me/all-up"}`,
 			Size:    snapshotBody,
 			Refuses: refusals(append(restoreRefuses, "half-restored")...),
-			Do: operator.Gives(func(_ context.Context, in *operator.Body[fromBody]) (doubted, error) {
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[fromBody]) (fabricapi.Doubted, error) {
 				doubts, err := s.from(in.Body, s.Site.Restore)
-				return doubted{s.clock(), doubts}, err
+				return fabricapi.Doubted{Clock: s.clock(), Doubts: doubts}, err
 			}),
 		},
 		{
@@ -314,9 +297,9 @@ func (s *server) calls() []operator.Call {
 			Example: `{"file": "/home/me/all-up"}`,
 			Size:    snapshotBody,
 			Refuses: refusals(restoreRefuses...),
-			Do: operator.Gives(func(_ context.Context, in *operator.Body[fromBody]) (doubted, error) {
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[fromBody]) (fabricapi.Doubted, error) {
 				doubts, err := s.from(in.Body, s.Site.CheckRestore)
-				return doubted{s.clock(), doubts}, err
+				return fabricapi.Doubted{Clock: s.clock(), Doubts: doubts}, err
 			}),
 		},
 	}

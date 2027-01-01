@@ -28,6 +28,8 @@ the acts on cables and power.
 - The numbers begin at 1 in each run. The last number with the same body has the same answer, and nothing is done twice.
   The next is done. Any other is `out-of-step`, with `expected`, and changes nothing. A state that is refused takes no number.
 - A state is whole: what it does not say of a cable or an enclosure is its zero, as no loss.
+- `up` is false of a cable that is pulled and of one with an end without power. `out` says that it is pulled, which the
+  status has then in `paths`, also while an end is dark.
 - `settled` says of each network whether it had the facts when the call was answered. One that is down has them once it is up.
 - The logins of BMCs in a state are held in memory alone, and no answer, event, log or file has them.
 - A restore leaves the cables and the power as the parent last set them.
@@ -82,3 +84,8 @@ it fails again for the same reason.
 `TestDriven` in `internal/command` speaks to the program as a driver does, and holds each answer to the API document. It has the
 twelve tests that parliament's page lists, under the same names. `TestServeGoesOn` holds that the next run goes on, and
 `TestOneNetwork` that the commands of one network do the same.
+
+Package `fabricapi/fabrictest` holds any server of this API to what a caller may rely on. It runs against this program by HTTP,
+with Ethernet and NVLink in the ordinary tests and with InfiniBand in `make infiniband`, and against `fabricapi/fake`. What
+came of an act it waits for in the status and the changes, as that may come after the answer. A scale of a line and a snapshot
+may be refused.

@@ -1,0 +1,551 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package fake is a second server of the API of package fabricapi, trivial on purpose: it keeps cables and power and carries
+// nothing over them. It is for the tests of a program that drives a run, and passes package fabrictest.
+//
+// It takes no token and serves no document of itself.
+package fake
+
+import (
+	"context"
+	jsonv1 "encoding/json" // which takes a time.Duration
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/clock"
+
+	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/fabricapi"
+	"github.com/sineferro/flightpath/internal/held"
+)
+
+// Network is the name of the one network, which takes the fault fabric.APIDown.
+const Network = "cables"
+
+// Config is what a Server is made of.
+type Config struct {
+	Cables [][2]string // the two ends of each, as 'enclosure/port'
+	Driven bool        // a parent sets the facts
+	// Strange has it be what a client must take all the same: what comes of an act is there only after a further read, no
+	// network is settled, answers have a member, an event and words that nobody knows, and a scale and a snapshot are refused.
+	Strange bool
+}
+
+// Server is an http.Handler, safe for concurrent use.
+type Server struct {
+	Config
+	mux *http.ServeMux
+	log *eventlog.Log[event]
+
+	mu      sync.Mutex
+	cables  *fabric.Cables
+	faults  []fabric.Fault
+	line    fabricapi.Line // its number is 0 until a parent sets one
+	number  uint64         // of the last facts
+	last    []byte         // their body
+	set     fabricapi.Set
+	held    chan struct{} // closed at the release, nil where there is no hold
+	pending []func()      // of a Strange one: what has not come to be yet
+	stirred chan struct{} // closed where that may have become more that can come
+}
+
+type event struct {
+	fabricapi.Event
+	Odd string `json:"shoeSize,omitempty"`
+}
+
+type refusal struct {
+	status   int
+	Reason   string `json:"reason"`
+	Expected uint64 `json:"expected,omitzero"`
+}
+
+func (r *refusal) Error() string { return r.Reason }
+
+func no(reason string) error { return &refusal{status: http.StatusConflict, Reason: reason} }
+
+var errBody = &refusal{status: http.StatusBadRequest, Reason: "bad-body"}
+
+// New is a server with all cables in and power everywhere.
+func New(c Config) (*Server, error) {
+	var links []fabric.Link
+	for _, of := range c.Cables {
+		links = append(links, fabric.Link{A: end(of[0]), B: end(of[1]), Up: true})
+	}
+	cables, err := fabric.NewCables(links)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{Config: c, mux: http.NewServeMux(), cables: cables, stirred: make(chan struct{}),
+		log: eventlog.New(10000, func(e *event, seq uint64) { e.Seq = seq })}
+	s.mux.HandleFunc("GET /v0/status", s.status)
+	s.mux.HandleFunc("GET /v0/changes", s.changes)
+	call(s, "facts/set", s.setFacts)
+	call(s, "facts/path", s.path)
+	call(s, "facts/feed", s.feed)
+	call(s, "clock/line", s.setLine)
+	call(s, "networks/fault", s.fault)
+	call(s, "networks/hold", s.hold)
+	call(s, "networks/release", s.release)
+	call(s, "snapshot", s.snapshot)
+	call(s, "restore", s.restore)
+	call(s, "restore/check", s.check)
+	return s, nil
+}
+
+// ServeHTTP is an http.Handler's.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+
+// call has an act answer at a path. Each is under s.mu.
+func call[In any](s *Server, path string, do func(context.Context, In) (any, error)) {
+	s.mux.HandleFunc("POST /v0/"+path, func(w http.ResponseWriter, r *http.Request) {
+		var in In
+		if b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20)); err != nil {
+			s.answer(w, nil, errBody)
+			return
+		} else if len(b) > 0 && json.Unmarshal(b, &in) != nil {
+			s.answer(w, nil, errBody)
+			return
+		}
+		s.mu.Lock()
+		out, err := do(r.Context(), in)
+		s.mu.Unlock()
+		s.answer(w, out, err)
+	})
+}
+
+func (s *Server) answer(w http.ResponseWriter, out any, err error) {
+	status := http.StatusOK
+	if of, is := errors.AsType[*refusal](err); is {
+		status, out = of.status, of
+	} else if err != nil {
+		status, out = http.StatusConflict, refusal{Reason: "invalid"}
+	} else if out == nil || reflect.ValueOf(out).IsZero() {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	b, err := json.Marshal(out, json.Deterministic(true))
+	if err != nil {
+		panic(err) // a type of this package or of fabricapi
+	}
+	if s.Strange {
+		b = append([]byte(`{"shoeSize":7,`), b[1:]...)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(jsontext.Value(b)) //nolint:errcheck // the client may have gone
+}
+
+// wait is until there is no hold. It requires s.mu, and has it again when it returns.
+func (s *Server) wait(ctx context.Context) error {
+	for s.held != nil && !s.Strange {
+		over := s.held
+		s.mu.Unlock()
+		select {
+		case <-over:
+		case <-ctx.Done():
+		}
+		s.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// do has what an act changes come to be: now, or for a Strange one after the next read. It requires s.mu.
+func (s *Server) do(change func()) {
+	if s.Strange {
+		s.pending = append(s.pending, change)
+		s.stir()
+		return
+	}
+	s.tell(change)
+}
+
+// stir has those that wait for changes let what is pending come. It requires s.mu.
+func (s *Server) stir() {
+	close(s.stirred)
+	s.stirred = make(chan struct{})
+}
+
+// come requires s.mu.
+func (s *Server) come() {
+	if s.held != nil {
+		return
+	}
+	for _, change := range s.pending {
+		s.tell(change)
+		s.log.Append(s.event("weather", "sky", "cloudy"))
+	}
+	s.pending = nil
+}
+
+func (s *Server) event(kind, key, value string) event {
+	e := event{Event: fabricapi.Event{At: s.now(), Kind: kind, Key: key, Value: value}}
+	if s.Strange {
+		e.Odd = "44"
+	}
+	return e
+}
+
+// tell makes a change, and appends what is another after it. It requires s.mu.
+func (s *Server) tell(change func()) {
+	was, faults := s.facts(), slices.Clone(s.faults)
+	change()
+	is := s.facts()
+	var all []event
+	add := func(kind, key, value string) { all = append(all, s.event(kind, key, value)) }
+	onOff := map[bool]string{true: "on", false: "off"}
+	for _, name := range slices.Sorted(maps.Keys(is.Feeds)) {
+		if on := is.Feeds[name].On; on != was.Feeds[name].On {
+			add("fact", "feed/"+name, onOff[on])
+		}
+	}
+	for i, l := range is.Links {
+		if out := is.Paths[l.A].Out; out != was.Paths[l.A].Out {
+			add("fact", "path/"+l.A, map[bool]string{true: "out", false: "in"}[out])
+		}
+		if old := was.Links[i]; l.Up != old.Up || l.To != old.To || l.Loss != old.Loss || l.Delay != old.Delay {
+			add("fact", "link/"+l.A, map[bool]string{true: "up", false: "down"}[l.Up])
+		}
+	}
+	for _, f := range []struct {
+		in, not []fabric.Fault
+		value   string
+	}{{faults, s.faults, "off"}, {s.faults, faults, "on"}} {
+		for _, one := range f.in {
+			if !slices.Contains(f.not, one) {
+				add("network-fault", Network+"/"+string(one.Kind), f.value)
+			}
+		}
+	}
+	s.log.Append(all...)
+}
+
+// now requires s.mu.
+func (s *Server) now() time.Time {
+	now := clock.Real().Now()
+	if s.line.Number == 0 {
+		return now.UTC()
+	}
+	return s.line.Site.Add(time.Duration(float64(now.Sub(s.line.Epoch)) * s.line.Scale)).UTC()
+}
+
+func (s *Server) scale() float64 {
+	if s.line.Number == 0 {
+		return 1
+	}
+	return s.line.Scale
+}
+
+// facts requires s.mu.
+func (s *Server) facts() fabricapi.Facts {
+	has, _ := s.cables.State()
+	in := s.cables.Save().Links
+	f := fabricapi.Facts{Paths: map[string]fabricapi.Path{}, Feeds: map[string]fabricapi.Feed{}}
+	for name, e := range has.Enclosures {
+		f.Feeds[name] = fabricapi.Feed{On: e.Powered}
+	}
+	for i, l := range has.Links {
+		is := fabricapi.Link{A: text(l.A), B: text(l.B), Path: text(l.A), Up: l.Up, Loss: l.Loss}
+		is.Delay.Duration = l.Delay
+		at := l.B
+		if l.Moved() {
+			is.To, at = text(l.To), l.To
+		}
+		if !in[i].Up {
+			is.Why = append(is.Why, fabricapi.Cause{Cause: "path-out"})
+		}
+		for _, name := range slices.Compact([]string{l.A.Enclosure, at.Enclosure}) {
+			if !has.Enclosures[name].Powered {
+				is.Why = append(is.Why, fabricapi.Cause{Enclosure: name, Cause: "no-power"})
+			}
+		}
+		f.Links, f.Paths[is.A] = append(f.Links, is), fabricapi.Path{Out: !in[i].Up}
+	}
+	return f
+}
+
+func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	has, _ := s.cables.State()
+	mode := "free"
+	if s.Driven {
+		mode = "driven"
+	}
+	network := fabricapi.Network{Kind: "fake", Phase: "up", Faults: append([]fabric.Fault{}, s.faults...)}
+	out := fabricapi.Status{Site: Network, Run: s.log.Run(), Scale: s.scale(), Mode: mode, StandIns: map[string][]string{},
+		State: fabricapi.State{Now: s.now(), Seq: s.log.Last(), Valid: true, Why: []string{}, Facts: s.facts(),
+			Enclosures: map[string]fabricapi.Enclosure{}, Networks: map[string]fabricapi.Network{}}}
+	for name, e := range has.Enclosures {
+		out.Enclosures[name] = fabricapi.Enclosure{Powered: e.Powered, Life: e.Run.Life}
+	}
+	if s.Strange {
+		out.Valid, out.Why = false, []string{"sunspots"}
+		network.Phase, network.Reason = "dreaming", "moonlight"
+	}
+	out.Networks[Network] = network
+	s.come() // which this answer has not yet
+	s.mu.Unlock()
+	s.answer(w, out, nil)
+}
+
+func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
+	after, err := strconv.ParseUint(r.URL.Query().Get("after"), 10, 64)
+	wait, err2 := time.ParseDuration(r.URL.Query().Get("wait"))
+	if err != nil || err2 != nil || wait < 0 || wait > time.Minute {
+		s.answer(w, nil, errBody)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), wait)
+	defer cancel()
+	for {
+		s.mu.Lock()
+		s.come()
+		stirred := s.stirred
+		s.mu.Unlock()
+		one, stop := context.WithCancel(ctx)
+		group, _ := held.New(one)
+		group.Go(func() {
+			select {
+			case <-stirred:
+				stop()
+			case <-one.Done():
+			}
+		})
+		c := s.log.Follow(one, after, 1000)
+		stop()
+		group.Wait()
+		if len(c.Events) > 0 || !c.Whole || ctx.Err() != nil {
+			s.answer(w, c, nil)
+			return
+		}
+	}
+}
+
+func (s *Server) setFacts(ctx context.Context, f fabricapi.SetFacts) (any, error) {
+	if !s.Driven {
+		return nil, no("free")
+	}
+	if err := s.wait(ctx); err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(f, json.Deterministic(true))
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case f.Number == s.number && f.Number > 0 && string(body) == string(s.last):
+		return s.set, nil
+	case f.Number != s.number+1:
+		return nil, &refusal{status: http.StatusConflict, Reason: "out-of-step", Expected: s.number + 1}
+	}
+	state := fabric.State{Enclosures: map[string]fabric.Enclosure{}}
+	var out []fabric.End
+	for _, l := range f.State.Links {
+		if l.Out {
+			out = append(out, end(l.A))
+		}
+		is := fabric.Link{A: end(l.A), B: end(l.B), Up: l.Up, Loss: l.Loss, Delay: l.Delay.Duration}
+		if l.To != "" {
+			is.To = end(l.To)
+		}
+		state.Links = append(state.Links, is)
+	}
+	for name, e := range f.State.Enclosures {
+		state.Enclosures[name] = fabric.Enclosure{Powered: e.Powered,
+			Run: fabric.Run{Incarnation: e.Incarnation, Life: e.Life, Hardware: e.Hardware}}
+	}
+	trial, err := s.trial()
+	if err == nil {
+		err = trial.Set(state, out...)
+	}
+	if err != nil {
+		return nil, no("other-site")
+	}
+	s.do(func() { s.cables.Set(state, out...) }) //nolint:errcheck // the trial took it
+	s.number, s.last = f.Number, body
+	s.set = fabricapi.Set{Number: f.Number, Settled: map[string]bool{Network: !s.Strange}}
+	return s.set, nil
+}
+
+// trial is another Cables of the same cables, to learn whether something is taken.
+func (s *Server) trial() (*fabric.Cables, error) {
+	links := s.cables.Save().Links
+	for i := range links {
+		links[i] = fabric.Link{A: links[i].A, B: links[i].B}
+	}
+	return fabric.NewCables(links)
+}
+
+type pathAct struct {
+	Path string `json:"path"`
+	Out  bool   `json:"out"`
+}
+
+func (s *Server) path(ctx context.Context, a pathAct) (any, error) {
+	return s.act(ctx, func(c *fabric.Cables) error { return c.Plug(end(a.Path), !a.Out) })
+}
+
+type feedAct struct {
+	Feed string `json:"feed"`
+	On   bool   `json:"on"`
+}
+
+func (s *Server) feed(ctx context.Context, a feedAct) (any, error) {
+	return s.act(ctx, func(c *fabric.Cables) error { return c.Power(a.Feed, a.On) })
+}
+
+// act is one on the cables of a free run.
+func (s *Server) act(ctx context.Context, change func(*fabric.Cables) error) (any, error) {
+	if s.Driven {
+		return nil, no("driven")
+	}
+	if err := s.wait(ctx); err != nil {
+		return nil, err
+	}
+	trial, err := s.trial()
+	if err == nil {
+		err = change(trial)
+	}
+	if err != nil {
+		return nil, no("invalid")
+	}
+	s.do(func() { change(s.cables) }) //nolint:errcheck // the trial took it
+	return nil, nil
+}
+
+func (s *Server) setLine(_ context.Context, l fabricapi.Line) (any, error) {
+	switch {
+	case !s.Driven:
+		return nil, no("free")
+	case l.Number <= s.line.Number:
+		return nil, &refusal{status: http.StatusConflict, Reason: "out-of-step", Expected: s.line.Number + 1}
+	case s.Strange && l.Scale != 1:
+		return nil, no("real-time")
+	}
+	s.line = l
+	return fabricapi.Clock{Now: s.now(), Scale: l.Scale}, nil
+}
+
+func (s *Server) fault(ctx context.Context, a fabricapi.FaultAct) (any, error) {
+	switch {
+	case a.Network != Network:
+		return nil, no("invalid")
+	case a.Kind != fabric.APIDown || a.Of != "":
+		return nil, no("no-fault")
+	}
+	if err := s.wait(ctx); err != nil {
+		return nil, err
+	}
+	s.do(func() {
+		s.faults = slices.DeleteFunc(s.faults, func(f fabric.Fault) bool { return f == a.Fault })
+		if a.On {
+			s.faults = append(s.faults, a.Fault)
+		}
+	})
+	return nil, nil
+}
+
+func (s *Server) hold(context.Context, struct{}) (any, error) {
+	if s.held == nil {
+		s.held = make(chan struct{})
+	}
+	return nil, nil
+}
+
+func (s *Server) release(context.Context, struct{}) (any, error) {
+	if s.held != nil {
+		close(s.held)
+		s.held = nil
+		s.stir()
+	}
+	return nil, nil
+}
+
+type kept struct {
+	Cables fabric.Saved
+	Faults []fabric.Fault
+}
+
+type from struct {
+	Snapshot []byte `json:"snapshot"`
+}
+
+func (s *Server) snapshot(context.Context, struct{}) (any, error) {
+	if s.Strange {
+		return nil, no("no-memory")
+	}
+	b, err := jsonv1.Marshal(kept{s.cables.Save(), s.faults})
+	if err != nil {
+		return nil, err
+	}
+	return fabricapi.Snapshot{Clock: fabricapi.Clock{Now: s.now(), Scale: s.scale()},
+		Taken: fabricapi.Taken{At: s.now(), Seq: s.log.Last(), Doubts: []string{}}, Snapshot: b}, nil
+}
+
+// read refuses what restore would.
+func (s *Server) read(b []byte) (k kept, err error) {
+	if s.Strange {
+		return k, no("no-memory")
+	}
+	if jsonv1.Unmarshal(b, &k) != nil {
+		return k, no("not-snapshot")
+	}
+	trial, err := s.trial()
+	if err == nil {
+		err = trial.Restore(k.Cables)
+	}
+	if err != nil {
+		return k, no("other-site")
+	}
+	return k, nil
+}
+
+func (s *Server) check(_ context.Context, f from) (any, error) {
+	if _, err := s.read(f.Snapshot); err != nil {
+		return nil, err
+	}
+	return s.doubted(), nil
+}
+
+func (s *Server) restore(ctx context.Context, f from) (any, error) {
+	if err := s.wait(ctx); err != nil {
+		return nil, err
+	}
+	k, err := s.read(f.Snapshot)
+	if err != nil {
+		return nil, err
+	}
+	s.tell(func() {
+		if !s.Driven {
+			s.cables.Restore(k.Cables) //nolint:errcheck // read has seen it
+		}
+		s.faults = k.Faults
+		s.log.Append(s.event("restored", "", ""))
+	})
+	return s.doubted(), nil
+}
+
+func (s *Server) doubted() fabricapi.Doubted {
+	return fabricapi.Doubted{Clock: fabricapi.Clock{Now: s.now(), Scale: s.scale()}, Doubts: []string{}}
+}
+
+func text(e fabric.End) string { return e.Enclosure + "/" + e.Port }
+
+func end(of string) fabric.End {
+	enclosure, port, _ := strings.Cut(of, "/")
+	return fabric.End{Enclosure: enclosure, Port: port}
+}

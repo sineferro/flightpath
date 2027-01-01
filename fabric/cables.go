@@ -87,8 +87,9 @@ func (c *Cables) Power(enclosure string, on bool) error {
 }
 
 // Set has it all be as a state of the same cables and enclosures says, with the lives of that. Up of a link there is whether
-// it is in and powered, so a cable of an end without power counts as in.
-func (c *Cables) Set(s State) error {
+// it is in and powered, so a cable of an end without power counts as in, but for those that out names by either end, which are
+// out whatever Up says.
+func (c *Cables) Set(s State, out ...End) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(s.Links) != len(c.links) || len(s.Enclosures) != len(c.power) {
@@ -119,6 +120,7 @@ func (c *Cables) Set(s State) error {
 			}
 			l.Up = l.Up || !of.Powered
 		}
+		l.Up = l.Up && !slices.Contains(out, l.A) && !slices.Contains(out, l.B)
 		links[i] = l
 	}
 	if err := c.check(links); err != nil {

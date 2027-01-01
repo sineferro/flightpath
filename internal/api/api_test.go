@@ -139,3 +139,30 @@ func TestRefusals(t *testing.T) {
 		t.Errorf("an act that did not wait: %d %s", code, body)
 	}
 }
+
+// A state has so many cables at most, and a snapshot that goes with a call so many bytes of a body.
+func TestTheCaps(t *testing.T) {
+	call := served(t)
+	facts := func(links int) string {
+		all := strings.Repeat(`{"a":"","b":"","up":true},`, links)
+		return `{"number":1,"state":{"links":[` + strings.TrimSuffix(all, ",") + `],"enclosures":{}}}`
+	}
+	snapshot := func(size int) string {
+		body := `{"snapshot":"` + strings.Repeat("A", (size-16)/4*4) + `"}`
+		return body + strings.Repeat(" ", size-len(body))
+	}
+	for _, c := range []struct {
+		what, path, body string
+		code             int
+		reason           string
+	}{
+		{"131072 cables", "/v0/facts/set", facts(131072), 409, "free"},
+		{"131073 cables", "/v0/facts/set", facts(131073), 400, "bad-body"},
+		{"64 MiB of a snapshot", "/v0/restore/check", snapshot(64 << 20), 400, "not-snapshot"},
+		{"a byte more", "/v0/restore/check", snapshot(64<<20 + 1), 413, "too-large"},
+	} {
+		if code, body := call(right, "POST", c.path, c.body); code != c.code || !strings.Contains(body, `"`+c.reason+`"`) {
+			t.Errorf("%s: %d %.200s, want %d %s", c.what, code, body, c.code, c.reason)
+		}
+	}
+}

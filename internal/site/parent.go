@@ -113,12 +113,12 @@ func (s *Site) SetFacts(f fabricapi.SetFacts) (fabricapi.Set, error) {
 	case f.Number != p.last+1:
 		return fabricapi.Set{}, OutOfStep{p.last + 1}
 	}
-	state, err := s.stateOf(f.State)
+	state, out, err := s.stateOf(f.State)
 	if err != nil {
 		return fabricapi.Set{}, err
 	}
 	defer s.store(false)
-	if err := s.apply(state, f.State.BMCs); err != nil {
+	if err := s.apply(state, out, f.State.BMCs); err != nil {
 		return fabricapi.Set{}, err
 	}
 	p.hear()
@@ -133,7 +133,7 @@ func (s *Site) SetFacts(f fabricapi.SetFacts) (fabricapi.Set, error) {
 }
 
 // apply has the BMCs be there before a network sees the run that they are of.
-func (s *Site) apply(state fabric.State, bmcs map[string]fabricapi.BMC) error {
+func (s *Site) apply(state fabric.State, out []fabric.End, bmcs map[string]fabricapi.BMC) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
@@ -142,7 +142,7 @@ func (s *Site) apply(state fabric.State, bmcs map[string]fabricapi.BMC) error {
 	was := p.bmcs
 	p.bmcs = bmcs
 	p.mu.Unlock()
-	if err := s.Cables.Set(state); err != nil {
+	if err := s.Cables.Set(state, out...); err != nil {
 		p.mu.Lock()
 		p.bmcs = was
 		p.mu.Unlock()
@@ -155,25 +155,28 @@ func (s *Site) apply(state fabric.State, bmcs map[string]fabricapi.BMC) error {
 	return nil
 }
 
-func (s *Site) stateOf(of fabricapi.State) (fabric.State, error) {
-	state := fabric.State{Links: make([]fabric.Link, len(of.Links)), Enclosures: map[string]fabric.Enclosure{}}
+func (s *Site) stateOf(of fabricapi.FactsState) (state fabric.State, out []fabric.End, err error) {
+	state = fabric.State{Links: make([]fabric.Link, len(of.Links)), Enclosures: map[string]fabric.Enclosure{}}
 	for i, l := range of.Links {
 		is := fabric.Link{A: end(l.A), B: end(l.B), Up: l.Up, Loss: l.Loss, Delay: l.Delay.Duration}
 		if l.To != "" {
 			if is.To = end(l.To); !s.HasPort(is.To) {
-				return state, ErrUnknown
+				return state, nil, ErrUnknown
 			}
 		}
 		if is.Delay < 0 || is.Delay > maxDelay {
-			return state, fabric.ErrQuality
+			return state, nil, fabric.ErrQuality
 		}
 		state.Links[i] = is
+		if l.Out {
+			out = append(out, is.A)
+		}
 	}
 	for name, e := range of.Enclosures {
 		state.Enclosures[name] = fabric.Enclosure{Powered: e.Powered,
 			Run: fabric.Run{Incarnation: e.Incarnation, Life: e.Life, Hardware: e.Hardware}}
 	}
-	return state, nil
+	return state, out, nil
 }
 
 func (s *Site) settled(n Member) bool {

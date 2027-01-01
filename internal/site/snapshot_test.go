@@ -115,7 +115,7 @@ func TestASnapshotAfterAnActThatWasUnderWay(t *testing.T) {
 // Whatever is wrong in a file is found before anything becomes as it says.
 func TestASnapshotThatIsWrongInOnePlace(t *testing.T) {
 	try(t, func(l *lab) {
-		if _, _, err := l.Do(time.Time{}, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, true}}); err != nil {
+		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, true)); err != nil {
 			l.Fatal(err)
 		}
 		l.engine.end <- errors.New("broken")
@@ -123,7 +123,7 @@ func TestASnapshotThatIsWrongInOnePlace(t *testing.T) {
 		if err := l.Start("n"); err != nil {
 			l.Fatal(err)
 		}
-		if _, _, err := l.Do(time.Time{}, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, true}}); err != nil {
+		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, true)); err != nil {
 			l.Fatal(err)
 		}
 		l.in(time.Hour, out("a/1", true))

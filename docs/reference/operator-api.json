@@ -486,6 +486,73 @@
         ],
         "type": "object"
       },
+      "FactsEnclosure": {
+        "properties": {
+          "hardware": {
+            "description": "How often it may have become other hardware.",
+            "type": "integer"
+          },
+          "incarnation": {
+            "description": "Which node simulates it. Another is another run of it.",
+            "type": "integer"
+          },
+          "life": {
+            "description": "How often it has got power.",
+            "type": "integer"
+          },
+          "powered": {
+            "description": "Whether it has power at its ports.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "powered"
+        ],
+        "type": "object"
+      },
+      "FactsLink": {
+        "properties": {
+          "a": {
+            "description": "One end.",
+            "type": "string"
+          },
+          "b": {
+            "description": "The other end.",
+            "type": "string"
+          },
+          "delay": {
+            "description": "How long a frame takes, each way.",
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
+            "type": "string"
+          },
+          "loss": {
+            "description": "The part of what goes over it that is lost, each way.",
+            "type": "number"
+          },
+          "out": {
+            "description": "Whether it is pulled, whatever `up` says.",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "The port that the plug of `b` is in, where that is another.",
+            "type": "string"
+          },
+          "up": {
+            "description": "Whether it is in and both its ends have power.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "up"
+        ],
+        "type": "object"
+      },
       "FactsState": {
         "properties": {
           "bmcs": {
@@ -497,7 +564,7 @@
           },
           "enclosures": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/SetEnclosure"
+              "$ref": "#/components/schemas/FactsEnclosure"
             },
             "description": "Every enclosure that a cable is meant for.",
             "type": "object"
@@ -505,7 +572,7 @@
           "links": {
             "description": "Every cable of the files, each once.",
             "items": {
-              "$ref": "#/components/schemas/SetLink"
+              "$ref": "#/components/schemas/FactsLink"
             },
             "maxItems": 131072,
             "type": "array"
@@ -1019,30 +1086,6 @@
         ],
         "type": "object"
       },
-      "SetEnclosure": {
-        "properties": {
-          "hardware": {
-            "description": "How often it may have become other hardware.",
-            "type": "integer"
-          },
-          "incarnation": {
-            "description": "Which node simulates it. Another is another run of it.",
-            "type": "integer"
-          },
-          "life": {
-            "description": "How often it has got power.",
-            "type": "integer"
-          },
-          "powered": {
-            "description": "Whether it has power at its ports.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "powered"
-        ],
-        "type": "object"
-      },
       "SetFacts": {
         "additionalProperties": false,
         "properties": {
@@ -1059,45 +1102,6 @@
         "required": [
           "number",
           "state"
-        ],
-        "type": "object"
-      },
-      "SetLink": {
-        "properties": {
-          "a": {
-            "description": "One end.",
-            "type": "string"
-          },
-          "b": {
-            "description": "The other end.",
-            "type": "string"
-          },
-          "delay": {
-            "description": "How long a frame takes, each way.",
-            "examples": [
-              "30s"
-            ],
-            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
-            "patternDescription": "a length of time, such as 30s",
-            "type": "string"
-          },
-          "loss": {
-            "description": "The part of what goes over it that is lost, each way.",
-            "type": "number"
-          },
-          "to": {
-            "description": "The port that the plug of `b` is in, where that is another.",
-            "type": "string"
-          },
-          "up": {
-            "description": "Whether it is in and both its ends have power.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "a",
-          "b",
-          "up"
         ],
         "type": "object"
       },

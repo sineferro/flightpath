@@ -273,7 +273,7 @@ func TestAnActIsInTheScheduleUntilItIsOver(t *testing.T) {
 func TestAnActThatTheEndCutsShortStaysInTheSchedule(t *testing.T) {
 	try(t, func(l *lab) {
 		l.engine.silent = true
-		id := l.in(time.Second, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, true}})
+		id := l.in(time.Second, faultOf(fabric.APIDown, true))
 		l.advance(time.Second)
 		l.group.End()
 		synctest.Wait()
@@ -401,8 +401,9 @@ func TestWhyALinkIsDown(t *testing.T) {
 			}
 		}
 		is := l.State().Facts
-		want := []Link{{A: "a/1", B: "s/1", Path: "a/1", To: "s/3", Why: []Cause{{Cause: PathOut}, {"s", NoPower}}},
-			{A: "b/1", B: "s/2", Path: "b/1", Why: []Cause{{"b", NoPower}, {"s", NoPower}}}}
+		want := []Link{{A: "a/1", B: "s/1", Path: "a/1", To: "s/3", Why: []Cause{{Cause: PathOut},
+			{Enclosure: "s", Cause: NoPower}}},
+			{A: "b/1", B: "s/2", Path: "b/1", Why: []Cause{{Enclosure: "b", Cause: NoPower}, {Enclosure: "s", Cause: NoPower}}}}
 		if !reflect.DeepEqual(is.Links, want) || !is.Paths["a/1"].Out || is.Paths["b/1"].Out || is.Feeds["b"].On ||
 			!is.Feeds["a"].On {
 			l.Errorf("%+v", is)
@@ -493,7 +494,7 @@ func TestTrouble(t *testing.T) {
 func TestANetworkThatDoesNotAnswer(t *testing.T) {
 	try(t, func(l *lab) {
 		l.engine.silent = true
-		a := Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.SwitchStop, Of: "s"}, true}}
+		a := Act{Fault: &FaultAct{Network: "n", Fault: fabric.Fault{Kind: fabric.SwitchStop, Of: "s"}, On: true}}
 		if _, _, err := l.Do(time.Time{}, a); err != ErrNoAnswer {
 			l.Error(err)
 		}
@@ -609,14 +610,14 @@ func TestOldEventsAreDropped(t *testing.T) {
 
 func TestARestoreThatIsHalfDone(t *testing.T) {
 	try(t, func(l *lab) {
-		if _, _, err := l.Do(time.Time{}, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, true}}); err != nil {
+		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, true)); err != nil {
 			l.Fatal(err)
 		}
 		file := filepath.Join(l.TempDir(), "s")
 		if _, err := l.Snapshot(file); err != nil {
 			l.Fatal(err)
 		}
-		if _, _, err := l.Do(time.Time{}, Act{Fault: &FaultAct{"n", fabric.Fault{Kind: fabric.APIDown}, false}}); err != nil {
+		if _, _, err := l.Do(time.Time{}, faultOf(fabric.APIDown, false)); err != nil {
 			l.Fatal(err)
 		}
 		before := l.State().Seq
@@ -692,7 +693,8 @@ func TestPeriod(t *testing.T) {
 			}
 			return of, nil
 		}
-		want := Period{2, fabric.NotKept, .3, []string{"late"}, []string{"a/1"}, []Carried{{"a/1", "s/1", 1, 2, 3, .4, .5, 6}}}
+		want := Period{Seconds: 2, Verdict: fabric.NotKept, Spoiled: .3, Because: []string{"late"}, CannotWait: []string{"a/1"},
+			Cables: []Carried{{From: "a/1", To: "s/1", Limit: 1, Bytes: 2, Packets: 3, Share: .4, Waited: .5, Lost: 6}}}
 		if got, err := l.Period("n"); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("it is %+v, %v", got, err)
 		}
@@ -701,4 +703,8 @@ func TestPeriod(t *testing.T) {
 			t.Errorf("of one that is down it is %+v, %v", got, err)
 		}
 	})
+}
+
+func faultOf(kind fabric.Kind, on bool) Act {
+	return Act{Fault: &FaultAct{Network: "n", Fault: fabric.Fault{Kind: kind}, On: on}}
 }

@@ -10,13 +10,13 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/libhootl/files/bounded"
 	"github.com/sineferro/libhootl/files/sealed"
 
 	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/network"
 )
 
@@ -86,13 +86,6 @@ func heldOf(all []savedCable, power map[string]bool) fabric.Saved {
 	return h
 }
 
-// Taken is what a snapshot is of.
-type Taken struct {
-	At     time.Time `json:"at" doc:"The instant that the snapshot is of."`
-	Seq    uint64    `json:"seq" doc:"The number of the newest event that is in it."`
-	Doubts []string  `json:"doubts" doc:"Why the run of the snapshot was not valid, as 'why' of the status."`
-}
-
 // Snapshot writes all that the site has to a new file, as it is at one instant. An act or a change of partitions meanwhile waits
 // for its end. ErrNoFile is before anything was done.
 func (s *Site) Snapshot(file string) (Taken, error) {
@@ -157,7 +150,7 @@ func (s *Site) saved() (*snapshot, Taken, error) {
 	for _, w := range s.waiting {
 		snap.Waiting = append(snap.Waiting, left{w.ID, duration.Of(max(0, w.At.Sub(now))), w.Act})
 	}
-	return snap, Taken{now, s.log.Last(), snap.Doubts}, nil
+	return snap, Taken{At: now, Seq: s.log.Last(), Doubts: snap.Doubts}, nil
 }
 
 // Restore has all be as in a snapshot, and gives why the run of that was not valid, which holds for this one from now on. The
@@ -330,3 +323,8 @@ func (s *Site) unlessDown(do func(context.Context, fabric.Fault) error, f fabric
 	}
 	return nil
 }
+
+// As the API has them.
+type (
+	Taken = fabricapi.Taken
+)

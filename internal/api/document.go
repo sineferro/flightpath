@@ -59,9 +59,7 @@ var names = map[reflect.Type]string{
 	reflect.TypeFor[refusal]():                      "Reason",
 	reflect.TypeFor[eventlog.Changes[site.Event]](): "Changes",
 	reflect.TypeFor[trust]():                        "Validity",
-	reflect.TypeFor[fabricapi.State]():              "FactsState",
-	reflect.TypeFor[fabricapi.Link]():               "SetLink",
-	reflect.TypeFor[fabricapi.Enclosure]():          "SetEnclosure",
+	reflect.TypeFor[fabricapi.Snapshot]():           "Taken",
 }
 
 func texts[T ~string](all []T) (words []string) {

@@ -26,6 +26,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/internal/standin"
 	"github.com/sineferro/libhootl/net/iblink"
 
@@ -772,4 +774,12 @@ func isActive(t *testing.T, card net.Conn, guid uint64) {
 		copy(data, has)
 		card.Write(iblink.Management(iblink.Permissive, iblink.Permissive, 0, mad, guid))
 	}
+}
+
+func TestInfinibandSuite(t *testing.T) {
+	programs := ibPrograms(t)
+	suite(t, func(t *testing.T) *driven {
+		return one(t, "infiniband", "ib", twoRails, "--ibsim", programs["IBSIM"], "--umad2sim", programs["UMAD2SIM"],
+			"--opensm", programs["OPENSM"])
+	}, fabricapi.FaultAct{Network: "ib", Fault: fabric.Fault{Kind: fabric.ManagerCrash}})
 }
