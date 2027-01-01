@@ -164,7 +164,7 @@ func (s *Site) factsOf(of fabricapi.FactsState) ([]fabric.Link, map[string]fabri
 	for i, l := range of.Links {
 		is := fabric.Link{A: end(l.A), B: end(l.B), Up: !l.Out, Loss: l.Loss, Delay: l.Delay.Duration}
 		if l.To != "" {
-			if is.To = end(l.To); !s.HasPort(is.To) {
+			if is.To = end(l.To); !s.HasPort(is.A, is.To) {
 				return nil, nil, ErrUnknown
 			}
 		}

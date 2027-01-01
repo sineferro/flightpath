@@ -47,39 +47,42 @@ func (f *Fabric) read(e fabric.End, w *wire) {
 			return
 		}
 		if l := f.now.Load().lines[e]; l != nil && n >= header && n <= maxFrame {
-			f.cross(l, slices.Clone(b[:n]), nil)
+			f.cross(l, slices.Clone(b[:n]), trip{})
 		}
 	}
 }
 
 // cross takes a frame over a line, on its way to an edge if that is known. Nobody changes a frame once it was read.
-func (f *Fabric) cross(l *line, frame []byte, to *line) {
+func (f *Fabric) cross(l *line, frame []byte, on trip) {
 	w := l.fault.Load()
 	switch {
 	case w == nil:
-		f.arrive(l, frame, to)
+		f.arrive(l, frame, on)
 	case w.loses():
 	case w.delay == 0:
-		f.arrive(l, frame, to)
+		f.arrive(l, frame, on)
 	default:
+		on.copies = nil // what is gathered will have left by then
 		select {
-		case w.late <- late{time.After(w.delay), frame, to}:
+		case w.late <- late{time.After(w.delay), frame, on}:
 		default:
 		}
 	}
 }
 
-func (f *Fabric) arrive(l *line, frame []byte, to *line) {
+func (f *Fabric) arrive(l *line, frame []byte, on trip) {
 	t := f.now.Load()
 	switch {
 	case t.lines[l.from] != l: // the cable is out by now
 	case l.host != nil:
 		l.host.send(frame)
+	case l.trunk != nil:
+		l.trunk.send(f.Split, l, frame, on)
 	case linkLocal(frame):
 		f.hear(l, frame)
 	case f.stands(l.to.Enclosure):
-	case to != nil:
-		f.carry(t, l.to.Enclosure, frame, to)
+	case on.to != nil:
+		f.carry(t, l.to.Enclosure, frame, on)
 	default:
 		f.enter(t, l, frame)
 	}
@@ -91,9 +94,9 @@ func (f *Fabric) stands(name string) bool {
 }
 
 // enter is a frame that comes into the fabric from a host. One copy for each edge is made here and nowhere else, so nothing is
-// passed on twice, whatever loops the cables make.
+// passed on twice, whatever loops the cables make. In a pod one more goes up, and the spine makes the rest.
 func (f *Fabric) enter(t *topology, l *line, frame []byte) {
-	from := t.lines[l.to]
+	from, at := t.lines[l.to], l.to.Enclosure
 	if frame[6]&1 != 0 {
 		return // no station has a group's address
 	}
@@ -102,7 +105,7 @@ func (f *Fabric) enter(t *topology, l *line, frame []byte) {
 	}
 	if to := f.find([6]byte(frame), [6]byte(frame[6:]), from); to != nil {
 		if to != from {
-			f.carry(t, l.to.Enclosure, frame, to)
+			f.carry(t, at, frame, trip{to: to, from: at})
 		}
 		return
 	}
@@ -111,10 +114,24 @@ func (f *Fabric) enter(t *topology, l *line, frame []byte) {
 	}
 	for _, to := range t.edges {
 		if to != from {
-			f.carry(t, l.to.Enclosure, frame, to)
+			f.carry(t, at, frame, trip{to: to, from: at, down: true})
 		}
 	}
+	switch {
+	case f.Split == nil:
+	case f.Split.part != fabric.Spine:
+		f.carry(t, at, frame, trip{to: anySpine, from: at})
+	default:
+		gathered := copies{}
+		for _, to := range *f.edges.Load() {
+			f.carry(t, at, frame, trip{to: to, from: at, all: true, copies: gathered})
+		}
+		f.Split.flush(gathered, at, true, frame)
+	}
 }
+
+// anySpine stands for the nearest switch of the spine.
+var anySpine = &line{away: true}
 
 // within says whether an address is a host's of the site. Some bridges outside send a frame back where it came from, and with it
 // the host would seem to have moved there.
@@ -125,22 +142,35 @@ func (f *Fabric) within(address [6]byte, uplink *line) bool {
 	return at != nil && at != uplink
 }
 
-func (f *Fabric) carry(t *topology, at string, frame []byte, to *line) {
-	if l := t.way(at, to, frame); l != nil {
-		f.cross(l, frame, to)
+func (f *Fabric) carry(t *topology, at string, frame []byte, on trip) {
+	if l := t.way(at, on, frame); l != nil {
+		f.cross(l, frame, on)
 	}
 }
 
 // find learns where src is, and gives where dst is, nil where that is not known.
 func (f *Fabric) find(dst, src [6]byte, from *line) *line {
+	to := f.where(dst)
+	f.know(src, from)
+	return to
+}
+
+// where is the line to an address, nil where that is not known.
+func (f *Fabric) where(address [6]byte) *line {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.stations[address].at
+}
+
+// know has an address be where a frame of it came from.
+func (f *Fabric) know(src [6]byte, from *line) {
 	now := f.seconds.Load()
 	f.mu.RLock()
-	was, to := f.stations[src], f.stations[dst].at
+	was := f.stations[src]
 	f.mu.RUnlock()
 	if was.at != from || was.seen != now {
 		f.learn(src, station{from, now})
 	}
-	return to
 }
 
 func (f *Fabric) learn(address [6]byte, s station) {
@@ -151,7 +181,7 @@ func (f *Fabric) learn(address [6]byte, s station) {
 			was.stations--
 			delete(f.stations, address)
 		}
-		if s.at.stations == maxStations {
+		if s.at.stations == s.at.most {
 			return
 		}
 		s.at.stations++
@@ -173,7 +203,7 @@ type fault struct {
 type late struct {
 	due   <-chan time.Time
 	frame []byte
-	to    *line
+	on    trip
 }
 
 // hash is the same in every run.
@@ -217,7 +247,7 @@ func (f *Fabric) impair(l *line, loss float64, delay time.Duration) {
 			case x := <-w.late:
 				select {
 				case <-x.due:
-					f.arrive(l, x.frame, x.to)
+					f.arrive(l, x.frame, x.on)
 				case <-w.over:
 					return
 				}

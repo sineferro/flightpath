@@ -96,6 +96,8 @@ its file does not name: its log says so once, and nothing goes over it there. Th
 down by `other-port`, with `to` for where the plug is. They do so too for a plug that is moved within an InfiniBand or an NVLink,
 which do not follow it. Moved back, it is as before.
 
+The file can name `pods` too, by which `--part` runs [one part of a large Ethernet](split.md) in a process.
+
 Hosts of two NVLink domains are different hosts, and need different names, as `tray-{9..16}` for the second.
 
 Addresses that nobody says are free ones: sockets in the directory of each network, and the ports of UFM and NMX-C that the

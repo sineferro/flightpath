@@ -64,6 +64,13 @@ figure is given as two bounds, or is an error that says it is too large.
 | Switches' ports of `--remote`: a datagram, a name, frames in parts of one port | 1232 bytes, 512 bytes, 16 | `tunnel.MaxSize`, `MaxName`, `slots` | Dropped. An older frame in parts gives way to a newer one |
 | Silence of the program at such a port | 6 s | `ethernet.silence` | Another may take the port |
 | Programs that lost such a port, for each port, and refused names that the log has | 64, 1024 | `ethernet.maxLost`, `maxRefused` | The first are forgotten all at once. More names are not logged |
+| Silence of another part of a split network, before its trunks have no carrier | 4 s, and it is looked at each second | `ethernet.trunkSilence` | They are down until it is heard again |
+| Frames that wait for another part, and as many of it. A frame for all takes one place for each part, and one more for each delayed trunk or each datagram that its list of switches fills | 4096 | `ethernet.trunkWaiting` | More are lost |
+| Places beside those for what parts say of their trunks | 64 | `ethernet.trunkStates` | More are lost, and said again in a second |
+| Frames a second of a pod that the spine spreads to all | 1000 for each of its hosts' ports and an uplink | `ethernet.maxFlooded` | More are lost |
+| A network that is split | 76936 switches and cables between them, together, as what a part says of them has to fit a frame of the tunnel: `tunnel.MaxFrame` | | Refused |
+| Addresses behind a switch of another part | 1024 for each of its hosts' cables | `ethernet.maxStations` | Frames for the others go to all ports |
+| Earlier runs of flightpath that a port or a pod remembers | 8 | `ethernet.maxPast` | The first is forgotten |
 | Addresses that are known at a port | 1024, each for 300 s | `ethernet.maxStations`, `ethernet.stationLife` | Frames for the others go to all ports |
 
 ## InfiniBand

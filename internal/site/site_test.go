@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/clock/duration"
 
 	"github.com/sineferro/flightpath/fabric"
@@ -131,7 +132,8 @@ func try(t *testing.T, test func(*lab)) {
 		}
 		synctest.Wait()
 		ctx, cancel := context.WithCancel(t.Context())
-		l.Site = New(ctx, Config{Cables: cables, Clock: l.clock, HasPort: func(e fabric.End) bool { return e.Enclosure == "s" },
+		l.Site = New(ctx, Config{Cables: cables, Clock: l.clock,
+			HasPort: func(_, e fabric.End) bool { return e.Enclosure == "s" },
 			Networks: []Member{{Name: "n", Kind: Ethernet, Network: n, At: func() At { return At{} },
 				Settle: func(ctx context.Context) error {
 					if l.stuck {
@@ -295,7 +297,8 @@ func TestSchedule(t *testing.T) {
 				l.Fatal(id)
 			}
 		}
-		want := []Entry{{ID: 1, Act: "facts-path", Body: &PathAct{"a/1", true}, Due: now.Add(time.Hour)}, {ID: 2, Act: "facts-link", Body: &link, Due: now.Add(2 * time.Hour)},
+		want := []Entry{{ID: 1, Act: "facts-path", Body: &PathAct{"a/1", true}, Due: now.Add(time.Hour)},
+			{ID: 2, Act: "facts-link", Body: &link, Due: now.Add(2 * time.Hour)},
 			{ID: 3, Act: "facts-feed", Body: &feed, Due: now.Add(3 * time.Hour)},
 			{ID: 4, Act: "networks-fault", Body: &fault, Due: now.Add(4 * time.Hour)}}
 		if at, got := l.Schedule(); !at.Equal(now) || !reflect.DeepEqual(got, want) {
@@ -662,6 +665,43 @@ func TestDoubtsAreSaved(t *testing.T) {
 		}
 		if s := l.State(); !slices.Equal(s.Why, []string{NetworkFailed}) {
 			l.Error(s.Why)
+		}
+	})
+}
+
+// A cable whose other end another program has is in here, and has no carrier if that says so. Each reason is told.
+func TestALinkWithoutACarrier(t *testing.T) {
+	try(t, func(l *lab) {
+		at := l.State()
+		a := at.Facts.Links[0].A
+		for _, c := range []struct {
+			cut map[fabric.End]string
+			why []Cause
+		}{
+			{map[fabric.End]string{end(a): "no link"}, []Cause{{Cause: NoCarrier, Value: "no link"}}},
+			{map[fabric.End]string{end(a): "silent"}, []Cause{{Cause: NoCarrier, Value: "silent"}}},
+			{nil, nil},
+		} {
+			l.engine.Cut(c.cut)
+			synctest.Wait()
+			changes, err := l.Changes(t.Context(), eventlog.Query{After: at.Seq, Max: 10})
+			if err != nil || len(changes.Events) != 1 {
+				t.Fatalf("%v: %+v, %v", c.cut, changes.Events, err)
+			}
+			at = l.State()
+			is, e := at.Facts.Links[0], changes.Events[0]
+			if is.Up != (c.cut == nil) || !slices.Equal(is.Why, c.why) || at.Facts.Paths[a].Out {
+				t.Errorf("%v: %+v", c.cut, is)
+			}
+			if e.Key != "link/"+a || (e.Value == "up") != is.Up || e.Carrier != c.cut[end(a)] {
+				t.Errorf("%v: %+v", c.cut, e)
+			}
+		}
+		l.engine.Cut(map[fabric.End]string{end(a): "silent"})
+		l.engine.end <- errors.New("broken")
+		synctest.Wait()
+		if is := l.State().Facts.Links[0]; len(is.Why) != 0 {
+			t.Errorf("of a network that failed: %+v", is)
 		}
 	})
 }

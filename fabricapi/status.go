@@ -18,6 +18,7 @@ type Status struct {
 	Scale float64 `json:"scale" doc:"How fast the time goes against real time, which is 1 in a run that is free."`
 	State
 	Mode     string              `json:"mode" doc:"'driven' where a parent sets the facts, else 'free'." enum:"free,driven"`
+	Part     string              `json:"part,omitempty" doc:"The part that this is of networks split by pod: a pod, or 'spine'."`
 	StandIns map[string][]string `json:"standIns" doc:"What is assumed of each kind of network, in fixed words."`
 }
 
@@ -73,6 +74,7 @@ type Link struct {
 type Cause struct {
 	Enclosure string `json:"enclosure,omitempty" doc:"The enclosure at whose end it is. Without one it is between the two."`
 	Cause     string `json:"cause" doc:"What it is."`
+	Value     string `json:"value,omitempty" doc:"Of no-carrier: what is known of the other end, which another program has."`
 }
 
 // Enclosure is a host or a switch.
@@ -151,8 +153,10 @@ type Event struct {
 	To    string            `json:"to,omitzero" doc:"Of a link: the port that its plug is in, where that is not 'b'."`
 	Loss  float64           `json:"loss,omitzero" doc:"Of a link: the part of the frames that is lost, each way."`
 	Delay duration.Duration `json:"delay,omitzero" doc:"Of a link: how long a frame takes, each way."`
-	Error string            `json:"error,omitempty" doc:"What went wrong, for people. It is no fixed text."`
-	ActID int               `json:"actId,omitzero" doc:"The number of the act that made it, where that had to wait."`
+	// Carrier is the value of the cause no-carrier.
+	Carrier string `json:"carrier,omitzero" doc:"Of a link that is down by no-carrier: the value of that cause."`
+	Error   string `json:"error,omitempty" doc:"What went wrong, for people. It is no fixed text."`
+	ActID   int    `json:"actId,omitzero" doc:"The number of the act that made it, where that had to wait."`
 }
 
 // FaultAct makes a fault in a network, or mends it.

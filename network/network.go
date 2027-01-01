@@ -66,6 +66,9 @@ type Status struct {
 	Trouble error
 	// Faults are those that were made and not mended.
 	Faults []fabric.Fault
+	// Cut is why cables have no carrier that are in and powered as the site has it, by an end of each. Something that is not of
+	// the site has the other end.
+	Cut map[fabric.End]string
 }
 
 // After is the status as somebody has it who tells of a network by its changes and had was before, and whether a failure is to be
@@ -139,6 +142,15 @@ func (r Report) Trouble(err error) {
 	r.n.set(func(s *Status) {
 		if s.Phase != Failed {
 			s.Trouble = err
+		}
+	})
+}
+
+// Cut is all cables without a carrier, as Status has them.
+func (r Report) Cut(all map[fabric.End]string) {
+	r.n.set(func(s *Status) {
+		if s.Phase != Failed {
+			s.Cut = all
 		}
 	})
 }
@@ -380,7 +392,7 @@ func (n *Network) failed(err error) {
 	n.run = nil
 	clear(n.faults)
 	n.become(func(s *Status) {
-		s.Trouble, s.Faults = nil, nil
+		s.Trouble, s.Faults, s.Cut = nil, nil, nil
 		if err != nil && s.Phase != Failed {
 			s.Reason = Ended
 			if errors.Is(err, ErrPanic) {

@@ -3,6 +3,7 @@
 package site
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ const (
 	PathOut   = "path-out"
 	NoPower   = "no-power"
 	OtherPort = "other-port" // the network does not have the cable where its plug is
+	NoCarrier = "no-carrier" // another program has the other end. The value is why
 )
 
 func text(e fabric.End) string { return e.Enclosure + "/" + e.Port }
@@ -54,6 +56,21 @@ func (s *Site) see() view {
 	for name, e := range has.Enclosures {
 		v.boxes[name], v.facts.Feeds[name] = Enclosure{Powered: e.Powered, Life: e.Run.Life}, Feed{On: e.Powered}
 	}
+	cut := map[fabric.End]string{}
+	for _, n := range s.Networks {
+		is, _ := n.Status()
+		maps.Copy(cut, is.Cut)
+		is, _ = is.After(s.seen.told[n.Name])
+		now := Network{Kind: n.Kind, Phase: is.Phase, Failures: is.Failures, Faults: append([]fabric.Fault{}, is.Faults...),
+			At: n.At()}
+		if is.Phase == network.Failed {
+			now.Reason, now.Error = is.Reason, is.Err.Error()
+		}
+		if is.Trouble != nil {
+			now.Trouble = is.Trouble.Error()
+		}
+		v.networks[n.Name], v.told[n.Name] = now, is
+	}
 	for i, l := range has.Links {
 		is := Link{A: text(l.A), B: text(l.B), Path: text(l.A), Up: l.Up, Loss: l.Loss,
 			Delay: duration.Of(l.Delay)}
@@ -72,20 +89,10 @@ func (s *Site) see() view {
 				is.Why = append(is.Why, Cause{Enclosure: name, Cause: NoPower})
 			}
 		}
+		if why := cmp.Or(cut[l.A], cut[at]); why != "" && is.Up {
+			is.Up, is.Why = false, append(is.Why, Cause{Cause: NoCarrier, Value: why})
+		}
 		v.facts.Links[i], v.facts.Paths[is.A] = is, Path{Out: !in[i].Up}
-	}
-	for _, n := range s.Networks {
-		is, _ := n.Status()
-		is, _ = is.After(s.seen.told[n.Name])
-		now := Network{Kind: n.Kind, Phase: is.Phase, Failures: is.Failures, Faults: append([]fabric.Fault{}, is.Faults...),
-			At: n.At()}
-		if is.Phase == network.Failed {
-			now.Reason, now.Error = is.Reason, is.Err.Error()
-		}
-		if is.Trouble != nil {
-			now.Trouble = is.Trouble.Error()
-		}
-		v.networks[n.Name], v.told[n.Name] = now, is
 	}
 	return v
 }
@@ -106,10 +113,11 @@ func (v view) since(was view) (all []Event) {
 		if out := v.facts.Paths[l.A].Out; out != was.facts.Paths[l.A].Out {
 			fact("path/"+l.A, map[bool]string{true: "out", false: "in"}[out])
 		}
-		if l.Up != old.Up || l.To != old.To || l.Loss != old.Loss || l.Delay != old.Delay {
+		if l.Up != old.Up || l.To != old.To || l.Loss != old.Loss || l.Delay != old.Delay ||
+			carrier(l) != carrier(old) {
 			fact("link/"+l.A, map[bool]string{true: "up", false: "down"}[l.Up])
 			e := &all[len(all)-1]
-			e.To, e.Loss, e.Delay = l.To, l.Loss, l.Delay
+			e.To, e.Loss, e.Delay, e.Carrier = l.To, l.Loss, l.Delay, carrier(l)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(v.networks)) {
@@ -136,6 +144,14 @@ func (v view) since(was view) (all []Event) {
 		}
 	}
 	return all
+}
+
+// carrier is why a link has none, "" for one that has or that is down by something else.
+func carrier(l Link) string {
+	if i := slices.IndexFunc(l.Why, func(c Cause) bool { return c.Cause == NoCarrier }); i >= 0 {
+		return l.Why[i].Value
+	}
+	return ""
 }
 
 func failure(name string, is network.Status) Event {

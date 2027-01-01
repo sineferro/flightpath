@@ -99,8 +99,8 @@ func (s *server) calls() []operator.Call {
 				if s.Site.Parent != nil {
 					mode = "driven"
 				}
-				return fabricapi.Status{Site: s.Name, Run: s.Site.Run(), Scale: s.Site.Scale(), Mode: mode, State: s.Site.State(),
-					StandIns: s.StandIns}, nil
+				return fabricapi.Status{Site: s.Name, Run: s.Site.Run(), Scale: s.Site.Scale(), Mode: mode, Part: s.Part,
+					State: s.Site.State(), StandIns: s.StandIns}, nil
 			}),
 		},
 		{
@@ -281,7 +281,9 @@ func (s *server) calls() []operator.Call {
 					b, of, err := s.Site.SnapshotBytes(in.Body.Hold)
 					return fabricapi.Snapshot{Clock: s.clock(), Taken: of, Snapshot: b}, err
 				}
-				of, err := onFile(in.Body.File, func(file string) (site.Taken, error) { return s.Site.Snapshot(file, in.Body.Hold) })
+				of, err := onFile(in.Body.File, func(file string) (site.Taken, error) {
+					return s.Site.Snapshot(file, in.Body.Hold)
+				})
 				return fabricapi.Snapshot{Clock: s.clock(), Taken: of}, err
 			}),
 		},

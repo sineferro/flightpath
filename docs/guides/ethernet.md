@@ -194,6 +194,8 @@ If one side is silent for more than 6 s, the other says so:
 
 This is about `ethernet-ports` and its tap, not about the host behind it.
 
+A whole Ethernet can be spread over computers as well, [by pod](split.md).
+
 ### Loss and speed
 
 A datagram has at most 1232 bytes. So it needs no fragments of IP in a network with an MTU of 1280 or more, whatever MTU the hosts

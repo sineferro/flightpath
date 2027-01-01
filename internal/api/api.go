@@ -27,6 +27,7 @@ import (
 type Config struct {
 	Name     string
 	Site     *site.Site
+	Part     string              // of networks that are split, "" for whole ones
 	StandIns map[string][]string // of each kind, what is assumed
 	Log      *slog.Logger
 	Design   graph.Design // of the files, for questions in GraphQL

@@ -15,8 +15,8 @@ import (
 // holdLimit is how long a hold lasts at most, as who took it may be gone.
 const holdLimit = 30 * time.Second
 
-// Hold has nothing change until its Release, or for 30 s, so that snapshots of several programs can be of one instant. Acts, facts
-// and changes of partitions wait meanwhile. A snapshot does not. It is driven.ErrHeld for a site that is held.
+// Hold has nothing change until its Release, or for 30 s, so that snapshots of several programs can be of one instant. Acts,
+// facts and changes of partitions wait meanwhile. A snapshot does not. It is driven.ErrHeld for a site that is held.
 func (s *Site) Hold() (driven.Hold, error) {
 	defer s.calls()()
 	return s.holds.Take(func() (release func(), err error) {

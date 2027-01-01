@@ -79,4 +79,7 @@ flightpath assumes something. This page lists these assumptions.
 | How long an address lives, and how many a port has | 300 s and 1024 |
 | LLDP of a switch | When it speaks and what it says. The address is made from the switch's name: `02` and five bytes of its SHA-256. A real switch says more |
 | A switch that gets power | It passes frames and speaks LLDP at once. It needs no time to boot |
+| A fabric that is split over processes, with many cables out | Nothing that came down from the spine goes up again, as in a real fabric with a routing protocol for data centres. A network in one process uses any way that there is |
+| How a part of a split fabric learns that a trunk failed | The process at the other end says so, or is silent for 4 s. A real port sees the light go out, and its routing protocol has timers of its own |
+| A host that moves to another pod of a split fabric without a word | Other pods send to where it was until it speaks, or for 300 s. Within one process its old place is forgotten with the cable |
 | Speed of a cable | There is none. A cable is as fast as the computer |

@@ -261,7 +261,8 @@ func (l *link) Why() []*cause {
 	return list(l.q, l.is().Why, func(c fabricapi.Cause) *cause { return &cause{l.q, c} })
 }
 
-func (c *cause) Cause() string { return c.q.Text(c.is.Cause) }
+func (c *cause) Cause() string  { return c.q.Text(c.is.Cause) }
+func (c *cause) Value() *string { return c.q.text(c.is.Value) }
 func (c *cause) Enclosure() *enclosure {
 	return one(c.q, c.is.Enclosure != "", enclosure{c.q, c.is.Enclosure})
 }

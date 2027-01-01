@@ -70,7 +70,7 @@ func texts[T ~string](all []T) (words []string) {
 
 // words is the texts that a member can be, or those that it is a list of, by its schema and its name.
 var words = map[string][]string{
-	"Cause.cause":      {site.PathOut, site.NoPower, site.OtherPort},
+	"Cause.cause":      {site.PathOut, site.NoPower, site.OtherPort, site.NoCarrier},
 	"Event.kind":       slices.Sorted(maps.Keys(site.Kinds)),
 	"Status.why":       slices.Sorted(slices.Values(site.Whys)),
 	"Status.whyBefore": slices.Sorted(slices.Values(site.Lasting)),

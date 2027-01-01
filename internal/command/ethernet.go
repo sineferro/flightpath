@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net"
 	"path"
 	"regexp"
 	"slices"
@@ -55,6 +54,9 @@ var letter = regexp.MustCompile("%[a-z]") // of an option, for any text without 
 
 // checkPorts refuses an option that names no host's port with a cable, before anything is erased or started.
 func (w wired) checkPorts(options []string) error {
+	if w.whole != nil { // the options may be of any part
+		w.Design = w.whole
+	}
 	hosts, name := map[string]bool{}, w.PortNames()
 	for _, h := range w.Hosts {
 		hosts[h.Name] = true
@@ -106,9 +108,7 @@ A tap or a socket is open while flightpath says that its port has a link, by whi
 	cmd.MarkFlagsOneRequired("tap", "sockets")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		program.OutliveReaders()
-		host, port, err := net.SplitHostPort(to)
-		if n, unknown := net.DefaultResolver.LookupPort(cmd.Context(), "udp", port); err != nil || host == "" || unknown != nil ||
-			n == 0 {
+		if !ethernet.CanDial(cmd.Context(), to) {
 			return usage("--to is HOST:PORT")
 		}
 		var ports []ethernet.Port

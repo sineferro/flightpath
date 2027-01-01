@@ -15,7 +15,7 @@ These packages are for others, and all else is under `internal/`. The first five
 
 | Package | |
 |---|---|
-| `fabric` | `State`, `Link` and `Source`, which say what cables there are and what has power, `Cables` and `Board`, two ready ones, `Fault`, and `Clock` |
+| `fabric` | `State`, `Link` and `Source`, which say what cables there are and what has power, `Cables` and `Board`, two ready ones, `Pods`, which say how [a network is split](split.md), `Fault`, and `Clock` |
 | `network` | `Site`, which is what every network is given, and `Network`, which is one that is started, fails alone, and is told of |
 | `network/ether` | The Ethernet switches. No outside program |
 | `network/ib` | InfiniBand by ibsim and OpenSM, the partitions, and UFM's API. Linux only, and you bring the two programs |

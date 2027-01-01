@@ -67,7 +67,7 @@ func TestWire(t *testing.T) {
 	}
 	all := []wired{nvlink}
 	names := func(all []wired) (got []string) {
-		links, ports := wire(all)
+		links, ports, _ := wire(all)
 		for _, l := range links {
 			if !l.Up || !ports[l.A] || !ports[l.B] {
 				t.Errorf("%+v is out, or at no port", l)
@@ -94,7 +94,7 @@ func TestWire(t *testing.T) {
 	if got := names(append(all, eth)); !reflect.DeepEqual(got, both) {
 		t.Errorf("%q, want %q", got, both)
 	}
-	if _, ports := wire(all); len(ports) != 7 || !ports[fabric.End{Enclosure: "nvl-sw", Port: "p4"}] {
+	if _, ports, _ := wire(all); len(ports) != 7 || !ports[fabric.End{Enclosure: "nvl-sw", Port: "p4"}] {
 		t.Error("the ports are", ports)
 	}
 }

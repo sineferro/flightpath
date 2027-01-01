@@ -79,6 +79,8 @@ type remote struct {
 	name   string
 	number uint32 // of the last frame to it, for its one writer
 	frames chan []byte
+	states int           // places in that which are for states, in one for another part
+	seen   *atomic.Int64 // the second of its last datagram, in the same
 	over   chan struct{}
 
 	// desk.mu is held.
@@ -94,8 +96,18 @@ func newDesk(log *slog.Logger, now *atomic.Int64) *desk {
 		refused: map[string]bool{}}
 }
 
-func (d *desk) open(e fabric.End) conn {
-	r := &remote{desk: d, name: e.Enclosure + "/" + e.Port, frames: make(chan []byte, maxWaiting), over: make(chan struct{})}
+func (d *desk) open(e fabric.End) conn { return d.port(e, maxWaiting) }
+
+// join is open for another part of the network, which is linked as long as it is there.
+func (d *desk) join(e fabric.End, seen *atomic.Int64) conn {
+	r := d.port(e, trunkWaiting+trunkStates)
+	r.states, r.seen = trunkStates, seen
+	r.linked(true)
+	return r
+}
+
+func (d *desk) port(e fabric.End, waiting int) *remote {
+	r := &remote{desk: d, name: e.Enclosure + "/" + e.Port, frames: make(chan []byte, waiting), over: make(chan struct{})}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.ports[tunnel.ID(r.name)] = r
@@ -160,10 +172,7 @@ func (d *desk) take(b []byte, from netip.AddrPort) {
 		}
 		r.heard()
 		if frame := r.parts.Add(in); frame != nil {
-			select {
-			case r.frames <- frame:
-			default:
-			}
+			enqueue(r.frames, frame, r.states)
 		}
 	}
 }
@@ -216,6 +225,9 @@ func (r *remote) linked(is bool) {
 
 func (r *remote) heard() {
 	r.claim.seen = r.desk.now.Load()
+	if r.seen != nil {
+		r.seen.Store(r.claim.seen)
+	}
 	if r.quiet {
 		r.quiet = false
 		r.desk.log.Info("a port of another computer is heard again", "port", r.name)

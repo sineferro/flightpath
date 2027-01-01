@@ -214,7 +214,9 @@ func read(file string) (*snapshot, error) {
 }
 
 func (s *snapshot) isOf(links []fabric.Link) bool {
-	return slices.EqualFunc(s.Cables, links, func(c savedCable, l fabric.Link) bool { return c.A == text(l.A) && c.B == text(l.B) })
+	return slices.EqualFunc(s.Cables, links, func(c savedCable, l fabric.Link) bool {
+		return c.A == text(l.A) && c.B == text(l.B)
+	})
 }
 
 // CheckRestore gives the error by which Restore would refuse a file, as things are now, and changes nothing. A restore can still

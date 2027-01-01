@@ -247,12 +247,17 @@
             "enum": [
               "path-out",
               "no-power",
-              "other-port"
+              "other-port",
+              "no-carrier"
             ],
             "type": "string"
           },
           "enclosure": {
             "description": "The enclosure at whose end it is. Without one it is between the two.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Of no-carrier: what is known of the other end, which another program has.",
             "type": "string"
           }
         },
@@ -456,6 +461,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "carrier": {
+            "description": "Of a link that is down by no-carrier: the value of that cause.",
+            "type": "string"
+          },
           "delay": {
             "description": "Of a link: how long a frame takes, each way.",
             "examples": [
@@ -598,7 +607,7 @@
             "type": "number"
           },
           "out": {
-            "description": "Whether it is pulled. Whether it is up comes of this and the power, and is read.",
+            "description": "Whether it is pulled. That it is up comes of this and the power.",
             "type": "boolean"
           },
           "to": {
@@ -1325,6 +1334,10 @@
           "now": {
             "description": "The time, by which every event and act is dated.",
             "format": "date-time",
+            "type": "string"
+          },
+          "part": {
+            "description": "The part that this is of networks split by pod: a pod, or `spine`.",
             "type": "string"
           },
           "run": {

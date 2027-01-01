@@ -21,7 +21,7 @@ as your computer.
 
 | Network | What flightpath runs | Guide |
 |---|---|---|
-| Ethernet | All switches, in one process. Virtual machines and programs plug in | [ethernet.md](docs/guides/ethernet.md) |
+| Ethernet | All switches, in one process or [a process for each pod](docs/guides/split.md). Virtual machines and programs plug in | [ethernet.md](docs/guides/ethernet.md) |
 | InfiniBand | A simulated fabric (ibsim) with a real subnet manager (OpenSM), and a part of the REST API of UFM, NVIDIA's fabric manager | [infiniband.md](docs/guides/infiniband.md) |
 | NVLink | A part of NMX-C, the gRPC interface through which programs partition the GPUs of a rack | [nvlink.md](docs/guides/nvlink.md) |
 

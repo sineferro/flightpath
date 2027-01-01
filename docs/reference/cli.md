@@ -405,6 +405,12 @@ network, with its file and its settings, which have the names of the keys that p
 The key of an option is its name without what is said of its kind, as ufm.listen for --ufm-listen. Lists are of several, as
 sockets and data.ports, and bmcs is under nvlink. A relative path is of the directory of the file.
 
+A site whose file has pods can run in several processes, each with the same files and one --part: the name of a pod, which has
+the switches that the file names and their hosts, or spine for what is in no pod. Each Ethernet needs remoteListen, the UDP
+address of the spine's process, and spine, by which the pods reach it. Without --part all of it runs here.
+
+  pods: {p1: [leaf-1, leaf-2], p2: [leaf-3, leaf-4]}
+
 All names are those of the files, as host-1/eth0. What is at the hosts' Ethernet ports is said as in flightpath ethernet.
 If nothing is said each has a pair of sockets, sockets/HOST-PORT.sw and .vm in the directory of the network. An option of a kind
 that none of the files is of is refused.
@@ -448,6 +454,7 @@ Flags:
       --nmxc-listen string            the address of NMX-C, IP:PORT. It is of loopback where there is no certificate, as it is in plain text then (default "127.0.0.1:0")
       --no-parent-after duration      with --driven: how long the parent may be silent before the status has no-parent (default 10s)
       --opensm string                 the program opensm (required for InfiniBand)
+      --part string                   run one part of the networks of --networks: a pod by its name there, or spine for what is in no pod
       --primary string                the primary switch of the NVLink domain (default the first that has a cable)
       --qos[=true|false]              OpenSM's option qos, which some routing engines need against deadlocks
       --remote stringArray            ENCLOSURE/PORT: a host's port that flightpath ethernet-ports has elsewhere

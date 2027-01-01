@@ -55,10 +55,13 @@ type Portion struct {
 	Port  func(End) bool  // whether a port is one of its switches'
 	// Follows is whether a cable whose plug is moved within the portion is up all the same, as in an Ethernet.
 	Follows bool
+	// Stays is the cables whose plugs it does not follow though Follows is set, nil for none. The trunks of a network that
+	// is split by Pods are such, as the other part has them where they were.
+	Stays func(Link) bool
 }
 
-// Part is a Source of a portion of the cables, with the enclosures that their plugs are at and are meant for. Its state is another
-// only when one of these is, so that what runs over it is not told of others.
+// Part is a Source of a portion of the cables, with the enclosures that their plugs are at and are meant for. Its state is
+// another only when one of these is, so that what runs over it is not told of others.
 //
 // A cable whose plug is moved to a port of another part's is gone from its own: it is not up, and has no To there. The other has
 // it in Strays.
@@ -100,7 +103,7 @@ func (c *Cables) Misplaced(l Link) bool {
 // misplaced is of the cable at a place. It requires c.mu.
 func (c *Cables) misplaced(at int, l Link) bool {
 	return l.Moved() && slices.ContainsFunc(c.parts, func(p *part) bool {
-		return slices.Contains(p.links, at) && (!p.Follows || c.elsewhere(p, l))
+		return slices.Contains(p.links, at) && (!p.Follows || p.Stays != nil && p.Stays(l) || c.elsewhere(p, l))
 	})
 }
 
@@ -183,8 +186,8 @@ func (c *Cables) Power(enclosure string, on bool) error {
 	return nil
 }
 
-// Set has all the cables and the power be as said, at one instant: each of them, with its lives. Up of a link is whether its cable
-// is in, whatever comes of that.
+// Set has all the cables and the power be as said, at one instant: each of them, with its lives. Up of a link is whether its
+// cable is in, whatever comes of that.
 func (c *Cables) Set(links []Link, enclosures map[string]Enclosure) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

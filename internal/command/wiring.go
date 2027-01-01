@@ -28,6 +28,10 @@ type wired struct {
 	ofNetwork
 	dir  string // that relative paths in the settings are of, "" for that of the process
 	said string // what is before the key of a setting, "" where the settings are options
+	// Of a network that is split, where Design is this part with the far ends of its trunks:
+	whole *cabling.Design
+	split *ether.Split
+	parts fabric.Parts
 }
 
 // ofNetwork are the settings of one network, of which only those of its kind count.
@@ -146,20 +150,27 @@ func (w wired) source(cables *fabric.Cables) fabric.Source {
 	}
 	switches := map[string]bool{}
 	for _, s := range w.Switches {
-		switches[s.Name] = true
+		switches[s.Name] = !w.foreign(s.Name)
 	}
-	return cables.Part(fabric.Portion{Cable: func(l fabric.Link) bool { return own[l.A] },
-		Port: func(e fabric.End) bool { return switches[e.Enclosure] }, Follows: w.kind == site.Ethernet})
+	of := fabric.Portion{Cable: func(l fabric.Link) bool { return own[l.A] },
+		Port: func(e fabric.End) bool { return switches[e.Enclosure] }, Follows: w.kind == site.Ethernet}
+	if w.split != nil {
+		of.Stays = func(l fabric.Link) bool { return w.parts[l.A.Enclosure] != w.parts[l.B.Enclosure] }
+	}
+	return cables.Part(of)
 }
 
 // wire has every cable of the networks, and every port, by the names that they have in the files. A host of one name is one host
-// in all networks.
-func wire(all []wired) (links []fabric.Link, ports map[fabric.End]bool) {
-	ports = map[fabric.End]bool{}
+// in all networks. The far end of a trunk takes no plug but that of the cable which only has for it, by its A.
+func wire(all []wired) (links []fabric.Link, ports map[fabric.End]bool, only map[fabric.End]fabric.End) {
+	ports, only = map[fabric.End]bool{}, map[fabric.End]fabric.End{}
 	for _, w := range all {
 		end := w.end()
 		for _, s := range w.Switches {
 			for p := range s.Ports {
+				if w.foreign(s.Name) {
+					break // it has only the ports of its trunks
+				}
 				ports[end(cabling.End{Name: s.Name, Port: p + 1})] = true
 			}
 		}
@@ -168,9 +179,18 @@ func wire(all []wired) (links []fabric.Link, ports map[fabric.End]bool) {
 				ports[end(cabling.End{Name: h.Name, Port: p + 1})] = true
 			}
 		}
-		links = append(links, w.links()...)
+		for _, l := range w.links() {
+			links = append(links, l)
+			ports[l.A], ports[l.B] = true, true
+			if w.foreign(l.A.Enclosure) {
+				only[l.A] = fabric.End{} // its own plug is never moved
+			}
+			if w.foreign(l.B.Enclosure) {
+				only[l.B] = l.A
+			}
+		}
 	}
-	return links, ports
+	return links, ports, only
 }
 
 // design is what the files say beside their cables, for questions about them.

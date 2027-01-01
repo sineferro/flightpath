@@ -706,7 +706,7 @@ func TestAnyFabric(t *testing.T) {
 					last := topology.lines[fabric.End{Enclosure: at[o], Port: fmt.Sprintf("swp%d", o)}]
 					n := 1
 					for at := at[h]; ; n++ {
-						line := topology.way(at, last, b)
+						line := topology.way(at, trip{to: last}, b)
 						i := slices.IndexFunc(cabled(cables...), func(c fabric.Link) bool {
 							return c.Up && (c.A == line.from && c.B == line.to || c.B == line.from && c.A == line.to)
 						})
@@ -732,7 +732,8 @@ func TestFlowsTakeEveryWay(t *testing.T) {
 		topology := l.f.now.Load()
 		spines := map[string]int{}
 		for i := range 100 {
-			spines[topology.way("leaf-1", topology.lines[end("leaf-2/swp1")], frame("b", fmt.Sprint(i), "")).to.Enclosure]++
+			way := topology.way("leaf-1", trip{to: topology.lines[end("leaf-2/swp1")]}, frame("b", fmt.Sprint(i), ""))
+			spines[way.to.Enclosure]++
 		}
 		if spines["spine-1"] < 25 || spines["spine-2"] < 25 {
 			t.Errorf("of 100 flows go %v", spines)
@@ -759,7 +760,7 @@ func TestFlowsTakeEveryWayOfThreeTiers(t *testing.T) {
 			last := topology.lines[end("leaf-2/swp1")]
 			for i := range flows {
 				for at := "leaf-1"; at != "leaf-2"; {
-					at = topology.way(at, last, frame("b", fmt.Sprint(i), "")).to.Enclosure
+					at = topology.way(at, trip{to: last}, frame("b", fmt.Sprint(i), "")).to.Enclosure
 					if strings.HasPrefix(at, "core") {
 						cores[i] = at
 					}

@@ -37,6 +37,7 @@ import (
 
 type serveConfig struct {
 	dir, listen, tokenFile, cert, key, clientCA string
+	part                                        string // of networks that are split, "" for whole ones
 	fresh, insecureFiles, driven, graphql       bool
 	noParentAfter                               time.Duration
 	given                                       []option     // to serve, of kinds that may be in none of its files
@@ -82,6 +83,12 @@ network, with its file and its settings, which have the names of the keys that p
 The key of an option is its name without what is said of its kind, as ufm.listen for --ufm-listen. Lists are of several, as
 sockets and data.ports, and bmcs is under nvlink. A relative path is of the directory of the file.
 
+A site whose file has pods can run in several processes, each with the same files and one --part: the name of a pod, which has
+the switches that the file names and their hosts, or spine for what is in no pod. Each Ethernet needs remoteListen, the UDP
+address of the spine's process, and spine, by which the pods reach it. Without --part all of it runs here.
+
+  pods: {p1: [leaf-1, leaf-2], p2: [leaf-3, leaf-4]}
+
 All names are those of the files, as host-1/eth0. What is at the hosts' Ethernet ports is said as in flightpath ethernet.
 If nothing is said each has a pair of sockets, sockets/HOST-PORT.sw and .vm in the directory of the network. An option of a kind
 that none of the files is of is refused.
@@ -92,6 +99,8 @@ later is down until it is started again by the API, and the others go on.`}
 	c.flags(cmd)
 	cmd.Flags().StringVar(&networks, "networks", "",
 		"a file that names the networks, with the file and the settings of each, instead of FILE")
+	cmd.Flags().StringVar(&c.part, "part", "",
+		"run one part of the networks of --networks: a pod by its name there, or spine for what is in no pod")
 	of := map[string]string{} // the kind of an option, "" for one of all networks
 	added := func(kind string) {
 		cmd.Flags().VisitAll(func(f *pflag.Flag) {
@@ -113,15 +122,26 @@ later is down until it is started again by the API, and the others go on.`}
 				c.given = append(c.given, option{f.Name, kind})
 			}
 		})
+		if networks == "" && cmd.Flags().Changed("part") {
+			return usage("--part is of the pods that a file of --networks has")
+		}
 		if networks == "" {
 			return serveFiles(cmd.Context(), c, "", args, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		}
 		if len(c.given) > 0 {
 			return usage(fmt.Sprintf("--%s is of one network: say it under its name in the file of --networks", c.given[0].name))
 		}
-		all, err := readNetworks(networks)
+		all, pods, err := readNetworks(networks)
 		if err != nil {
 			return err
+		}
+		if cmd.Flags().Changed("part") {
+			if err := apart(all); err != nil { // of other parts too
+				return err
+			}
+			if all, err = partOf(all, pods, c.part); err != nil {
+				return err
+			}
 		}
 		return serveNetworks(cmd.Context(), c, all, cmd.OutOrStdout(), cmd.ErrOrStderr())
 	}
@@ -216,7 +236,7 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 	if err := apart(all); err != nil {
 		return err
 	}
-	links, ports := wire(all)
+	links, ports, only := wire(all)
 	cables, err := fabric.NewCables(links)
 	if err != nil {
 		return exitcode.Usage.Of(err)
@@ -280,7 +300,7 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s := site.New(ctx, site.Config{Cables: cables, HasPort: func(e fabric.End) bool { return ports[e] }, Networks: members,
+	s := site.New(ctx, site.Config{Cables: cables, HasPort: hasPort(ports, only), Networks: members,
 		Keep: c.kept(), From: was, Log: log,
 		Parent: c.parent, Clock: timeOf(c.parent)})
 	defer func() { cancel(); err = errors.Join(err, s.Wait()) }()
@@ -297,8 +317,8 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 	json.NewEncoder(stdout).Encode(line) //nolint:errcheck // it serves on without a reader
 	served := make(chan error, 1)
 	go func() {
-		served <- api.Serve(ctx, server, api.Config{Name: strings.Join(names, "+"), Site: s, StandIns: assumed, Log: log,
-			Design: design(all, ports), NoGraphQL: !c.graphql})
+		served <- api.Serve(ctx, server, api.Config{Name: strings.Join(names, "+"), Site: s, Part: c.part, StandIns: assumed,
+			Log: log, Design: design(all, ports), NoGraphQL: !c.graphql})
 	}()
 	select {
 	case err = <-served:
@@ -307,6 +327,13 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 		err = <-served
 	}
 	return err
+}
+
+func hasPort(ports map[fabric.End]bool, only map[fabric.End]fabric.End) func(cable, to fabric.End) bool {
+	return func(cable, to fabric.End) bool {
+		of, is := only[to]
+		return ports[to] && (!is || of == cable)
+	}
 }
 
 func (c *serveConfig) kept() string { return filepath.Join(c.dir, "kept.json") }
@@ -433,7 +460,7 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		if err := w.checkPorts(ports); err != nil {
 			return m, err
 		}
-		config.Dir = dir
+		config.Dir, config.Split = dir, w.split
 		n, err := ether.New(in, config)
 		if err != nil {
 			return m, exitcode.Usage.Of(err)

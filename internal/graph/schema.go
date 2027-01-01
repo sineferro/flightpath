@@ -114,6 +114,8 @@ type Link {
 "One thing that keeps a link down."
 type Cause {
   cause: String!
+  "Of no-carrier: what is known of the other end, which another program has."
+  value: String
   "The enclosure at whose end it is, null where it is between the two."
   enclosure: Enclosure
 }

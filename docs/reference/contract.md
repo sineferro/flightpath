@@ -27,6 +27,9 @@ This page has only what is flightpath's own. [The guide](../guides/alone.md) has
 A run with `--driven` has `mode` `driven` in its status, and else `free`. Only a driven one takes `facts/set`, and it refuses
 the acts on cables and power.
 
+- `part` in the status is there in a run with `--part` alone, and has that: a pod, or `spine`. Such a run has its own cables and
+  trunks only, refuses facts on others as `other-site`, and passes nothing on to the other parts. A parent of a whole site has to
+  refuse it, or speak to every part.
 - A line has a number above that of the last one, from 1, and numbers may be left out. The last line again does nothing. The
   first line says where the time begins, before or after that of the run: an act that waits has as long left as it had, and what
   has happened keeps its date. From then on the time never goes back: it stands until a line that is behind has reached it.

@@ -39,11 +39,12 @@ const Network = "cables"
 type Config struct {
 	Cables [][2]string // the two ends of each, as 'enclosure/port'
 	Driven bool        // a parent sets the facts
+	Part   string      // that it is of networks that are split
 	// Strange has it be what a client must take all the same: what comes of an act is there only after a further read, no
 	// network is settled, answers have a member, an event and words that nobody knows, and a scale and a snapshot are refused.
 	Strange bool
-	// Base is the clock of the computer, nil for the real one: a hold ends by it, a parent is missed by it, and the time of the run
-	// is made of it.
+	// Base is the clock of the computer, nil for the real one: a hold ends by it, a parent is missed by it, and the time of the
+	// run is made of it.
 	Base clock.Clock
 }
 
@@ -335,9 +336,9 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 		mode = "driven"
 	}
 	network := fabricapi.Network{Kind: "fake", Phase: "up", Faults: append([]fabric.Fault{}, s.faults...)}
-	out := fabricapi.Status{Site: Network, Run: s.log.Run(), Scale: s.scale(), Mode: mode, StandIns: map[string][]string{},
-		State: fabricapi.State{Now: s.now(), Seq: s.log.Last(), Valid: true, Why: []string{}, Facts: s.facts(),
-			Enclosures: map[string]fabricapi.Enclosure{}, Networks: map[string]fabricapi.Network{}}}
+	out := fabricapi.Status{Site: Network, Run: s.log.Run(), Scale: s.scale(), Mode: mode, Part: s.Part,
+		StandIns: map[string][]string{}, State: fabricapi.State{Now: s.now(), Seq: s.log.Last(), Valid: true, Why: []string{},
+			Facts: s.facts(), Enclosures: map[string]fabricapi.Enclosure{}, Networks: map[string]fabricapi.Network{}}}
 	for name, e := range has.Enclosures {
 		out.Enclosures[name] = fabricapi.Enclosure{Powered: e.Powered, Life: e.Run.Life}
 	}
@@ -410,7 +411,8 @@ func (s *Server) add(_ context.Context, of addOf) (any, error) {
 		return nil, err
 	}
 	s.given++
-	l := &later{Entry: fabricapi.Entry{ID: s.given, Act: of.Act, Body: of.Body, Due: s.now().Add(of.After.Duration)}, change: change}
+	l := &later{change: change,
+		Entry: fabricapi.Entry{ID: s.given, Act: of.Act, Body: of.Body, Due: s.now().Add(of.After.Duration)}}
 	s.waiting = append(s.waiting, l)
 	slices.SortStableFunc(s.waiting, func(a, b *later) int { return a.Due.Compare(b.Due) })
 	s.time.AfterFunc(of.After.Duration, func() {

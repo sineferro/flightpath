@@ -49,6 +49,7 @@ type driven struct {
 	ready   ready                // the line that the program printed
 	at      map[string]site.At   // of the networks, by that line
 	pid     int                  // of the program as it was started last
+	joins   func()               // waits, once it has begun, until it is as a suite needs it. It may be nil
 	end     func(syscall.Signal) // the same
 }
 

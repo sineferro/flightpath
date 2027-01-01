@@ -34,7 +34,7 @@ type FactsNVLink struct {
 type FactsLink struct {
 	A     string            `json:"a" doc:"One end."`
 	B     string            `json:"b" doc:"The other end."`
-	Out   bool              `json:"out,omitzero" doc:"Whether it is pulled. Whether it is up comes of this and the power, and is read."`
+	Out   bool              `json:"out,omitzero" doc:"Whether it is pulled. That it is up comes of this and the power."`
 	To    string            `json:"to,omitzero" doc:"The port that the plug of 'b' is in, where that is another."`
 	Loss  float64           `json:"loss,omitzero" doc:"The part of what goes over it that is lost, each way."`
 	Delay duration.Duration `json:"delay,omitzero" doc:"How long a frame takes, each way."`

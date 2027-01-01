@@ -39,7 +39,7 @@ type Member struct {
 // Config is what a site is made of. The networks have the cables as their Source, and nobody else changes these.
 type Config struct {
 	Cables   *fabric.Cables
-	HasPort  func(fabric.End) bool // whether a plug can go there
+	HasPort  func(cable, to fabric.End) bool // whether the plug of the cable from there can go to a port
 	Networks []Member
 	Clock    fabric.Clock // nil for the real one
 	Keep     string       // the file for the next run to go on from, "" for none
@@ -412,7 +412,7 @@ func (s *Site) known(a Act) error {
 	switch {
 	case a.Path != nil && !link(a.Path.Path), a.Link != nil && !link(a.Link.Link):
 		return ErrUnknown
-	case a.Link != nil && a.Link.To != nil && !s.HasPort(end(*a.Link.To)):
+	case a.Link != nil && a.Link.To != nil && !s.HasPort(end(a.Link.Link), end(*a.Link.To)):
 		return ErrUnknown
 	case a.Link != nil && (a.Link.Loss != nil && !(*a.Link.Loss >= 0 && *a.Link.Loss <= 1) ||
 		a.Link.Delay != nil && (a.Link.Delay.Duration < 0 || a.Link.Delay.Duration > maxDelay)):

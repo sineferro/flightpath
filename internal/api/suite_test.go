@@ -53,7 +53,8 @@ func TestSuite(t *testing.T) {
 				return fabrictest.Rig{Client: marks(t, base, mode == "driven"), Clock: base,
 					Fault: fabricapi.FaultAct{Network: "lan", Fault: fabric.Fault{Kind: fabric.APIDown}}}
 			})
-			if want := []string{"a server that begins anew is another run, and its facts begin at 1"}; !slices.Equal(skipped, want) {
+			want := []string{"a server that begins anew is another run, and its facts begin at 1"}
+			if !slices.Equal(skipped, want) {
 				t.Errorf("skipped %q, want %q", skipped, want)
 			}
 		})
@@ -76,7 +77,8 @@ func marks(t *testing.T, base *clock.Driven, isDriven bool) *fabricapi.Client {
 	if err := lan.StartAndWait(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c := site.Config{Cables: cables, Clock: base, Base: base, HasPort: func(e fabric.End) bool { return e.Enclosure == "leaf-1" },
+	c := site.Config{Cables: cables, Clock: base, Base: base,
+		HasPort:  func(_, e fabric.End) bool { return e.Enclosure == "leaf-1" },
 		Networks: []site.Member{{Name: "lan", Kind: site.Ethernet, At: func() site.At { return site.At{} }, Network: lan}}}
 	if isDriven {
 		c.Parent = site.NewParent(base, 10*time.Second)

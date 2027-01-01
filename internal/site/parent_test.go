@@ -98,7 +98,7 @@ func parented(t *testing.T) (*Site, *clock.Driven) {
 	parent := NewParent(base, time.Minute)
 	n := started(t, cables)
 	ctx, cancel := context.WithCancel(t.Context())
-	s := New(ctx, Config{Cables: cables, Clock: parent.Time, HasPort: func(fabric.End) bool { return true },
+	s := New(ctx, Config{Cables: cables, Clock: parent.Time, HasPort: func(_, _ fabric.End) bool { return true },
 		Parent:   parent,
 		Networks: []Member{{Name: "n", Network: n, At: func() At { return At{} }}}})
 	t.Cleanup(func() { cancel(); s.Wait(); n.Close(context.Background()) })
@@ -124,6 +124,21 @@ func factsOf(number uint64, user string) fabricapi.SetFacts {
 		NVLink:     &fabricapi.FactsNVLink{BMCs: map[string]fabricapi.BMC{"a": {User: user}}}}}
 }
 
+// Where a plug can go depends on its cable, which the facts of a parent and an act say.
+func TestAPlugCanGoByItsCable(t *testing.T) {
+	s, _ := parented(t)
+	var asked [][2]string
+	s.HasPort = func(cable, to fabric.End) bool {
+		asked = append(asked, [2]string{text(cable), text(to)})
+		return false
+	}
+	f := factsOf(1, "u")
+	f.State.Links[0].To = "s/2"
+	if _, err := s.SetFacts(f); err != ErrUnknown || !slices.Equal(asked, [][2]string{{"a/1", "s/2"}}) {
+		t.Error(err, asked)
+	}
+}
+
 // Facts with a right number, and every other call of a parent, say that it is there.
 func TestAParentIsHeardByItsCalls(t *testing.T) {
 	s, base := parented(t)
@@ -142,7 +157,9 @@ func TestAParentIsHeardByItsCalls(t *testing.T) {
 		{"a repeat", set(factsOf(1, "u")), false, true},
 		{"facts that are refused", set(refused), true, true},
 		{"facts out of step", set(factsOf(7, "u")), true, false},
-		{"a line", func() error { return s.SetLine(fabricapi.Line{Number: 1, Epoch: base.Now(), Site: base.Now()}) }, false, true},
+		{"a line", func() error {
+			return s.SetLine(fabricapi.Line{Number: 1, Epoch: base.Now(), Site: base.Now()})
+		}, false, true},
 		{"a line out of step", func() error { return s.SetLine(fabricapi.Line{Number: 1}) }, true, false},
 		{"a hold", func() (err error) { hold, err = s.Hold(); return err }, false, true},
 		{"a snapshot", func() error { _, err := s.Snapshot(file, hold.ID); return err }, false, true},
@@ -226,7 +243,8 @@ func TestNetworksSettleSideBySide(t *testing.T) {
 		for _, name := range []string{"n1", "n2", "n3"} {
 			n := started(t, cables)
 			defer n.Close(context.Background())
-			all = append(all, Member{Name: name, Network: n, At: func() At { return At{} }, Settle: func(ctx context.Context) error {
+			at := func() At { return At{} }
+			all = append(all, Member{Name: name, Network: n, At: at, Settle: func(ctx context.Context) error {
 				if name != "n2" {
 					<-ctx.Done()
 				}

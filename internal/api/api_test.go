@@ -30,7 +30,7 @@ func (idle) Fail(context.Context, fabric.Fault) error { return nil }
 func (idle) Mend(context.Context, fabric.Fault) error { return nil }
 
 // begin serves a site of one cable, which has the ports that hasPort says.
-func begin(t *testing.T, hasPort func(fabric.End) bool) (api string, s *site.Site, over chan error, end func()) {
+func begin(t *testing.T, hasPort func(_, _ fabric.End) bool) (api string, s *site.Site, over chan error, end func()) {
 	t.Helper()
 	host, leaf := fabric.End{Enclosure: "host-1", Port: "eth0"}, fabric.End{Enclosure: "leaf-1", Port: "swp1"}
 	cables, err := fabric.NewCables([]fabric.Link{{A: host, B: leaf, Up: true}})
@@ -54,7 +54,7 @@ func begin(t *testing.T, hasPort func(fabric.End) bool) (api string, s *site.Sit
 
 func served(t *testing.T) (call func(token, method, path, body string) (int, string)) {
 	t.Helper()
-	api, s, over, end := begin(t, func(e fabric.End) bool { return e.Enclosure == "leaf-1" })
+	api, s, over, end := begin(t, func(_, e fabric.End) bool { return e.Enclosure == "leaf-1" })
 	t.Cleanup(func() {
 		end()
 		if err := await.Within(t, over, "its end"); err != nil {
@@ -93,7 +93,7 @@ func served(t *testing.T) (call func(token, method, path, body string) (int, str
 
 // It ends the API, whose error it is. Net/http by itself would log it and go on.
 func TestAPanicInACall(t *testing.T) {
-	api, s, over, end := begin(t, func(fabric.End) bool { panic("what it was") })
+	api, s, over, end := begin(t, func(_, _ fabric.End) bool { panic("what it was") })
 	defer func() { end(); s.Wait() }()
 	r, err := http.NewRequestWithContext(standin.Context(t), http.MethodPost, api+"/v0/facts/link",
 		strings.NewReader(`{"link": "host-1/eth0", "to": "leaf-1/swp2"}`))
