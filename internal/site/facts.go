@@ -16,8 +16,9 @@ import (
 
 // The words of a Cause.
 const (
-	PathOut = "path-out"
-	NoPower = "no-power"
+	PathOut   = "path-out"
+	NoPower   = "no-power"
+	OtherPort = "other-port" // the network does not have the cable where its plug is
 )
 
 func text(e fabric.End) string { return e.Enclosure + "/" + e.Port }
@@ -62,6 +63,9 @@ func (s *Site) see() view {
 		}
 		if !in[i].Up {
 			is.Why = append(is.Why, Cause{Cause: PathOut})
+		}
+		if s.Cables.Misplaced(l) {
+			is.Why = append(is.Why, Cause{Enclosure: at.Enclosure, Cause: OtherPort})
 		}
 		for _, name := range slices.Compact([]string{l.A.Enclosure, at.Enclosure}) {
 			if !has.Enclosures[name].Powered {

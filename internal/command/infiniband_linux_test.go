@@ -848,5 +848,5 @@ func TestInfinibandSuite(t *testing.T) {
 	suite(t, func(t *testing.T) *driven {
 		return one(t, "infiniband", "ib", twoRails, "--ibsim", programs["IBSIM"], "--umad2sim", programs["UMAD2SIM"],
 			"--opensm", programs["OPENSM"])
-	}, fabricapi.FaultAct{Network: "ib", Fault: fabric.Fault{Kind: fabric.ManagerCrash}})
+	}, fabricapi.FaultAct{Network: "ib", Fault: fabric.Fault{Kind: fabric.ManagerCrash}}, "")
 }

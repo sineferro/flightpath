@@ -4,6 +4,7 @@
 package ether
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/ethernet"
+	"github.com/sineferro/flightpath/internal/gate"
+	"github.com/sineferro/flightpath/internal/held"
 	"github.com/sineferro/flightpath/network"
 )
 
@@ -76,10 +79,16 @@ func (e *engine) Run(ctx context.Context) error {
 	c.Trouble, c.Faulty = e.report.Trouble, func(all []fabric.Fault) { e.report.Faults("switches", all) }
 	f := ethernet.New(c, e.site.Log)
 	e.now.Store(f)
-	return f.Serve(ctx, e.site.Source, func(listen string) {
+	group, ctx := held.New(ctx)
+	defer group.Wait()
+	defer group.End()
+	// The switches follow a plug that is moved, so only a cable of another network is to be told of.
+	group.Go(func() { gate.TellMoved(ctx, e.site.Source, e.site.Log, func(fabric.End) bool { return false }) })
+	err := f.Serve(ctx, e.site.Source, func(listen string) {
 		e.listen.Store(&listen)
 		e.report.Up()
 	})
+	return cmp.Or(group.Err(), err)
 }
 
 func (e *engine) Fail(ctx context.Context, f fabric.Fault) error { return e.now.Load().Fail(ctx, f) }

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -247,7 +248,7 @@ func TestCablesSaveAndRestore(t *testing.T) {
 // A part shows its own cables and what they are at, and is another state only when one of these is.
 func TestAPartOfCables(t *testing.T) {
 	c := twoCables(t)
-	part := c.Part(func(l Link) bool { return l.A == hostPort })
+	part := c.Part(func(l Link) bool { return l.A == hostPort }, func(End) bool { return false }, true)
 	want := State{Links: []Link{{A: hostPort, B: leafPort, Up: true}},
 		Enclosures: map[string]Enclosure{"host": {Powered: true}, "leaf": {Powered: true}}}
 	is, changed := part.State()
@@ -275,5 +276,67 @@ func TestAPartOfCables(t *testing.T) {
 	want.Enclosures["far"] = Enclosure{}
 	if is, _ := part.State(); !reflect.DeepEqual(is, want) {
 		t.Errorf("%+v", is)
+	}
+}
+
+// Two parts are two networks: a plug that is moved to a port of the other is gone from its own, and a stray in the other.
+func TestAPlugInAnotherPart(t *testing.T) {
+	c := twoCables(t)
+	of := func(a, switchPort End) (Source, func(End) bool) {
+		has := func(e End) bool { return e.Enclosure == switchPort.Enclosure }
+		return c.Part(func(l Link) bool { return l.A == a }, has, true), has
+	}
+	first, _ := of(hostPort, leafPort)
+	if err := c.Move(hostPort, freePort); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := first.State(); is.Links[0].To != freePort {
+		t.Fatalf("before there is another part it is %+v", is)
+	}
+	second, _ := of(otherPort, farPort) // it is made with the plug already there
+	gone, changedFirst := first.State()
+	there, changedSecond := second.State()
+	if want := (Link{A: hostPort, B: leafPort}); gone.Links[0] != want || len(gone.Strays) != 0 || len(gone.Enclosures) != 2 {
+		t.Errorf("its own has %+v", gone)
+	}
+	if want := []Link{{A: hostPort, B: leafPort, To: freePort}}; !slices.Equal(there.Strays, want) ||
+		len(there.Links) != 1 {
+		t.Errorf("the other has %+v", there)
+	}
+	whole, _ := c.State()
+	if l := whole.Links[0]; l.Up || l.To != freePort || !c.Misplaced(l) || !c.Save().Links[0].Up {
+		t.Errorf("among all cables it is %+v", l)
+	}
+	if err := c.Set(whole); err != nil || !c.Save().Links[0].Up {
+		t.Errorf("a cable that is in and misplaced is out by its own state, %v", err)
+	}
+	if err := c.Move(hostPort, leafPort); err != nil {
+		t.Fatal(err)
+	}
+	<-changedFirst
+	<-changedSecond
+	back, _ := first.State()
+	left, _ := second.State()
+	if !back.Links[0].Up || len(left.Strays) != 0 {
+		t.Errorf("moved back it is %+v and %+v", back, left)
+	}
+}
+
+// A part that does not follow a plug has the cable down in any other port, and so has the whole.
+func TestAPlugThatIsNotFollowed(t *testing.T) {
+	for _, follows := range []bool{false, true} {
+		c := twoCables(t)
+		part := c.Part(func(l Link) bool { return l.A == hostPort }, func(End) bool { return true }, follows)
+		if err := c.Move(hostPort, freePort); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Power("far", true); err != nil {
+			t.Fatal(err)
+		}
+		own, _ := part.State()
+		all, _ := c.State()
+		if own.Links[0] != all.Links[0] || own.Links[0].To != freePort || own.Links[0].Up != follows {
+			t.Errorf("followed %t, it is %+v and among all %+v", follows, own.Links[0], all.Links[0])
+		}
 	}
 }

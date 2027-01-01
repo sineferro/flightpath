@@ -29,6 +29,9 @@ type Rig struct {
 	Client *fabricapi.Client
 	// Fault is one that a network of it takes. On is passed over.
 	Fault fabricapi.FaultAct
+	// Elsewhere is a free port of a switch, as 'enclosure/port', in another network than that of the first cable. It is "" for a
+	// server with one network, which is not held to what is of two.
+	Elsewhere string
 }
 
 // limit is how long anything may take, which only a broken server comes to.
@@ -47,6 +50,7 @@ func Run(t *testing.T, start func(t *testing.T) Rig) (skipped []string) {
 		{"a wait for changes ends with what happens", "", waitEnds},
 		{"a cable that is pulled is out until it is put back", "", cableOut},
 		{"a cable that is pulled and without power is out all the same", "", pulledDark},
+		{"a plug in a port of another network has its link down until it is back", "", elsewhere},
 		{"an enclosure without power takes its cables down from either end", "", powerOff},
 		{"a fault is there until it is mended, on its network alone", "", faults},
 		{"a fault of a network that is not there is refused", "", faultRefused},
@@ -353,6 +357,32 @@ func pulledDark(r *rig) {
 	if up(s, 0) || !s.Facts.Paths[name].Out {
 		r.Error("with power again the pulled cable is in")
 	}
+}
+
+func elsewhere(r *rig) {
+	if r.Elsewhere == "" {
+		return
+	}
+	name, b := r.cable(), r.first.Facts.Links[0].B
+	move := func(to string) {
+		r.Helper()
+		if !r.driven {
+			r.must(r.Client.MovePlug(r.ctx, name, to))
+			return
+		}
+		state := r.facts(r.first)
+		state.Links[0].To = to
+		r.set(state)
+	}
+	move(r.Elsewhere)
+	r.event(r.first.Seq, "link/"+name, "down")
+	s := r.until("the link is down", func(s fabricapi.Status) bool { return !up(s, 0) })
+	if l := s.Facts.Links[0]; l.To != r.Elsewhere || len(l.Why) == 0 || s.Facts.Paths[name].Out {
+		r.Errorf("with its plug elsewhere it is %+v", l)
+	}
+	move(b)
+	r.event(s.Seq, "link/"+name, "up")
+	r.until("the link is up", func(s fabricapi.Status) bool { return up(s, 0) })
 }
 
 func powerOff(r *rig) {

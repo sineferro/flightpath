@@ -98,7 +98,7 @@ type Link {
   b: Port!
   "The port that the plug of 'b' is in, which is 'b' unless somebody moved it."
   at: Port!
-  "Whether nothing cuts it and both ends have power."
+  "Whether the cable is in, its network follows it to where the plug is, and both ends have power."
   up: Boolean!
   "Whether the cable is pulled."
   out: Boolean!

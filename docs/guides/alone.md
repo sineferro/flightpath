@@ -91,6 +91,11 @@ cables:
   - {a: "host-{1..8}/eth1", b: "storage-leaf-1/swp{1..8}"}
 ```
 
+A plug that `facts/link` moves into a switch port of another network is gone from its own. The other network has a cable that
+its file does not name: its log says so once, and nothing goes over it there. The status, `changes` and GraphQL have the link
+down by `other-port`, with `to` for where the plug is. They do so too for a plug that is moved within an InfiniBand or an NVLink,
+which do not follow it. Moved back, it is as before.
+
 Hosts of two NVLink domains are different hosts, and need different names, as `tray-{9..16}` for the second.
 
 Addresses that nobody says are free ones: sockets in the directory of each network, and the ports of UFM and NMX-C that the

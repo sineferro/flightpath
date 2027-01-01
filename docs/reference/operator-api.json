@@ -201,7 +201,8 @@
             "description": "What it is.",
             "enum": [
               "path-out",
-              "no-power"
+              "no-power",
+              "other-port"
             ],
             "type": "string"
           },
@@ -823,7 +824,7 @@
             "type": "string"
           },
           "up": {
-            "description": "Whether nothing cuts it and both ends have power. A card that stops leaves it up.",
+            "description": "Whether its network has the cable in, with power at both ends. No card changes it.",
             "type": "boolean"
           },
           "why": {

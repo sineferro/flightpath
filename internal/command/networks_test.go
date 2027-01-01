@@ -3,6 +3,7 @@
 package command
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -12,8 +13,10 @@ import (
 	"testing"
 
 	"github.com/sineferro/libhootl/cli/exitcode"
+	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
 
+	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/internal/standin"
 )
 
@@ -101,6 +104,77 @@ func TestServeSeveralOfAKind(t *testing.T) {
 		`links:[map[a:map[name:host-1/eth1]] map[a:map[name:host-2/eth1]] map[a:map[name:host-3/eth1]]]]]`
 	if is := fmt.Sprint(got["data"]); is != wanted {
 		t.Error(is)
+	}
+}
+
+// A plug that is moved to a switch of another network of the same kind is gone from its own, and the other has a cable that its
+// file does not name.
+func TestAPlugMovedToAnotherNetwork(t *testing.T) {
+	t.Parallel()
+	mgmt := newCards(t, "1", "2", "3")
+	d := several(t, fmt.Sprintf("  mgmt: {file: mgmt.yaml, ethernet: {sockets: [\"host-%%n/eth0=%s/%%n\"]}}\n", mgmt.dir)+
+		"  storage: {file: storage.yaml}\n", map[string]string{"mgmt.yaml": threeHosts("mgmt", "Ethernet 25", 1),
+		"storage.yaml": secondPort("stor", "Ethernet 100", 1)})
+	log := new(await.Output)
+	d.log = log
+	d.start()
+	crosses := func(text string) {
+		t.Helper()
+		mgmt.send("1", text)
+		if got := mgmt.next("2"); got != text {
+			t.Errorf("host 2 got %q, want %q", got, text)
+		}
+	}
+	crosses("before")
+	d.act("link", `{"link": "host-2/eth0", "to": "stor-leaf-1/swp4"}`)
+	log.Await(t, `msg="a cable of another network is in a port of this one, and its file does not name it. Nothing goes over `+
+		`it here" network=storage cable=host-2/eth0 in=stor-leaf-1/swp4`)
+	d.linkIs("host-2/eth0", "mgmt", false, "stor-leaf-1/swp4")
+	mgmt.send("1", "while it is gone")
+	d.refused("POST", "/v0/networks/fault", `{"network": "mgmt", "kind": "switch-stop", "of": "stor-leaf-1", "on": true}`,
+		409, "no-switch")
+	at := d.does("POST", "/v0/graphql", `{"query": "{enclosure(name: \"stor-leaf-1\") {ports {name plugged {a {name}}}}}"}`)
+	if is := fmt.Sprint(at["data"]); !strings.Contains(is, "map[name:stor-leaf-1/swp4 plugged:map[a:map[name:host-2/eth0]]]") {
+		t.Error("the plug is not seen where it is:", is)
+	}
+	d.act("link", `{"link": "host-2/eth0", "to": "mgmt-leaf-1/swp4"}`) // the switches of its own network follow it
+	d.linkIs("host-2/eth0", "mgmt", true, "mgmt-leaf-1/swp4")
+	d.act("link", `{"link": "host-2/eth0", "to": "mgmt-leaf-1/swp2"}`)
+	d.linkIs("host-2/eth0", "mgmt", true, "")
+	crosses("after") // and not what was sent while it was gone, which came before it
+	if s := d.status(); s["valid"] != true {
+		t.Error("why is", s["why"])
+	}
+}
+
+// linkIs fails the test unless the status, the last change and GraphQL say the same of a cable.
+func (d *driven) linkIs(name, network string, up bool, to string) {
+	d.Helper()
+	want := fabricapi.Link{}
+	for _, l := range d.does("GET", "/v0/status", "")["facts"].(object)["links"].([]any) {
+		if l := l.(object); l["a"] == name {
+			want.Up, want.To = l["up"].(bool), fmt.Sprint(cmp.Or(l["to"], any("")))
+			if why, _ := l["why"].([]any); (len(why) == 0) != up {
+				d.Errorf("%s is up %t, by %v", name, up, why)
+			}
+		}
+	}
+	if want.Up != up || want.To != to {
+		d.Errorf("in the status %s is up %t, in %q", name, want.Up, want.To)
+	}
+	var last object
+	for _, e := range d.does("GET", "/v0/changes?after=0", "")["changes"].([]any) {
+		if e := e.(object); e["key"] == "link/"+name {
+			last = e
+		}
+	}
+	if last["value"] != map[bool]string{true: "up", false: "down"}[up] || fmt.Sprint(cmp.Or(last["to"], any(""))) != to {
+		d.Errorf("the last change of %s is %v", name, last)
+	}
+	got := d.does("POST", "/v0/graphql",
+		fmt.Sprintf(`{"query": "{network(name: \"%s\") {links(up: %t) {a {name}}}}"}`, network, up))
+	if !strings.Contains(fmt.Sprint(got["data"]), name) {
+		d.Errorf("%s is not among the links of %s that are up %t: %v", name, network, up, got["data"])
 	}
 }
 

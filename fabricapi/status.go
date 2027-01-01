@@ -62,7 +62,7 @@ type Link struct {
 	A     string            `json:"a" doc:"One end, as 'enclosure/port'. It is the link's name."`
 	B     string            `json:"b" doc:"The other end, whose plug can be moved."`
 	Path  string            `json:"path" doc:"The path that the cable is of, which is its own."`
-	Up    bool              `json:"up" doc:"Whether nothing cuts it and both ends have power. A card that stops leaves it up."`
+	Up    bool              `json:"up" doc:"Whether its network has the cable in, with power at both ends. No card changes it."`
 	Why   []Cause           `json:"why,omitempty" doc:"What keeps it down."`
 	To    string            `json:"to,omitzero" doc:"The port that the plug of 'b' is in, where that is another."`
 	Loss  float64           `json:"loss,omitzero" doc:"The part of the frames that is lost, each way."`

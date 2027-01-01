@@ -60,6 +60,9 @@ func (Real) After(d time.Duration) <-chan time.Time { return time.After(d) }
 type State struct {
 	Links      []Link
 	Enclosures map[string]Enclosure // every one that a link ends at
+	// Strays are cables that are none of Links and whose plug is in a port of this fabric: of another network, and moved here.
+	// Nothing goes over one.
+	Strays []Link
 }
 
 // Link is a cable, known by the ends that it is meant for. It is up while it is in and both its ends have power.

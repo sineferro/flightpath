@@ -81,6 +81,14 @@ func (c *Client) PullCable(ctx context.Context, link string, out bool) error {
 	}{link, out}, nil)
 }
 
+// MovePlug has the plug of a link's other end be in a port, as 'enclosure/port', in a run that is free.
+func (c *Client) MovePlug(ctx context.Context, link, to string) error {
+	return c.call(ctx, http.MethodPost, "/v0/facts/link", struct {
+		Link string `json:"link"`
+		To   string `json:"to"`
+	}{link, to}, nil)
+}
+
 // SwitchPower switches the power of an enclosure, in a run that is free.
 func (c *Client) SwitchPower(ctx context.Context, enclosure string, on bool) error {
 	return c.call(ctx, http.MethodPost, "/v0/facts/feed", struct {

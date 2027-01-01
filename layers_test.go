@@ -49,7 +49,7 @@ var layers = map[string][]string{
 		hootl + "/net/httpserver"},
 	"internal/gate": {"fabric", "internal/held", hootl + "/net/listen", hootl + "/net/tlsfiles"},
 	"network":       {"fabric", "internal/held", hootl + "/files/secret"},
-	"network/ether": {"fabric", "network", "internal/ethernet"},
+	"network/ether": {"fabric", "network", "internal/ethernet", "internal/gate", "internal/held"},
 	"network/ib": {"fabric", "network", "internal/infiniband", "internal/gate", "internal/held",
 		"internal/partition", "internal/ufm", hootl + "/files/secret", hootl + "/net/tlsfiles"},
 	"network/nvlink": {"fabric", "network", "internal/gate", "internal/held", "internal/nmxc",
