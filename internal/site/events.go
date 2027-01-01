@@ -82,7 +82,7 @@ var Kinds = map[string]string{
 // that of an event. Whys is every word.
 var (
 	Lasting = []string{CutShort, Dropped, HalfRestored, NetworkFailed, NewRun}
-	Whys    = append([]string{WhyDown, WhyTrouble, WhyUnkept}, Lasting...)
+	Whys    = append([]string{WhyDown, WhyNoParent, WhyTrouble, WhyUnkept}, Lasting...)
 )
 
 // The words that hold for as long as it is so.
@@ -90,6 +90,8 @@ const (
 	WhyDown    = "network-down"
 	WhyTrouble = NetworkTrouble
 	WhyUnkept  = "not-kept" // the next run would go on from an older state
+	// WhyNoParent is a driven site that heard nothing of its parent for the time that it was started with.
+	WhyNoParent = "no-parent"
 )
 
 // kept is how many events there are at most.
@@ -156,6 +158,9 @@ func (s *Site) why() []string {
 	}
 	if s.unkept {
 		words[WhyUnkept] = true
+	}
+	if s.Parent != nil && s.Parent.silent() {
+		words[WhyNoParent] = true
 	}
 	for _, n := range s.seen.networks {
 		if n.Phase != network.Up {

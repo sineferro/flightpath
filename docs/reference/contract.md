@@ -14,9 +14,23 @@ This page has only what is flightpath's own. [The guide](../guides/alone.md) has
 ## The state
 
 - `status` has the cables and the power in `facts`, the `enclosures`, and the `networks` with their phases and faults.
-- `clock` goes as fast as the real one. Its scale is 1, and it cannot be made to stand, as OpenSM and guests go by real time.
+- In a free run `clock` goes as fast as the real one. Its scale is 1, and it cannot be made to stand. A parent sets it by
+  `clock/line`: events, the schedule, LLDP, how long a switch knows an address and the pause before a restart go by it.
+  OpenSM, ibsim, guests, loss, delay and limits of cables go by real time.
 - What a network shows by its own protocol may be later than the status. OpenSM needs a moment for its routes, for example.
 - Where two acts are given for one instant, they are done in no promised order. Give the second after the answer to the first.
+
+## A parent
+
+A run with `--driven` has `mode` `driven` in its status, and else `free`. Only a driven one takes `facts/set`, and it refuses
+the acts on cables and power.
+
+- The numbers begin at 1 in each run. The last number with the same body has the same answer, and nothing is done twice.
+  The next is done. Any other is `out-of-step`, with `expected`, and changes nothing. A state that is refused takes no number.
+- A state is whole: what it does not say of a cable or an enclosure is its zero, as no loss.
+- `settled` says of each network whether it had the facts when the call was answered. One that is down has them once it is up.
+- The logins of BMCs in a state are held in memory alone, and no answer, event, log or file has them.
+- A restore leaves the cables and the power as the parent last set them.
 
 ## Refusals
 
@@ -30,15 +44,14 @@ These words are of networks, or have a meaning of their own here:
 | Reason | Status | What it says |
 |---|---|---|
 | `conflict` | 409 | The port has another plug. A plug is never moved to a port that is taken |
-| `no-fault`, `no-manager`, `no-partition`, `no-switch`, `no-api`, `no-limit` | 409 | The network has nothing of that kind, or not now |
-| `network-down` | 409 | The network is not up. A snapshot that has faults of it is refused so too |
-| `not-ended` | 409 | What the network ran has not ended yet. Ask again |
-| `not-started` | 502 | The network failed again. The status has why |
-| `no-answer` | 502 | A network did not confirm a cable, a feed or a fault within 10 s. The act may have been done: read the status |
-| `other-site` | 409 | The snapshot is sound, and of other networks or cables |
-| `half-restored` | 409 | A restore reached only some of it. `why` has the word too, until a driver accepts that or restores again |
-| `too-late` | 408 | The body of the call did not come within 30 s |
-| `too-large` | 413 | The body of the call is too long |
+| `no-fault`, `no-manager`, `no-partition`, `no-switch`, `no-api`, `no-limit` | 409 | The network has nothing of that kind,
+or not now | | `network-down` | 409 | The network is not up. A snapshot that has faults of it is refused so too | |
+`not-ended` | 409 | What the network ran has not ended yet. Ask again | | `not-started` | 502 | The network failed again. The
+status has why | | `no-answer` | 502 | A network did not confirm a cable, a feed or a fault within 10 s. The act may have
+been done: read the status | | `other-site` | 409 | The snapshot is sound, and of other networks or cables | |
+`half-restored` | 409 | A restore reached only some of it. `why` has the word too, until a driver accepts that or restores
+again | | `too-late` | 408 | The body of the call did not come within 30 s | | `too-large` | 413 | The body of the call is
+too long |
 
 A later release may give words beside those that the document lists, as a `reason` or the `kind` of a change, and members that it
 does not have. A client has to take both.
@@ -46,7 +59,9 @@ does not have. A client has to take both.
 ## Snapshots and the next run
 
 - A snapshot has the cables, the power, the partitions, the faults and the acts that wait. It is a file on flightpath's computer,
-  so a driver elsewhere can neither fetch it nor give it.
+  or goes with the call: 64 MiB at most in a request. It is opaque.
+- `restore/check` refuses what `restore` would, and changes nothing.
+- Between `networks/hold` and `networks/release`, 30 s at most, no act, no facts and no change of partitions begins.
 - It waits for the act that is under way, and has what came of it. So no restore does an act twice.
 - A file that is damaged anywhere is refused as `not-snapshot`, and one of another version of the format as `other-version`.
 - It lacks what OpenSM works out, the addresses that switches have learned, and frames on their way.
@@ -55,10 +70,10 @@ does not have. A client has to take both.
 
 ## Why a run is not valid
 
-`why` has these words: `network-failed`, `network-down`, `network-trouble`, `half-restored`, `not-kept` while the directory cannot
-be written, and what the start of this run lost: `new-run`, `dropped` and `cut-short`. A fault that a driver made is no reason
-against a run, nor is an act that was refused. `failures` of a network goes up without an event if it fails again for the same
-reason.
+`why` has these words: `no-parent`, `network-failed`, `network-down`, `network-trouble`, `half-restored`, `not-kept` while
+the directory cannot be written, and what the start of this run lost: `new-run`, `dropped` and `cut-short`. A fault that a
+driver made is no reason against a run, nor is an act that was refused. `failures` of a network goes up without an event if
+it fails again for the same reason.
 
 `standIns` has what is assumed of the real thing in every run. That is no fault. [Stand-ins](../stand-ins.md) explains them.
 

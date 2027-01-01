@@ -120,7 +120,14 @@ func (s *Site) Snapshot(file string) (Taken, error) {
 	return Taken{}, ErrNoFile
 }
 
+// save takes the site and its networks for itself, where no hold has them already.
 func (s *Site) save() (*snapshot, Taken, error) {
+	s.gripping.Lock()
+	if s.held != nil {
+		defer s.gripping.Unlock() // so that the hold does not end while the snapshot is taken
+		return s.saved()
+	}
+	s.gripping.Unlock()
 	if err := s.begin(); err != nil {
 		return nil, Taken{}, err
 	}
@@ -132,6 +139,11 @@ func (s *Site) save() (*snapshot, Taken, error) {
 		}
 		defer release()
 	}
+	return s.saved()
+}
+
+// saved requires that nothing of the site moves.
+func (s *Site) saved() (*snapshot, Taken, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
@@ -207,6 +219,32 @@ func read(file string) (*snapshot, error) {
 	return snap, nil
 }
 
+// CheckRestore gives the error by which Restore would refuse a file, as things are now, and changes nothing. A restore can still
+// come to ErrHalf.
+func (s *Site) CheckRestore(file string) (doubts []string, err error) {
+	snap, err := read(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.fits(snap); err != nil {
+		return nil, err
+	}
+	same := func(c savedCable, l fabric.Link) bool { return c.A == text(l.A) && c.B == text(l.B) }
+	has := s.Cables.Save()
+	if !slices.EqualFunc(snap.Cables, has.Links, same) || len(snap.Power) != len(has.Power) {
+		return nil, ErrOtherSite
+	}
+	for name := range snap.Power {
+		if _, there := has.Power[name]; !there {
+			return nil, ErrOtherSite
+		}
+	}
+	if _, err := fabric.NewCables(heldOf(snap.Cables, nil).Links); err != nil {
+		return nil, ErrSnapshot
+	}
+	return snap.Doubts, nil
+}
+
 // fits looks at all that can be refused before anything is changed. The cables are held to it by their own Restore.
 func (s *Site) fits(snap *snapshot) error {
 	if len(snap.Networks) != len(s.Networks) {
@@ -230,7 +268,12 @@ func (s *Site) fits(snap *snapshot) error {
 	}
 	given := map[int]bool{}
 	for _, w := range snap.Waiting {
-		if w.ID < 1 || w.ID > maxID || given[w.ID] || w.In.Duration < 0 || s.known(w.Act) != nil {
+		if w.ID < 1 || w.ID > maxID || given[w.ID] || w.In.Duration < 0 {
+			return ErrSnapshot
+		}
+		if err := s.known(w.Act); errors.Is(err, ErrDriven) {
+			return ErrDriven
+		} else if err != nil {
 			return ErrSnapshot
 		}
 		given[w.ID] = true
@@ -243,7 +286,12 @@ func (s *Site) become(snap *snapshot) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.look()
-	if err := s.Cables.Restore(heldOf(snap.Cables, snap.Power)); errors.Is(err, fabric.ErrOther) {
+	if s.Parent != nil {
+		same := func(c savedCable, l fabric.Link) bool { return c.A == text(l.A) && c.B == text(l.B) }
+		if !slices.EqualFunc(snap.Cables, s.Cables.Save().Links, same) {
+			return ErrOtherSite
+		}
+	} else if err := s.Cables.Restore(heldOf(snap.Cables, snap.Power)); errors.Is(err, fabric.ErrOther) {
 		return ErrOtherSite
 	} else if err != nil {
 		return ErrSnapshot

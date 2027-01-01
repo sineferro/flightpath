@@ -20,6 +20,7 @@ import (
 	"github.com/sineferro/libhootl/api/endpoint"
 	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/files/dirlock"
 	"github.com/sineferro/libhootl/files/secret"
 	"github.com/spf13/cobra"
@@ -36,12 +37,14 @@ import (
 
 type serveConfig struct {
 	dir, listen, tokenFile, cert, key, clientCA string
-	fresh, insecureFiles                        bool
+	fresh, insecureFiles, driven                bool
+	noParentAfter                               time.Duration
 	given                                       []option // to serve, of kinds that may be in none of its files
 
 	ethernet   ether.Settings
 	infiniband ib.Settings
 	nvlink     nvlinkConfig
+	parent     *site.Parent // nil for a run that is free
 }
 
 // option is one of the command line, with the only kind of network that has it.
@@ -112,6 +115,10 @@ func (c *serveConfig) flags(cmd *cobra.Command) {
 		"the file of the CA that signs the clients' certificates, PEM. Without it a client needs none")
 	fl.BoolVar(&c.insecureFiles, "insecure-files", false,
 		"take the files of tokens, keys and the BMCs even if their group or others can read or write them")
+	fl.BoolVar(&c.driven, "driven", false,
+		"a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused")
+	fl.DurationVar(&c.noParentAfter, "no-parent-after", 10*time.Second,
+		"with --driven: how long the parent may be silent before the status has no-parent")
 	required(cmd, "dir")
 	cmd.MarkFlagsRequiredTogether("cert", "key")
 }
@@ -165,6 +172,9 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	if c.dir == "" {
 		return usage("--dir is empty: give the directory by its name, and . for the one that you are in")
 	}
+	if c.driven && c.noParentAfter <= 0 {
+		return usage("--no-parent-after is the time that a parent may be silent, and is more than none")
+	}
 	if err := apart(all); err != nil {
 		return err
 	}
@@ -210,10 +220,18 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	if err != nil {
 		return err
 	}
+	if c.driven {
+		c.parent = &site.Parent{Silence: c.noParentAfter, Base: clock.Real(), Time: site.NewLine(clock.Real())}
+	}
 	members := []site.Member{}
 	defer func() { err = errors.Join(err, closeAll(members)) }()
 	for _, w := range all {
-		m, err := c.member(ctx, w, network.Site{Source: cables, Log: log.With("network", w.name)})
+		in := network.Site{Source: cables, Log: log.With("network", w.name)}
+		var m site.Member
+		if c.parent != nil {
+			in.Clock = c.parent.Time
+		}
+		m, err = c.member(ctx, w, in)
 		if err != nil {
 			return err
 		}
@@ -225,7 +243,8 @@ func serveFiles(ctx context.Context, c serveConfig, kind string, files []string,
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s := site.New(ctx, site.Config{Cables: cables, HasPort: func(e fabric.End) bool { return ports[e] }, Networks: members,
-		Keep: c.kept(), From: was, Log: log})
+		Keep: c.kept(), From: was, Log: log,
+		Parent: c.parent, Clock: timeOf(c.parent)})
 	defer func() { cancel(); err = errors.Join(err, s.Wait()) }()
 	line := struct {
 		endpoint.Ready
@@ -416,8 +435,11 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 			return m, wrong(err)
 		}
 		config.Dir, config.Name, config.Version = dir, name, program.Version()
-		if c.nvlink.bmcs != "" {
+		switch {
+		case c.nvlink.bmcs != "":
 			config.BMC = closedBMCs(c.nvlink.bmcs, c.insecureFiles)
+		case c.parent != nil:
+			config.BMC = parentsBMCs(c.parent)
 		}
 		n, err := nvlink.Open(ctx, in, config)
 		if err != nil {
@@ -428,4 +450,12 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		m.At = func() site.At { return site.At{NMXC: n.NMXC()} }
 	}
 	return m, nil
+}
+
+// timeOf is the time of a site: nil, for the real one, without a parent.
+func timeOf(p *site.Parent) fabric.Clock {
+	if p == nil {
+		return nil
+	}
+	return p.Time
 }

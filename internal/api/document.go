@@ -14,6 +14,7 @@ import (
 	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/internal/site"
 	"github.com/sineferro/flightpath/network"
 )
@@ -40,8 +41,8 @@ func (s *server) api() *operator.API {
 			License: &huma.License{Name: "Apache-2.0", Identifier: "Apache-2.0"}},
 		Token:  "The token of the file that `flightpath serve` names as `tokenFile`.",
 		Groups: groups, Calls: s.calls(), Names: names, Words: words, Mend: mend,
-		Refuse: refuse,
-		Write:  s.write,
+		Refuse: refuse, Refusal: refusal{},
+		Write: s.write,
 	})
 }
 
@@ -55,9 +56,12 @@ func (s *server) write(w io.Writer, v any) error {
 
 // names are for types whose own name says too little.
 var names = map[reflect.Type]string{
-	reflect.TypeFor[operator.Refusal]():             "Reason",
+	reflect.TypeFor[refusal]():                      "Reason",
 	reflect.TypeFor[eventlog.Changes[site.Event]](): "Changes",
 	reflect.TypeFor[trust]():                        "Validity",
+	reflect.TypeFor[fabricapi.State]():              "FactsState",
+	reflect.TypeFor[fabricapi.Link]():               "SetLink",
+	reflect.TypeFor[fabricapi.Enclosure]():          "SetEnclosure",
 }
 
 func texts[T ~string](all []T) (words []string) {
@@ -95,7 +99,8 @@ var mend = map[string]func(*huma.Schema){
 		}
 		s.Properties["kind"].Description += text
 	},
-	"LinkAct": oneChange,
+	"LinkAct":  oneChange,
+	"FromBody": fileOrSnapshot,
 	"Period": func(s *huma.Schema) {
 		s.Properties["spoiled"].Description += " Flightpath looks at windows of about a second, and counts all of one that was " +
 			"not in order. With 0.01 or less the verdict may still be `kept`."

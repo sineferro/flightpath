@@ -50,3 +50,14 @@ func nvlinkOptions(c *nvlinkConfig, cmd *cobra.Command) {
 	fl.Uint32Var(&c.MulticastGroups, "multicast-groups", 0,
 		"how many multicast groups the partitions may be given in all, 0 for no limit")
 }
+
+// parentsBMCs has those that the facts of a parent say.
+func parentsBMCs(p *site.Parent) func(enclosure string) (gpuid.BMC, error) {
+	return func(enclosure string) (gpuid.BMC, error) {
+		b, known := p.BMC(enclosure)
+		if !known {
+			return gpuid.BMC{}, gpuid.ErrNoBMC
+		}
+		return gpuid.BMC(b), nil
+	}
+}

@@ -43,6 +43,7 @@ type Config struct {
 	Keep     string       // the file for the next run to go on from, "" for none
 	From     *Kept        // what Resume gave, nil for a site that begins anew
 	Log      *slog.Logger // nil for none
+	Parent   *Parent      // nil for a site that is free
 }
 
 // Site is safe for concurrent use.
@@ -63,6 +64,10 @@ type Site struct {
 	stirred chan struct{} // has one where waiting is another
 	doubts  validity.Reasons
 	unkept  bool // the last store failed
+
+	holds    sync.Mutex // one Hold at a time
+	gripping sync.Mutex // of held, and while a snapshot is taken of a site that is held
+	held     *hold      // nil for none
 
 	storing sync.Mutex // held before mu
 	stored  []byte
@@ -85,6 +90,9 @@ func New(ctx context.Context, c Config) *Site {
 		s.resume(c.From)
 	}
 	s.begins()
+	if s.Parent != nil {
+		s.Parent.hear()
+	}
 	s.store(false)
 	s.group.Go(s.keep)
 	for _, n := range c.Networks {
@@ -399,6 +407,9 @@ func (s *Site) known(a Act) error {
 		l != nil && count(l.To != nil, l.Loss != nil, l.Delay != nil) != 1 {
 		return ErrAct
 	}
+	if s.Parent != nil && a.Fault == nil {
+		return ErrDriven
+	}
 	has := s.Cables.Save()
 	link := func(name string) bool {
 		return slices.ContainsFunc(has.Links, func(l fabric.Link) bool { return text(l.A) == name })
@@ -567,7 +578,8 @@ var reasons = map[error]string{
 	fabric.ErrNoManager: "no-manager", fabric.ErrNoPartition: "no-partition", fabric.ErrNoSwitch: "no-switch",
 	fabric.ErrNoAPI: "no-api", network.ErrDown: "network-down", network.ErrEnding: "not-ended",
 	network.ErrFailed: "not-started",
-	ErrExists:         "exists", ErrNotWritten: "not-written", ErrNoFile: "no-file", ErrSnapshot: "not-snapshot",
+	ErrDriven:         "driven", ErrFree: "free",
+	ErrExists: "exists", ErrNotWritten: "not-written", ErrNoFile: "no-file", ErrSnapshot: "not-snapshot",
 	ErrVersion: "other-version", ErrOtherSite: "other-site", ErrHalf: HalfRestored,
 }
 

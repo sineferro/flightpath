@@ -86,6 +86,52 @@ func (c *Cables) Power(enclosure string, on bool) error {
 	return nil
 }
 
+// Set has it all be as a state of the same cables and enclosures says, with the lives of that. Up of a link there is whether
+// it is in and powered, so a cable of an end without power counts as in.
+func (c *Cables) Set(s State) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(s.Links) != len(c.links) || len(s.Enclosures) != len(c.power) {
+		return ErrOther
+	}
+	for name := range s.Enclosures {
+		if _, there := c.power[name]; !there {
+			return ErrOther
+		}
+	}
+	given := map[[2]End]Link{}
+	for _, l := range s.Links {
+		given[[2]End{l.A, l.B}] = l
+	}
+	links := slices.Clone(c.links)
+	for i, had := range links {
+		l, there := given[[2]End{had.A, had.B}]
+		if !there {
+			return ErrOther
+		}
+		if l.To == l.B {
+			l.To = End{}
+		}
+		for _, e := range l.plugs() {
+			of, there := s.Enclosures[e.Enclosure]
+			if !there {
+				return ErrNoEnclosure
+			}
+			l.Up = l.Up || !of.Powered
+		}
+		links[i] = l
+	}
+	if err := c.check(links); err != nil {
+		return err
+	}
+	if slices.Equal(c.links, links) && maps.Equal(c.power, s.Enclosures) {
+		return nil
+	}
+	c.links, c.power = links, maps.Clone(s.Enclosures)
+	c.board.Set(c.now())
+	return nil
+}
+
 // Saved is all that Cables has. Up of a link is whether it is in, which tells one that is out from one without power.
 type Saved struct {
 	Links []Link

@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/sineferro/libhootl/api/operator"
 
+	"github.com/sineferro/flightpath/fabricapi"
 	"github.com/sineferro/flightpath/internal/site"
 )
 
@@ -31,16 +32,12 @@ var groups = []*huma.Tag{
 }
 
 type (
-	// Clock is not of this package alone, as huma sees no member of a type inside another that is.
-	Clock struct {
-		Now   time.Time `json:"now" doc:"The time, by which every event and act is dated."`
-		Scale float64   `json:"scale" doc:"How fast that goes against real time, which is always 1."`
-	}
 	status struct {
 		Site  string  `json:"site" doc:"The names of the networks, with a + between two."`
 		Run   string  `json:"run" doc:"Another text each time that the program starts."`
-		Scale float64 `json:"scale" doc:"How fast the time goes against real time, which is always 1."`
+		Scale float64 `json:"scale" doc:"How fast the time goes against real time, which is 1 in a run that is free."`
 		site.State
+		Mode     string              `json:"mode" doc:"'driven' where a parent sets the facts, else 'free'." enum:"free,driven"`
 		StandIns map[string][]string `json:"standIns" doc:"What is assumed of each kind of network, in fixed words."`
 	}
 	trust struct {
@@ -48,12 +45,13 @@ type (
 		Why   []string `json:"why" doc:"Why the run is not valid, in fixed words."`
 	}
 	doubted struct {
-		Clock
+		fabricapi.Clock
 		Doubts []string `json:"doubts" doc:"Why the run of the snapshot was not valid, as 'why' of the status."`
 	}
 	taken struct {
-		Clock
+		fabricapi.Clock
 		site.Taken
+		Snapshot []byte `json:"snapshot,omitempty" doc:"Where no file was named: all that a restore takes. Nobody reads into it."`
 	}
 	done struct {
 		At time.Time `json:"at" doc:"The instant that it was done at."`
@@ -74,9 +72,21 @@ type (
 		Seq uint64 `json:"seq" doc:"The 'seq' of that status."`
 	}
 	fileBody struct {
-		File string `json:"file" doc:"The whole path of the file, on the computer that flightpath runs on." pattern:"^/"`
+		File string `json:"file,omitempty" doc:"The whole path of the file, on flightpath's computer." pattern:"^/"`
+	}
+	fromBody struct {
+		File     string `json:"file,omitempty" doc:"The whole path of the file, on flightpath's computer." pattern:"^/"`
+		Snapshot []byte `json:"snapshot,omitempty" doc:"The snapshot as the answer of 'snapshot' had it."`
 	}
 )
+
+// factsBody is room for the largest number of cables that a state may have.
+const factsBody = 32 << 20
+
+// snapshotBody is the most of a snapshot that goes with a call. A larger one goes by a file.
+const snapshotBody = 64 << 20
+
+func fileOrSnapshot(s *huma.Schema) { operator.OneOf(s, "file", "snapshot") }
 
 func oneChange(s *huma.Schema) { operator.OneOf(s, "to", "loss", "delay") }
 
@@ -99,14 +109,34 @@ func (s *server) calls() []operator.Call {
 				"what is assumed, and whether the run is valid. All of it is of one instant, so the events " +
 				"after `seq` are what changed since.",
 			Do: operator.Gives(func(_ context.Context, _ *struct{}) (status, error) {
-				return status{Site: s.Name, Run: s.Site.Run(), Scale: 1, State: s.Site.State(), StandIns: s.StandIns}, nil
+				mode := "free"
+				if s.Site.Parent != nil {
+					mode = "driven"
+				}
+				return status{Site: s.Name, Run: s.Site.Run(), Scale: s.Site.Scale(), Mode: mode, State: s.Site.State(),
+					StandIns: s.StandIns}, nil
 			}),
 		},
 		{
 			Method: "GET", Path: "/v0/clock", ID: "clock", Group: groupRun, Summary: "The time",
-			Text: "Gives the time. It goes as fast as that of the computer, and cannot be changed, as OpenSM and the " +
-				"programs at the ports go by the same.",
-			Do: operator.Gives(func(_ context.Context, _ *struct{}) (Clock, error) { return s.clock(), nil }),
+			Text: "Gives the time. In a free run it goes as fast as that of the computer, and cannot be changed. A parent " +
+				"sets it by `clock/line`.",
+			Do: operator.Gives(func(_ context.Context, _ *struct{}) (fabricapi.Clock, error) { return s.clock(), nil }),
+		},
+		{
+			Method: "POST", Path: "/v0/clock/line", ID: "clock-line", Group: groupRun, Summary: "Set the time, as a parent",
+			Text: "Has the time of a driven run be `site` + `scale` x (now - `epoch`). A `number` that is not above the " +
+				"last is `out-of-step`. By this time go the events, the schedule, what Ethernet does by time, and the " +
+				"pause before a restart. OpenSM, ibsim, cards, limits of cables and programs at the ports go by the real " +
+				"time.",
+			Example: `{"number": 1, "epoch": "2026-01-01T00:00:00Z", "site": "2026-01-01T00:00:00Z", "scale": 2}`,
+			Refuses: refusals("bad-body", "free", "out-of-step"),
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[fabricapi.Line]) (fabricapi.Clock, error) {
+				if err := s.Site.SetLine(in.Body); err != nil {
+					return fabricapi.Clock{}, err
+				}
+				return s.clock(), nil
+			}),
 		},
 		{
 			Method: "GET", Path: "/v0/changes", ID: "changes", Group: groupRun, Summary: "What changed since",
@@ -156,10 +186,25 @@ func (s *server) calls() []operator.Call {
 			}),
 		},
 		{
+			Method: "POST", Path: "/v0/facts/set", ID: "facts-set", Group: groupFacts, Summary: "Set all facts, as a parent",
+			Text: "Takes all cables, power and lives at once, of a run that was started with `--driven`. The first has the " +
+				"`number` 1, and each next one more. The last number with the same body has the same answer, and nothing is " +
+				"done, which is also how a parent says that it is still there. Any other number is `out-of-step`, and " +
+				"`expected` has the next: send the whole state anew. It is answered once each network that is up has the " +
+				"facts, or has had 10 s.",
+			Example: `{"number": 1, "state": {"links": [{"a": "host-1/eth0", "b": "leaf-1/swp1", "up": true}], ` +
+				`"enclosures": {"host-1": {"powered": true}, "leaf-1": {"powered": true}}}}`,
+			Size:    factsBody,
+			Refuses: refusals("bad-body", "invalid", "conflict", "other-site", "free", "out-of-step", "stopping"),
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[fabricapi.SetFacts]) (fabricapi.Set, error) {
+				return s.Site.SetFacts(in.Body)
+			}),
+		},
+		{
 			Method: "POST", Path: "/v0/facts/path", ID: "facts-path", Group: groupFacts, Summary: "Pull a cable, or put it back",
 			Text: "Pulls the cable of a path, or puts it back in. Every cable is a path of its own, by the name of its " +
 				"link." + anAct,
-			Example: `{"path": "host-1/eth0", "out": true}`, Refuses: refusesAct,
+			Example: `{"path": "host-1/eth0", "out": true}`, Refuses: append(refusals("driven"), refusesAct...),
 			Do: act(s, func(b *site.PathAct) site.Act { return factAct(site.FactAct{Path: b}) }),
 		},
 		{
@@ -168,14 +213,14 @@ func (s *server) calls() []operator.Call {
 				"frame takes. The body has exactly one of `to`, `loss` and `delay`; a loss of 0 and a delay of `0s` end it, " +
 				"and the plug goes back by its own port in `to`. A link of InfiniBand or NVLink is down while the plug is in " +
 				"another port. Loss and delay are for Ethernet, and for the data of InfiniBand cards." + anAct,
-			Example: `{"link": "host-1/eth0", "loss": 0.01}`, Refuses: append(refusals("conflict"), refusesAct...),
+			Example: `{"link": "host-1/eth0", "loss": 0.01}`, Refuses: append(refusals("conflict", "driven"), refusesAct...),
 			Do: act(s, func(b *site.LinkAct) site.Act { return factAct(site.FactAct{Link: b}) }),
 		},
 		{
 			Method: "POST", Path: "/v0/facts/feed", ID: "facts-feed", Group: groupFacts, Summary: "Switch the power of an " +
 				"enclosure",
 			Text:    "Switches the power of a host or a switch. Each has a feed of its own, by its name." + anAct,
-			Example: `{"feed": "leaf-1", "on": false}`, Refuses: refusesAct,
+			Example: `{"feed": "leaf-1", "on": false}`, Refuses: append(refusals("driven"), refusesAct...),
 			Do: act(s, func(b *site.FeedAct) site.Act { return factAct(site.FactAct{Feed: b}) }),
 		},
 		{
@@ -207,7 +252,7 @@ func (s *server) calls() []operator.Call {
 				"the instant is refused here. The events with the number as `actId` tell what came of it, and `refused` is one " +
 				"of them. None, once the act is gone from the schedule, is an act that changed nothing.",
 			Example: `{"act": "facts-feed", "body": {"feed": "leaf-1", "on": false}, "after": "10s"}`,
-			Refuses: refusals("bad-body", "past", "no-act", "invalid"),
+			Refuses: refusals("bad-body", "past", "no-act", "invalid", "driven"),
 			Do:      operator.Schedules(s.Site.Now),
 		},
 		{
@@ -218,33 +263,79 @@ func (s *server) calls() []operator.Call {
 			Do:      operator.Clears(s.Site.Cancel, s.Site.Clear),
 		},
 		{
-			Method: "POST", Path: "/v0/snapshot", ID: "snapshot", Group: groupSnapshots, Summary: "Write a snapshot",
-			Text: "Writes all that there is to a file that is not there yet: cables, power, what each network owns, faults, " +
-				"and acts that wait. An act or a change of partitions meanwhile waits, and one that is under way is done first.",
+			Method: "POST", Path: "/v0/networks/hold", ID: "networks-hold", Group: groupSnapshots,
+			Summary: "Have nothing move",
+			Text: "Has no act, no facts and no change of partitions begin until `networks/release`, or for 30 s, so that " +
+				"the snapshots of several programs are of one instant. They wait meanwhile, and so does a restore. A " +
+				"snapshot does not. A hold of a run that is held does nothing, and gives no more time.",
+			Refuses: refusals("no-answer", "stopping"),
+			Do:      operator.Does(func(context.Context, *struct{}) error { return s.Site.Hold() }),
+		},
+		{
+			Method: "POST", Path: "/v0/networks/release", ID: "networks-release", Group: groupSnapshots,
+			Summary: "End a hold",
+			Text:    "Has what waits go on. It does nothing where there is no hold.",
+			Do:      operator.Does(func(context.Context, *struct{}) error { s.Site.Release(); return nil }),
+		},
+		{
+			Method: "POST", Path: "/v0/snapshot", ID: "snapshot", Group: groupSnapshots, Summary: "Take a snapshot",
+			Text: "Takes all that there is: cables, power, what each network owns, faults, and acts that wait. With `file` " +
+				"it is written to a file that is not there yet, and without it is in the answer. An act or a change of " +
+				"partitions meanwhile waits, and one that is under way is done first.",
 			Example: `{"file": "/home/me/all-up"}`,
 			Refuses: refusals("bad-body", "no-file", "exists", "not-written", "stopping"),
 			Do: operator.Gives(func(_ context.Context, in *operator.Body[fileBody]) (taken, error) {
-				of, err := onFile(in.Body, s.Site.Snapshot)
-				return taken{s.clock(), of}, err
+				if in.Body.File == "" {
+					b, of, err := s.Site.SnapshotBytes()
+					return taken{s.clock(), of, b}, err
+				}
+				of, err := onFile(in.Body.File, s.Site.Snapshot)
+				return taken{s.clock(), of, nil}, err
 			}),
 		},
 		{
 			Method: "POST", Path: "/v0/restore", ID: "restore", Group: groupSnapshots, Summary: "Become a snapshot",
 			Text: "Makes all as it was in a snapshot, of this run or another of the same files, and answers once it is. The " +
-				"time goes on from where it is, and an act that waited has the time that it had left. But for " +
-				"`half-restored`, a refusal has changed nothing.",
+				"time goes on from where it is, and an act that waited has the time that it had left. A driven run keeps " +
+				"the cables and the power as its parent set them. But for `half-restored`, a refusal has changed nothing.",
 			Example: `{"file": "/home/me/all-up"}`,
-			Refuses: refusals("bad-body", "not-snapshot", "other-version", "no-file", "other-site", "network-down",
-				"half-restored", "stopping"),
-			Do: operator.Gives(func(_ context.Context, in *operator.Body[fileBody]) (doubted, error) {
-				doubts, err := onFile(in.Body, s.Site.Restore)
+			Size:    snapshotBody,
+			Refuses: refusals(append(restoreRefuses, "half-restored")...),
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[fromBody]) (doubted, error) {
+				doubts, err := s.from(in.Body, s.Site.Restore)
+				return doubted{s.clock(), doubts}, err
+			}),
+		},
+		{
+			Method: "POST", Path: "/v0/restore/check", ID: "restore-check", Group: groupSnapshots,
+			Summary: "Whether a snapshot would be taken",
+			Text: "Gives the refusal that `restore` would give now, and changes nothing. A restore that passes it can " +
+				"still end `half-restored`.",
+			Example: `{"file": "/home/me/all-up"}`,
+			Size:    snapshotBody,
+			Refuses: refusals(restoreRefuses...),
+			Do: operator.Gives(func(_ context.Context, in *operator.Body[fromBody]) (doubted, error) {
+				doubts, err := s.from(in.Body, s.Site.CheckRestore)
 				return doubted{s.clock(), doubts}, err
 			}),
 		},
 	}
 }
 
-func (s *server) clock() Clock { return Clock{s.Site.Now(), 1} }
+var restoreRefuses = []string{"bad-body", "not-snapshot", "other-version", "no-file", "other-site", "network-down",
+	"not-written", "driven", "stopping"}
+
+// from has do with the snapshot of a body.
+func (s *server) from(body fromBody, do func(file string) ([]string, error)) ([]string, error) {
+	if body.File == "" {
+		return s.Site.WithBytes(body.Snapshot, do)
+	}
+	return onFile(body.File, do)
+}
+
+func (s *server) clock() fabricapi.Clock {
+	return fabricapi.Clock{Now: s.Site.Now(), Scale: s.Site.Scale()}
+}
 
 func factAct(a site.FactAct) site.Act { return site.Act{FactAct: a} }
 
@@ -259,9 +350,9 @@ func act[B any](s *server, of func(*B) site.Act) operator.Doer {
 	})
 }
 
-func onFile[T any](body fileBody, do func(string) (T, error)) (of T, err error) {
-	if !filepath.IsAbs(body.File) {
+func onFile[T any](file string, do func(string) (T, error)) (of T, err error) {
+	if !filepath.IsAbs(file) {
 		return of, refused("bad-body")
 	}
-	return do(body.File)
+	return do(file)
 }

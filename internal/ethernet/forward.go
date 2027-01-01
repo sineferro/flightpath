@@ -15,10 +15,11 @@ const (
 	header   = 14
 	maxFrame = header + 2*4 + 9216 // two tags, and the MTU that switches have for jumbo frames
 
-	maxStations = 1024 // at a port. The frames for more go to all ports
-	stationLife = 300  // seconds without a frame of its own
-	maxFlooded  = 1000 // frames a second from a port for all ports. More are lost
-	maxLate     = 1024 // frames that a delay holds in each direction of a cable. More are lost
+	maxStations = 1024             // at a port. The frames for more go to all ports
+	behindMost  = 10 * time.Second // of the seconds of the site that are made good
+	stationLife = 300              // seconds without a frame of its own
+	maxFlooded  = 1000             // frames a second from a port for all ports. More are lost
+	maxLate     = 1024             // frames that a delay holds in each direction of a cable. More are lost
 )
 
 // station is where an address was last heard.

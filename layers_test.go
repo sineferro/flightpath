@@ -55,10 +55,12 @@ var layers = map[string][]string{
 		"internal/partition", "internal/ufm", hootl + "/files/secret"},
 	"network/nvlink": {"fabric", "network", "internal/credentials", "internal/gate", "internal/held", "internal/nmxc",
 		"internal/partition", "nmxc/gpuid", hootl + "/files/secret"},
-	"internal/site": {"fabric", "network", "internal/held", hootl + "/api/eventlog", hootl + "/api/validity", hootl + "/clock",
+	"fabricapi": {hootl + "/clock/duration"},
+	"internal/site": {"fabric", "fabricapi", "network", "internal/held", hootl + "/api/eventlog", hootl + "/api/validity",
+		hootl + "/clock",
 		hootl + "/clock/duration", hootl + "/files/bounded", hootl + "/files/sealed"},
 	"api": {"internal/api"},
-	"internal/api": {"fabric", "network", "internal/site", "internal/held", "net/http",
+	"internal/api": {"fabric", "fabricapi", "network", "internal/site", "internal/held", "net/http",
 		"github.com/danielgtaylor/huma/v2", hootl + "/api/endpoint", hootl + "/api/eventlog", hootl + "/api/operator"},
 	"examples/embed":   {"fabric", "network", "network/ether"},       // public packages alone
 	"internal/standin": {"net/http/...", hootl + "/testing/isolate"}, // for tests
@@ -66,7 +68,7 @@ var layers = map[string][]string{
 	"internal/command": {"fabric", "internal/ethernet", "internal/infiniband", "network",
 		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api",
 		"topology/cabling", "topology/report", hootl + "/api/endpoint", hootl + "/cli/exitcode", hootl + "/cli/program",
-		hootl + "/files/yamlfile",
+		hootl + "/clock", hootl + "/files/yamlfile",
 		hootl + "/files/dirlock", hootl + "/files/secret", hootl + "/files/wholefile"},
 }
 

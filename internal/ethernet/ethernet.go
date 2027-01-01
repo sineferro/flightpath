@@ -221,7 +221,12 @@ func (f *Fabric) Serve(ctx context.Context, src fabric.Source, began func(listen
 			missing = f.follow(state)
 		case <-second:
 			due = due.Add(time.Second)
-			second = f.Clock.After(due.Sub(f.Clock.Now()))
+			now := f.Clock.Now()
+			// A parent may have set the time elsewhere.
+			if wait := due.Sub(now); wait > time.Second || wait < -behindMost {
+				due = now.Add(time.Second)
+			}
+			second = f.Clock.After(due.Sub(now))
 			f.tick()
 		case <-f.ended:
 		case <-realSecond:

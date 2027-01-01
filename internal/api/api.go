@@ -7,6 +7,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -56,20 +57,24 @@ var reasons = map[string]operator.Reason{
 	"no-act":        {Status: http.StatusBadRequest, Text: "There is no such act, or it is none that can wait."},
 	"not-snapshot":  {Status: http.StatusBadRequest, Text: "The file is broken, or is no snapshot."},
 	"other-version": {Status: http.StatusBadRequest, Text: "The snapshot is of another version of the format."},
-	"no-file":       {Status: http.StatusNotFound, Text: "No file can be read there, or none can be made."},
-	"not-pending":   {Status: http.StatusConflict, Text: "The act is under way, or was done, refused or taken back."},
-	"other-run":     {Status: http.StatusConflict, Text: "The status that is accepted is of an earlier run."},
-	"conflict":      {Status: http.StatusConflict, Text: "The port has another plug."},
-	"no-limit":      {Status: http.StatusConflict, Text: "The network's cables have no limit."},
-	"no-fault":      {Status: http.StatusConflict, Text: "The network has no fault of this kind."},
-	"no-manager":    {Status: http.StatusConflict, Text: "The subnet manager is not running."},
-	"no-partition":  {Status: http.StatusConflict, Text: "The network has no partition of this P_Key."},
-	"no-switch":     {Status: http.StatusConflict, Text: "The network has no switch of this name with power."},
-	"no-api":        {Status: http.StatusConflict, Text: "The network serves no API, or its enclosure has no power."},
-	"network-down":  {Status: http.StatusConflict, Text: "The network is not up."},
-	"not-ended":     {Status: http.StatusConflict, Text: "What the network ran has not ended yet. Ask again."},
-	"exists":        {Status: http.StatusConflict, Text: "There is a file of that name."},
-	"other-site":    {Status: http.StatusConflict, Text: "The snapshot is of other networks or cables."},
+	"driven":        {Status: http.StatusConflict, Text: "A parent sets the facts of this run."},
+	"free":          {Status: http.StatusConflict, Text: "This run has no parent: it was not started with `--driven`."},
+	"out-of-step": {Status: http.StatusConflict, Text: "The number is neither the last again, with the same body, nor " +
+		"the next. `expected` has the next."},
+	"no-file":      {Status: http.StatusNotFound, Text: "No file can be read there, or none can be made."},
+	"not-pending":  {Status: http.StatusConflict, Text: "The act is under way, or was done, refused or taken back."},
+	"other-run":    {Status: http.StatusConflict, Text: "The status that is accepted is of an earlier run."},
+	"conflict":     {Status: http.StatusConflict, Text: "The port has another plug."},
+	"no-limit":     {Status: http.StatusConflict, Text: "The network's cables have no limit."},
+	"no-fault":     {Status: http.StatusConflict, Text: "The network has no fault of this kind."},
+	"no-manager":   {Status: http.StatusConflict, Text: "The subnet manager is not running."},
+	"no-partition": {Status: http.StatusConflict, Text: "The network has no partition of this P_Key."},
+	"no-switch":    {Status: http.StatusConflict, Text: "The network has no switch of this name with power."},
+	"no-api":       {Status: http.StatusConflict, Text: "The network serves no API, or its enclosure has no power."},
+	"network-down": {Status: http.StatusConflict, Text: "The network is not up."},
+	"not-ended":    {Status: http.StatusConflict, Text: "What the network ran has not ended yet. Ask again."},
+	"exists":       {Status: http.StatusConflict, Text: "There is a file of that name."},
+	"other-site":   {Status: http.StatusConflict, Text: "The snapshot, or the state, is of other networks or cables."},
 	"half-restored": {Status: http.StatusConflict, Text: "A fault or the partitions of a network are not as in the snapshot, " +
 		"and all else is. The event says which."},
 	"not-written": {Status: http.StatusInternalServerError, Text: "The file cannot be written, as on a full disk."},
@@ -91,6 +96,15 @@ func refused(word string) operator.Refusal {
 	return operator.Refusal{Status: reasons[word].Status, Reason: word}
 }
 
+// refusal is an operator.Refusal, with what only some have.
+type refusal struct {
+	operator.Refusal
+	Expected uint64 `json:"expected,omitzero" doc:"With 'out-of-step': the number that is expected."`
+}
+
 func refuse(err error) huma.StatusError {
+	if of, is := errors.AsType[site.OutOfStep](err); is {
+		return refusal{refused("out-of-step"), of.Expected}
+	}
 	return refused(site.Reason(err))
 }

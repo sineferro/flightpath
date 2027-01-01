@@ -166,6 +166,21 @@ A network with `technology: NVLink` is served as [NMX-C](../reference/nmxc.md), 
 a cable unless `--primary` names another. `--nmxc-listen` is its address. The ids of its GPUs are read from the BMCs
 that [the file of `--bmcs`](nvlink.md#the-file-of-the-bmcs) names, and without it the domain is of little use.
 
+### Driven by a parent
+
+With `--driven` another program has the cables and the power, and tells flightpath all of them at once by `facts/set`. It
+numbers what it sends from 1, and sends the last again, the same, to say that it is still there:
+
+```
+curl -sS -H "Authorization: Bearer $TOKEN" "$API/v0/facts/set" -d '{"number": 1, "state": {
+  "links": [{"a": "host-1/eth0", "b": "leaf-1/swp1", "up": true}],
+  "enclosures": {"host-1": {"powered": true}, "leaf-1": {"powered": true}}}}'
+```
+
+The state has every cable and enclosure of the files. `facts-path`, `facts-link` and `facts-feed` are refused with `driven`.
+On `out-of-step` send the whole state with the number in `expected`. A parent that is silent for `--no-parent-after`, 10 s
+if not said, is `no-parent` in `why`, and the networks go on with what they were last told.
+
 ## What it holds, and when that is in force
 
 - **Every cable is a path of its own**, named as its link by its `a` end, and **every host and switch has a feed of its own**, by

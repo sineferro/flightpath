@@ -35,6 +35,9 @@ figure is given as two bounds, or is an error that says it is too large.
 |---|---|---|---|
 | The header of a request | 10 s, and 64 KiB | those of libhootl's httpserver package | The connection is closed, or the request is refused |
 | The body of a request | 64 KiB for the operator API, 1 MiB for UFM's, 30 s for both | `ufm.maxBody`, `ufm.bodyIn`, and for the operator API those of libhootl's operator package | Refused |
+| The facts of a parent, by `facts/set` | 32 MiB, and 131072 cables | `api.factsBody` | Refused |
+| A snapshot in a request of `restore` or `restore/check` | 64 MiB | `api.snapshotBody` | Refused. Use a file |
+| A hold of `networks/hold` | 30 s | `site.holdLimit` | It ends |
 | A token, and its file | At least 16 characters for the operator API, 1 for UFM's, and 64 KiB for either file | those of libhootl's secret package | Refused at the start |
 | A connection without a request | 30 s | that of libhootl's httpserver package | It is closed |
 | Connections to one API | 64 | that of libhootl's httpserver package | More wait until one closes |
