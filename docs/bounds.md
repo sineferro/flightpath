@@ -41,6 +41,7 @@ figure is given as two bounds, or is an error that says it is too large.
 | A hold of `networks/hold` | 30 s | `site.holdLimit` | It ends |
 | A question in GraphQL | 16 fields deep, 30000 things visited, 1000 fields named, 16 operations and fragments | those of libhootl's gqlguard package | Refused, `too-deep` or `too-much` |
 | An answer to a question | 8 MiB, by 16 bytes for each field and those of its texts | `graph.maxAnswer` | Refused, `too-much` |
+| A file of a certificate or of its key | 1 MiB | those of libhootl's tlscert and tlsfiles packages | Refused at the start, and later the last good one stays |
 | A token, and its file | At least 16 characters for the operator API, 1 for UFM's, and 64 KiB for either file | those of libhootl's secret package | Refused at the start |
 | A connection without a request | 30 s | that of libhootl's httpserver package | It is closed |
 | Connections to one API | 64 | that of libhootl's httpserver package | More wait until one closes |
@@ -120,8 +121,8 @@ an error:
 
 ## What has no limit
 
-- **Files of flightpath's own and of credentials** are read whole: the partitions in `--dir`, what OpenSM writes there,
-  certificates, keys, and the file of `--bmcs`. Whoever can write them is trusted.
+- **Files of flightpath's own and of the BMCs** are read whole: the partitions in `--dir`, what OpenSM writes there, and the
+  file of `--bmcs`. Whoever can write them is trusted.
 - **The networks of one `serve`** are as many as its files name. Each InfiniBand runs an ibsim and an OpenSM of its own, and
   the limits of InfiniBand below are those of each.
 - **Acts that wait** are as many as were given, and all of them are written again at each change.

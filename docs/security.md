@@ -16,7 +16,9 @@ Kubernetes gives a Secret. Flightpath refuses it with exit code 4 otherwise: `ch
 [embeds a network](guides/embed.md) by its `Settings` has this check for the token of UFM's API and the keys of UFM's API and
 NMX-C, and turns it off by `InsecureFiles` there. The file of the BMCs is its own to check.
 
-The files of the operator API are read again while it runs, so whoever can write them decides who has the API from then on.
+The files of the operator API, and the certificates of NMX-C and UFM's API with their keys and CA, are read again while it
+runs, so whoever can write them decides who has the API from then on. A renewed key that others can read is refused too, and the
+last good one stays.
 
 ## Threat model
 

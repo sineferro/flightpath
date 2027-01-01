@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"net"
 	"regexp"
@@ -42,8 +41,7 @@ type Server struct {
 	GPUPort    *regexp.Regexp // the ports that are a GPU's. The first group is the GPU's name
 	// Name and Version are of this program, which Hello gives as the one component there is.
 	Name, Version string
-	Certificates  []tls.Certificate // none for plain text
-	Clients       *x509.CertPool    // of those who sign the certificate that a client must have, nil for clients without one
+	TLS           *tls.Config // nil for plain text
 }
 
 // Serve answers at l until ctx ends. Then it closes l and every connection, and no call is under way when it returns.
@@ -57,12 +55,8 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 		return answer, err
 	}
 	options := []grpc.ServerOption{grpc.WaitForHandlers(true), grpc.UnaryInterceptor(hold)}
-	if len(s.Certificates) > 0 {
-		config := &tls.Config{Certificates: s.Certificates, MinVersion: tls.VersionTLS12}
-		if s.Clients != nil {
-			config.ClientAuth, config.ClientCAs = tls.RequireAndVerifyClientCert, s.Clients
-		}
-		options = append(options, grpc.Creds(credentials.NewTLS(config)))
+	if s.TLS != nil {
+		options = append(options, grpc.Creds(credentials.NewTLS(s.TLS)))
 	}
 	g := grpc.NewServer(options...)
 	pb.RegisterNMX_ControllerServer(g, s)

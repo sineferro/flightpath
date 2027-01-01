@@ -386,7 +386,8 @@ The network in the line that flightpath prints then also has `"ufm":"0.0.0.0:844
 - **When it listens**: only while the host of `--manager` has power. Without power the port is closed and connections break.
   Choose a port outside of the range that the system gives to any program, for the same reason as with
   [NMX-C](nvlink.md#what-it-serves).
-- **TLS**: without a certificate it is plain text, and flightpath then accepts only a loopback address.
+- **TLS**: without a certificate it is plain text, and flightpath then accepts only a loopback address. A renewed certificate or
+  key is used from the next connection on, as [at NMX-C](nvlink.md#with-tls).
 - **The files of the token and of the key** are for their owner alone: `chmod 600 ufm-token ufm.key`. Flightpath refuses them with
   exit code 4 if others can read or write them, unless you give `--insecure-files`.
 - **Login**: each request has the header `Authorization: Basic TOKEN`, with exactly what is in the file. For clients that log in

@@ -517,10 +517,10 @@ func TestServe(t *testing.T) {
 	withTLS := httptest.NewUnstartedServer(nil)
 	withTLS.StartTLS()
 	defer withTLS.Close()
-	for scheme, certificates := range map[string][]tls.Certificate{"http": nil, "https": withTLS.TLS.Certificates} {
+	for scheme, secured := range map[string]*tls.Config{"http": nil, "https": withTLS.TLS} {
 		t.Run(scheme, func(t *testing.T) {
 			tr := newTrial(t)
-			tr.Certificates = certificates
+			tr.TLS = secured
 			ctx, cancel := context.WithCancel(t.Context())
 			address, over := tr.serve(ctx)
 			begun, ended := make(chan struct{}), false

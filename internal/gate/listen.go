@@ -4,33 +4,30 @@ package gate
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"log/slog"
 	"net"
-	"net/netip"
+	"strings"
+
+	"github.com/sineferro/libhootl/net/listen"
+	"github.com/sineferro/libhootl/net/tlsfiles"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/held"
 )
 
-// Listen is at the address as it is written: net would take 0.0.0.0 for every address of IPv6 too, and call it [::].
-func Listen(ctx context.Context, address string) (net.Listener, error) {
-	network := "tcp"
-	if at, err := netip.ParseAddrPort(address); err == nil && at.Addr().Is4() {
-		network = "tcp4"
-	}
-	return new(net.ListenConfig).Listen(ctx, network, address)
-}
-
 // ErrPlain is an API without a certificate that others than this computer would reach.
 var ErrPlain = errors.New("without a certificate it is IP:PORT of a loopback address, as it is in plain text")
 
-// CheckAddress says whether an address is host:port with an IP address, which is of loopback for an API in plain text.
+// CheckAddress says whether an address is IP:PORT, which is of loopback for an API in plain text. Such an API has no unix
+// socket, as its clients dial it by TCP.
 func CheckAddress(address string, plain bool) error {
-	at, err := netip.ParseAddrPort(address)
-	switch {
-	case plain && (err != nil || !at.Addr().IsLoopback()):
+	err := listen.Check(address, !plain)
+	switch socket := strings.HasPrefix(address, "unix:"); {
+	case plain && (socket || err != nil):
 		return ErrPlain
-	case err != nil:
+	case socket || err != nil:
 		return errAddress
 	}
 	return nil
@@ -40,15 +37,25 @@ var errAddress = errors.New("it is IP:PORT")
 
 // Settle picks the port of an address with the port 0, so that it is the same each time that an enclosure gets power, and finds
 // out at once whether it is free.
-func Settle(ctx context.Context, address string, plain bool) (string, error) {
+func Settle(address string, plain bool) (string, error) {
 	if err := CheckAddress(address, plain); err != nil {
 		return "", err
 	}
-	l, err := Listen(ctx, address)
+	l, err := listen.At(address, !plain)
 	if err != nil {
 		return "", err
 	}
 	return l.Addr().String(), l.Close()
+}
+
+// TLS is that of a server with these files, which are read again for each connection, and nil where they name no certificate.
+func TLS(files tlsfiles.Files, log *slog.Logger) (*tls.Config, error) {
+	if files.Cert == "" {
+		return nil, nil //nolint:nilnil // plain text
+	}
+	return tlsfiles.Server(files, nil, func(err error) {
+		log.Warn("a certificate or key that was renewed cannot be used: the last one stays", "error", err)
+	})
 }
 
 // follow is Gate.Serve by the power alone.
@@ -62,7 +69,7 @@ func follow(ctx context.Context, src fabric.Source, enclosure, address string, b
 		state, changed := src.State()
 		switch on := state.Enclosures[enclosure].Powered; {
 		case on && stop == nil:
-			l, err := Listen(ctx, address)
+			l, err := listen.At(address, true) // Settle has checked who may reach it
 			if err != nil {
 				return err
 			}

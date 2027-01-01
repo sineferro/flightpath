@@ -43,11 +43,11 @@ type Server struct {
 		Ports(context.Context) ([]infiniband.Port, error)
 		Managed() error // nil where the partitions can be put in force
 	}
-	Partitions   *partition.Subnet
-	Token        string            // what follows Basic in a request's Authorization, as it is
-	Certificates []tls.Certificate // none for plain text
-	Version      string            // of UFM, to be told
-	Log          *slog.Logger
+	Partitions *partition.Subnet
+	Token      string      // what follows Basic in a request's Authorization, as it is
+	TLS        *tls.Config // nil for plain text
+	Version    string      // of UFM, to be told
+	Log        *slog.Logger
 }
 
 // Serve answers at l until ctx ends. Then it closes l and every connection, and no call is under way when it returns.
@@ -55,7 +55,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	group, ctx := held.New(ctx)
 	defer group.End()
 	handler := s.handler()
-	c := httpserver.Config{Log: s.Log, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	c := httpserver.Config{Log: s.Log, TLS: s.TLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The server takes a panic for the end of one connection.
 		err := held.Call(func() error { handler.ServeHTTP(w, r); return nil })
 		if p, ok := errors.AsType[*held.Panic](err); ok {
@@ -65,9 +65,6 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 			panic(http.ErrAbortHandler)
 		}
 	})}
-	if len(s.Certificates) > 0 {
-		c.TLS = &tls.Config{Certificates: s.Certificates, MinVersion: tls.VersionTLS12}
-	}
 	return cmp.Or(httpserver.Serve(ctx, l, c), group.Err())
 }
 

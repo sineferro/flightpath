@@ -552,6 +552,11 @@ func TestInfinibandUFM(t *testing.T) {
 	if got := u.shows(); !maps.Equal(got, ports) {
 		t.Errorf("the ports are %v; want %v", got, ports)
 	}
+	renewed := issue(t, nil, x509.Certificate{IPAddresses: shown.IPAddresses})
+	renew(t, shown, renewed)
+	u.http.CloseIdleConnections()
+	u = newUFM(t, r.at["ib"].UFM, renewed)
+	shown.Certificate = renewed.Certificate // for a client of a later run
 	var version, conf map[string]any
 	u.call("GET", "app/ufm_version", nil, &version)
 	u.call("GET", "app/smconf", nil, &conf)
