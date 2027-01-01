@@ -104,8 +104,9 @@ dependency gets its line there, after somebody has looked at its licence. `TestR
 
 `integration.yml` tries the latest releases of the projects that use this one with the change at hand: on every pull request, at
 each push to `main` and by hand. A change may break such a project on purpose, so branch protection does not require it and no
-release waits for it. Red says what the next release of that project must change. It runs two scripts, to which you can give any
-source of the project, as a clone beside this one:
+release waits for it. Red says what the next release of that project must change. Each project has a job of its own, named by
+it, and neither ends the other. Each job runs a script, to which you can give any source of the project, as a clone beside this
+one:
 
 | Script | What it does |
 |---|---|

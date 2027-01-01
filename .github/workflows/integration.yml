@@ -13,48 +13,46 @@ permissions:
 concurrency:
   group: integration-${{ github.ref }}
   cancel-in-progress: true
+# One job for each project, named by it, so that red says which, and neither ends the other.
 jobs:
   integration:
+    name: ${{ matrix.project }}
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [parliament, cuckoo]
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: their latest releases
+      - name: its latest release
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ matrix.project }}
         run: |
-          for of in parliament cuckoo; do
-            tag=$(gh release view -R "sineferro/$of" --json tagName --jq .tagName)
-            echo "$of $tag"
-            echo "$of=$tag" >> "$GITHUB_OUTPUT"
-          done
+          tag=$(gh release view -R "sineferro/$PROJECT" --json tagName --jq .tagName)
+          echo "tag=$tag" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: sineferro/parliament
-          ref: refs/tags/${{ steps.latest.outputs.parliament }}
-          path: parliament
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: sineferro/cuckoo
-          ref: refs/tags/${{ steps.latest.outputs.cuckoo }}
-          path: cuckoo
+          repository: sineferro/${{ matrix.project }}
+          ref: refs/tags/${{ steps.latest.outputs.tag }}
+          path: ${{ matrix.project }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            parliament/go.sum
-            cuckoo/go.sum
+            ${{ matrix.project }}/go.sum
       - name: parliament builds, vets, and passes its tests of what imports flightpath
+        if: matrix.project == 'parliament'
         run: scripts/check-parliament.sh parliament
       # What an InfiniBand card needs, as flightpath's own tests do.
       - name: OpenSM and ibsim
-        if: ${{ !cancelled() }}
+        if: matrix.project == 'cuckoo'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libibmad-dev libibumad-dev opensm
@@ -65,5 +63,5 @@ jobs:
             echo "FLIGHTPATH_OPENSM=/usr/sbin/opensm"
           } >> "$GITHUB_ENV"
       - name: a card at a cable of this one
-        if: ${{ !cancelled() }}
+        if: matrix.project == 'cuckoo'
         run: scripts/check-cuckoo.sh cuckoo
