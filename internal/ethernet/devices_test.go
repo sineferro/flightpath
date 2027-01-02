@@ -258,11 +258,20 @@ func TestSpanningTreeIsForTheDevicesAtAnIsland(t *testing.T) {
 		if err := l.f.Mend(l.Context(), fabric.Fault{Kind: fabric.SwitchStop, Of: "leaf-1"}); err != nil {
 			t.Fatal(err)
 		}
+		// Broadcasts take nothing from the tree, which has a bound of its own.
 		pass(time.Second)
 		for range maxFlooded + 9 {
+			l.put("sw-1/swp1", frame("all", "1", "storm"))
+		}
+		l.got("sw-2/swp1")
+		l.got("host-a/eth0")
+		l.put("sw-1/swp1", bpdu("1"))
+		l.expect("after a second's broadcasts", map[string][]string{"sw-2/swp1": {"tree of 1"}})
+		pass(time.Second)
+		for range maxSpanning + 9 {
 			l.put("sw-1/swp1", bpdu("1"))
 		}
-		if n := len(l.got("sw-2/swp1")); n != maxFlooded {
+		if n := len(l.got("sw-2/swp1")); n != maxSpanning {
 			t.Errorf("%d of a second passed", n)
 		}
 		if got := strings.Join(l.got("host-a/eth0"), ","); got != "" {

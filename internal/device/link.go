@@ -10,8 +10,10 @@ import (
 	"time"
 )
 
-// pairSpace is the bytes of each buffer of a port's sockets.
-const pairSpace = 1 << 20
+const (
+	pairSpace = 1 << 20 // the bytes of each buffer of a port's sockets
+	maxStale  = 1 << 14 // the most frames that are thrown away as a port is opened: more than its buffer holds
+)
 
 // port is a card's socket in this process. Each start of QEMU has a new pair, so that a write to a device that is gone is
 // refused and does not wait.
@@ -39,6 +41,27 @@ func (p *port) plug(sock *net.UnixConn) {
 	p.sock = sock
 	close(p.next)
 	p.next = make(chan struct{})
+}
+
+// drain throws away what the device sent while nobody read the port, without waiting. It is bounded, as a device that goes
+// on sending must not hold up who opens the port.
+func (p *port) drain() {
+	sock, _ := p.now()
+	if sock == nil {
+		return
+	}
+	rc, err := sock.SyscallConn()
+	if err != nil {
+		return
+	}
+	_ = rc.Control(func(fd uintptr) {
+		var b [1]byte // the rest of a datagram goes with it
+		for range maxStale {
+			if _, err := syscall.Read(int(fd), b[:]); err != nil && err != syscall.EINTR { //nolint:gosec // a descriptor of ours
+				return
+			}
+		}
+	})
 }
 
 // pair is a new pair of datagram sockets: ours, and the one for QEMU to inherit.

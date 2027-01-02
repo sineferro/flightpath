@@ -464,6 +464,7 @@ func (f *Fabric) realTick() {
 	f.desk.look()
 	for _, l := range f.now.Load().lines {
 		l.flooded.Store(0)
+		l.spanned.Store(0)
 	}
 	for _, p := range f.peers {
 		p.flooded.Store(0)

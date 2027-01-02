@@ -67,7 +67,9 @@ figure is given as two bounds, or is an error that says it is too large.
 | A frame | 9238 bytes: 9216 of data, two tags and the header | `ethernet.maxFrame` | It is lost |
 | Frames that wait for a slow host | 512 | `ethernet.maxWaiting` | More are lost. At a Unix socket the queue of the system fills before this one. It has `net.unix.max_dgram_qlen` frames, 10 in a new network namespace |
 | Frames that a delay holds, for each direction of a cable | 1024 | `ethernet.maxLate` | More are lost |
-| Frames for all ports, from one port, and of a spanning tree from a device | 1000 a second | `ethernet.maxFlooded` | More are lost |
+| Frames for all ports, from one port | 1000 a second | `ethernet.maxFlooded` | More are lost |
+| Frames of a spanning tree, from one port of a device | 100 a second | `ethernet.maxSpanning` | More are lost |
+| Frames of a device that are thrown away as its port gets a cable | 16384 | `device.maxStale` | More arrive |
 | Switches' ports of `--remote`: a datagram, a name, frames in parts of one port | 1232 bytes, 512 bytes, 16 | `tunnel.MaxSize`, `MaxName`, `slots` | Dropped. An older frame in parts gives way to a newer one |
 | Silence of the program at such a port | 6 s | `ethernet.silence` | Another may take the port |
 | Programs that lost such a port, for each port, and refused names that the log has | 64, 1024 | `ethernet.maxLost`, `maxRefused` | The first are forgotten all at once. More names are not logged |

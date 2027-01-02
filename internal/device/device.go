@@ -367,6 +367,7 @@ func (s *Set) Open(e fabric.End) (io.ReadWriteCloser, error) {
 		return nil, fmt.Errorf("%s has no card for %s", e.Enclosure, e.Port)
 	}
 	l := &link{port: d.ports[i], over: s.ctx.Done(), closed: make(chan struct{}), unlink: func() { s.setLink(d, i, false) }}
+	d.ports[i].drain() // before the link is up, so that what comes from then on arrives
 	s.setLink(d, i, true)
 	return l, nil
 }

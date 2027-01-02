@@ -74,6 +74,7 @@ type line struct {
 	fault    atomic.Pointer[fault]
 	since    atomic.Int64 // when LLDP began anew
 	flooded  atomic.Int64 // frames of this second for all ports, of an edge
+	spanned  atomic.Int64 // frames of this second of a spanning tree, of an edge
 	stations int          // that are at to. Fabric.mu is held
 	most     int          // of them
 

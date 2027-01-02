@@ -19,6 +19,7 @@ const (
 	behindMost  = 10 * time.Second // of the seconds of the site that are made good
 	stationLife = 300              // seconds without a frame of its own
 	maxFlooded  = 1000             // frames a second from a port for all ports. More are lost
+	maxSpanning = 100              // frames a second of a spanning tree from a port. More are lost
 	maxLate     = 1024             // frames that a delay holds in each direction of a cable. More are lost
 )
 
@@ -85,7 +86,7 @@ func (f *Fabric) arrive(l *line, frame []byte, on trip) {
 	case l.trunk != nil:
 		l.trunk.send(f.Split, l, frame, on)
 	case linkLocal(frame) && on.to == nil: // one that is on its way is a spanning tree's
-		if f.Devices != nil && [6]byte(frame) == spanningTree && f.Devices.Has(l.from.Enclosure) {
+		if f.Devices != nil && ofSpanningTree(frame) && f.Devices.Has(l.from.Enclosure) {
 			f.span(t, l, frame)
 		} else {
 			f.hear(l, frame)
@@ -141,13 +142,15 @@ func (f *Fabric) enter(t *topology, l *line, frame []byte) {
 	}
 }
 
-var spanningTree = [6]byte{0x01, 0x80, 0xc2}
+// ofSpanningTree says whether a frame is of a spanning tree, by the address that it is to.
+func ofSpanningTree(frame []byte) bool { return [6]byte(frame) == [6]byte{0x01, 0x80, 0xc2} }
 
 // span is a frame of the spanning tree of a device. flightpath's switches do not loop, but through devices there can be a loop,
 // and they have to see it. So it goes to the other devices that a way leads to, as over one cable, and to no host.
 func (f *Fabric) span(t *topology, l *line, frame []byte) {
 	from, at := t.lines[l.to], l.to.Enclosure
-	if f.stands(at) || from.flooded.Add(1) > maxFlooded {
+	// They have a bound of their own: a tree that loses them to a storm of broadcasts opens a port and makes a loop.
+	if f.stands(at) || from.spanned.Add(1) > maxSpanning {
 		return
 	}
 	for _, to := range t.edges {

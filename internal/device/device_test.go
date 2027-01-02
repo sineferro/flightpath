@@ -103,9 +103,27 @@ func (p *player) hold(c qemutest.Command) bool {
 }
 
 func (p *player) Told(line json.RawMessage) bool {
-	var m struct{ Answer bool }
-	if json.Unmarshal(line, &m) != nil || !m.Answer {
+	var m struct {
+		Answer  bool
+		Frames  []string // that the first port sends
+		Endless bool     // the first port sends without end
+	}
+	if json.Unmarshal(line, &m) != nil || !m.Answer && m.Frames == nil && !m.Endless {
 		return false
+	}
+	for _, f := range m.Frames {
+		send([]byte(f))
+	}
+	if m.Endless {
+		send([]byte("more"))
+		go func() {
+			for {
+				send([]byte("more"))
+			}
+		}()
+	}
+	if !m.Answer {
+		return true
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -114,6 +132,20 @@ func (p *player) Told(line json.RawMessage) bool {
 }
 
 func (*player) Reset() {}
+
+// send has the first port send a frame, and waits while there is no room for it.
+func send(frame []byte) {
+	for {
+		_, err := syscall.Write(child.FilesFD, frame)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, syscall.EAGAIN) && !errors.Is(err, syscall.ENOBUFS) {
+			return
+		}
+		runtime.Gosched()
+	}
+}
 
 func echo(i int) {
 	fd := child.FilesFD + i
@@ -445,6 +477,45 @@ func TestLinksAndFrames(t *testing.T) {
 	}
 	next(net.ErrClosed.Error())
 	gone(t, p)
+}
+
+// What a device sent while its port had no cable is not what the next cable gets, and a device that goes on sending does not
+// hold up who plugs one in.
+func TestACableGetsNothingThatWasSentBeforeIt(t *testing.T) {
+	b := newBench(t)
+	s := b.open()
+	p := b.start()
+	old := make([]string, 20)
+	for i := range old {
+		old[i] = "old " + strconv.Itoa(i)
+	}
+	swp1 := fabric.End{Enclosure: "leaf", Port: "swp1"}
+	buf := make([]byte, 2048)
+	for range 2 { // the first cable, and one that is plugged in again
+		p.Tell(map[string]any{"frames": old})
+		p.Heard()
+		l, err := s.Open(swp1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Tell(map[string]any{"frames": []string{"new"}})
+		p.Heard()
+		if n, err := l.Read(buf); string(buf[:n]) != "new" || err != nil {
+			t.Fatalf("read %q, %v", buf[:n], err)
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.Tell(map[string]any{"endless": true})
+	p.Heard()
+	l, err := s.Open(swp1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := l.Read(buf); string(buf[:n]) != "more" || err != nil {
+		t.Errorf("read %q, %v", buf[:n], err)
+	}
 }
 
 func TestAResetAndAShutdown(t *testing.T) {

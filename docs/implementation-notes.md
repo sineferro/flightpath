@@ -117,7 +117,8 @@ what comes in there with the address of a host of the site is dropped.
 carrier. Switches that cables join without passing a device are an island, and each island knows its addresses by itself: host A
 is at its leaf in one and behind a device's port in the next. Islands follow where the plugs are, also of cables that are out,
 so a cut trunk forgets nothing. Without devices all switches are one. A device's spanning tree frames go to the other devices
-that the switches lead to, as over one cable, and to no host, within the limit of a port's frames for all.
+that the switches lead to, as over one cable, and to no host. They have a limit of their own (`maxSpanning`): a tree that
+loses them to a storm of broadcasts opens a blocked port, and that is a loop.
 
 **Trap.** flightpath's switches block no port. A loop through devices that run no spanning tree is a storm, which that limit
 alone holds down.
