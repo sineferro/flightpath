@@ -18,7 +18,7 @@ RUN /src/scripts/build-ibsim.sh /out
 
 # QEMU's build is Debian 13 too, and has QEMU in /opt/qemu, on PATH.
 FROM ghcr.io/sineferro/qemu-build:11.2.0-sineferro-6@sha256:99ba25c0e611857e7ba4fdbfbfea87b3ae1999e533b8cf129b6430ea92de99ff
-RUN apt-get update && apt-get install --yes --no-install-recommends libibmad5 opensm && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates libibmad5 opensm && rm -rf /var/lib/apt/lists/*
 COPY --from=ibsim /out/ibsim /usr/bin/
 COPY --from=ibsim /out/libumad2sim.so /usr/lib/umad2sim/
 COPY --from=ibsim /out/ibsim.licenses /usr/share/doc/ibsim/copyright
