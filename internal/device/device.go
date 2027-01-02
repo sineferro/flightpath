@@ -52,11 +52,15 @@ type Status struct {
 	Why         string // of Failed
 	Late        bool   // Booting for longer than File.ReadyWithin
 	Accelerator string // for -machine accel=
+	Console     string // the socket of its serial port
+	// Management is where its forwarded ports are reached, by their names, once its QEMU runs. It is not to be changed.
+	Management map[string]string
 }
 
 // Config is what a Set runs.
 type Config struct {
 	Dir      string // a directory per device is made in it. One Set at a time has it
+	Consoles string // the directory of the consoles' sockets, one by the name of each device
 	Tools    Tools
 	Machines []Machine // File, Enclosure and Ports of each. The Set fills the rest
 	Fresh    bool      // remove the disks and begin anew
@@ -78,10 +82,11 @@ type Set struct {
 }
 
 type device struct {
-	m     Machine
-	dir   string
-	ports []*port
-	wake  chan struct{}
+	m       Machine
+	dir     string
+	console *console
+	ports   []*port
+	wake    chan struct{}
 
 	links sync.Mutex // held while a card's link is set, before Set.mu
 	open  []bool     // the ports that have their carrier
@@ -138,11 +143,46 @@ func New(ctx context.Context, c Config) (*Set, error) {
 		}
 		s.devices[m.Enclosure] = d
 	}
+	if err := s.listen(); err != nil {
+		return nil, errors.Join(err, s.closeConsoles(), dir.Close())
+	}
 	s.group, s.ctx = held.New(ctx)
+	s.group.After(s.ctx, func() {
+		if err := s.closeConsoles(); err != nil {
+			c.Log.Warn("a console's socket stays", "error", err)
+		}
+	})
 	for _, name := range slices.Sorted(maps.Keys(s.devices)) {
-		s.group.Go(func() { s.tend(s.devices[name]) })
+		d := s.devices[name]
+		s.group.Go(func() { s.tend(d) })
+		s.group.Go(func() { s.attend(d.console) })
 	}
 	return s, nil
+}
+
+// listen makes the consoles' sockets.
+func (s *Set) listen() error {
+	if err := os.MkdirAll(s.c.Consoles, dirPerms); err != nil {
+		return err
+	}
+	for name, d := range s.devices {
+		console, err := listenConsole(filepath.Join(s.c.Consoles, name))
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		d.console, d.status.Console = console, console.path
+	}
+	return nil
+}
+
+func (s *Set) closeConsoles() error {
+	var errs []error
+	for _, d := range s.devices {
+		if d.console != nil {
+			errs = append(errs, d.console.close())
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // check bounds what would be started.
@@ -177,7 +217,7 @@ func (c *Config) check() error {
 func (s *Set) Close() error {
 	s.group.End()
 	s.group.Wait()
-	return errors.Join(s.group.Err(), s.dir.Close())
+	return errors.Join(s.group.Err(), s.dir.Close()) // the consoles closed as the group ended
 }
 
 // Power says whether an enclosure has power, and which time it is that it has. QEMU is started or ended accordingly; a life
@@ -201,7 +241,7 @@ func (s *Set) Power(enclosure string, on bool, life int) {
 		d.cancel()
 	}
 	d.run, d.greeted, d.boots = nil, false, 0
-	d.status = Status{State: Off, Accelerator: d.status.Accelerator}
+	d.status = Status{State: Off, Accelerator: d.status.Accelerator, Console: d.status.Console}
 	if on {
 		d.status.State = Booting
 	}
@@ -419,7 +459,7 @@ func (s *Set) fail(d *device, r *run, why string, cause error) {
 		return
 	}
 	d.run = nil
-	d.status.State, d.status.Why, d.status.Late = Failed, why, false
+	d.status.State, d.status.Why, d.status.Late, d.status.Management = Failed, why, false, nil
 	attrs := []any{"enclosure", d.m.Enclosure, "why", why, "stderr", string(r.stderr.Text())}
 	if cause != nil {
 		attrs = append(attrs, "error", cause)
@@ -527,7 +567,9 @@ func (s *Set) spawn(d *device, r *run, files []*os.File) error {
 		return err
 	}
 	r.proc = proc
-	r.serial.rc, err = proc.Console.(syscall.Conn).SyscallConn()
+	if r.serial.rc, err = proc.Console.(syscall.Conn).SyscallConn(); err == nil {
+		d.console.plug(&keyboard{r.serial.rc, proc.Theirs})
+	}
 	return err
 }
 
@@ -543,6 +585,10 @@ func (s *Set) begin(d *device, r *run) (string, error) {
 			return "set_link", err
 		}
 	}
+	forwards, err := forward(r.ctx, r.client, d.m.File.Management.Forward)
+	if err != nil {
+		return "a forward", err
+	}
 	if err := r.client.Run(r.ctx, "cont", nil); err != nil {
 		return "cont", err
 	}
@@ -552,6 +598,7 @@ func (s *Set) begin(d *device, r *run) (string, error) {
 		return "", nil
 	}
 	d.run, d.greeted = r, true
+	d.status.Management = forwards
 	if d.m.File.Ready == "" {
 		d.status.State = Ready
 	}
@@ -561,6 +608,7 @@ func (s *Set) begin(d *device, r *run) (string, error) {
 
 // output takes text from the console. serial.reading is held.
 func (s *Set) output(d *device, r *run, b []byte) {
+	d.console.say(b)
 	if !r.ready.in(b) {
 		return
 	}

@@ -66,14 +66,21 @@ func playImg(args []string) int {
 type playerConf struct {
 	Echo     int  // how many ports send back what they get, after their number
 	Stubborn bool // quit does not end it
+	Hold     bool // the first set_link waits for the test to say "answer"
 }
 
 type player struct {
 	f    *qemutest.Fake
 	conf playerConf
+
+	mu   sync.Mutex
+	held *qemutest.Command
 }
 
 func (p *player) Answer(c qemutest.Command) bool {
+	if c.Execute == "set_link" && p.hold(c) {
+		return true
+	}
 	if c.Execute != "quit" || p.conf.Stubborn {
 		return false
 	}
@@ -83,8 +90,30 @@ func (p *player) Answer(c qemutest.Command) bool {
 	return true
 }
 
-func (*player) Told(json.RawMessage) bool { return false }
-func (*player) Reset()                    {}
+// hold keeps the first command for the test to answer, where it is to.
+func (p *player) hold(c qemutest.Command) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.conf.Hold {
+		return false
+	}
+	p.conf.Hold, p.held = false, &c
+	p.f.Saw(c)
+	return true
+}
+
+func (p *player) Told(line json.RawMessage) bool {
+	var m struct{ Answer bool }
+	if json.Unmarshal(line, &m) != nil || !m.Answer {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.f.Return(*p.held, struct{}{})
+	return true
+}
+
+func (*player) Reset() {}
 
 func echo(i int) {
 	fd := child.FilesFD + i
@@ -142,12 +171,14 @@ func newBench(t *testing.T) *bench {
 	if err := os.Symlink(self, filepath.Join(dir, "img")); err != nil {
 		t.Fatal(err)
 	}
-	file, err := Read(strings.NewReader("apiVersion: flightpath/v0\nkind: Device\nmemory: 1GiB\ndisk: {image: x}\n"))
+	file, err := Read(strings.NewReader("apiVersion: flightpath/v0\nkind: Device\n" +
+		"memory: 1GiB\ndisk: {image: x}\nmanagement: none\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	file.Disk.Image = filepath.Join(dir, "image")
-	b.c = Config{Dir: filepath.Join(dir, "devices"), Clock: b.clock, Log: slog.New(slog.NewTextHandler(b.log, nil)),
+	b.c = Config{Dir: filepath.Join(dir, "devices"), Consoles: filepath.Join(b.program.Root, "console"),
+		Clock: b.clock, Log: slog.New(slog.NewTextHandler(b.log, nil)),
 		Tools: Tools{QEMU: b.program.Path, Img: filepath.Join(dir, "img"), Accelerator: "tcg", Code: "code",
 			Vars: filepath.Join(dir, "vars")},
 		Machines: []Machine{{File: file, Enclosure: "leaf", Ports: []string{"swp1", "swp2"}}}}
