@@ -22,6 +22,7 @@ import (
 
 	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/files/dirlock"
+	"github.com/sineferro/libhootl/net/unixsocket"
 	"github.com/sineferro/libhootl/qemu/child"
 	"github.com/sineferro/libhootl/qemu/qmp"
 
@@ -226,6 +227,13 @@ func (c *Config) check() error {
 			return fmt.Errorf("%q cannot be the name of a directory", name)
 		case len(m.Ports) > maxPorts:
 			return fmt.Errorf("%s: %d ports, and %d are the most", name, len(m.Ports), maxPorts)
+		case m.File.Ports.Model == "e1000" && len(m.Ports) > maxE1000:
+			return fmt.Errorf("%s: %d e1000 port cards, and QEMU ends with more than %d: use virtio",
+				name, len(m.Ports), maxE1000)
+		}
+		if at := filepath.Join(c.Consoles, name); len(at) > unixsocket.MaxPath {
+			return fmt.Errorf("%s: the console's socket would be at %s, which has %d bytes, and %d are the most",
+				name, at, len(at), unixsocket.MaxPath)
 		}
 		if err := c.Tools.Can(m.File); err != nil {
 			return fmt.Errorf("%s: %w", name, err)

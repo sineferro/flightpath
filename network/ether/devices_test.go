@@ -127,6 +127,35 @@ func TestWhatTheDevicesOfANetworkWouldBe(t *testing.T) {
 	}
 }
 
+func TestAPlanWithManyVirtioCards(t *testing.T) {
+	t.Parallel()
+	m := newMachines(t)
+	sonic, err := os.ReadFile(filepath.Join(m.dir, "sonic.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, more := range map[string]string{"unsaid.yaml": "", "one.yaml": "processors: 1\n"} {
+		text := append(slices.Clone(sonic), "ports: {count: 64}\n"+more...)
+		if err := os.WriteFile(filepath.Join(m.dir, name), text, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := m.open(network.Site{Source: cabled(t, pair...)}, nil, "spine-1=unsaid.yaml", "spine-2=one.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(n.Plan().Lines, "\n")
+	for _, want := range []string{"256 MiB, 2 processors, 64 port cards", "256 MiB, 1 processors, 64 port cards",
+		"spine-2: one.yaml: processors: "} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q in %q", want, all)
+		}
+	}
+	if strings.Contains(all, "spine-1: unsaid.yaml: processors") {
+		t.Error(all)
+	}
+}
+
 func TestDevicesThatAreRefused(t *testing.T) {
 	t.Parallel()
 	m := newMachines(t)

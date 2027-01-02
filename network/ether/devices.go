@@ -125,7 +125,10 @@ func (c Config) devices(state fabric.State, log *slog.Logger) (Plan, device.Conf
 		}
 		plan.Lines = append(plan.Lines, fmt.Sprintf("%s: %s, %s (%s), %s, %d processors, %d port cards, %s", name,
 			filepath.Base(files[name]), filepath.Base(m.File.Disk.Image), m.File.Disk.Format, bytesOf(int64(m.File.Memory)),
-			m.File.Processors, len(m.Ports), accelerator))
+			m.Processors(), len(m.Ports), accelerator))
+		if w := m.Warning(); w != "" {
+			warnings = append(warnings, fmt.Sprintf("%s: %s: %s", name, filepath.Base(files[name]), w))
+		}
 		if slow != "" {
 			warnings = append(warnings, fmt.Sprintf("%s: %s: %s: it runs 10 or more times slower", name,
 				filepath.Base(files[name]), slow))

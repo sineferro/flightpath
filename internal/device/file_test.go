@@ -23,7 +23,7 @@ var qcow2Start = []byte("QFI\xfb\x00\x00\x00\x03")
 
 func TestAFileHasWhatItDoesNotSay(t *testing.T) {
 	got, err := Read(strings.NewReader(short))
-	want := File{APIVersion: "flightpath/v0", Kind: "Device", Memory: 4 << 30, Processors: 1,
+	want := File{APIVersion: "flightpath/v0", Kind: "Device", Memory: 4 << 30,
 		Disk:     Disk{Image: "disk.img", Format: "qcow2", Bus: "virtio"},
 		Firmware: "bios", Ports: Ports{Model: "virtio"}, Management: Management{Forward: map[string]Target{"ssh": {22, "tcp"}}},
 		Ready: "login:", ReadyWithin: duration.Of(20 * time.Minute)}
@@ -114,6 +114,7 @@ func TestAValueThatIsRefused(t *testing.T) {
 		{set("readyWithin: 999ms"), "readyWithin: 1s to 2h"},
 		{set("readyWithin: 2h1s"), "readyWithin: 1s to 2h"},
 		{set("arguments: " + many(33, "x")), "arguments: 32 at most"},
+		{set("ports: {model: e1000, count: 113}"), "ports.count: 112 at most with e1000"},
 		{set("colour: red"), "unknown field"},
 		{strings.Replace(short, "kind: Device", "kind: Networks", 1), "wrong kind"},
 		{short + "#" + strings.Repeat("x", MaxBytes), "limit"},
@@ -128,6 +129,20 @@ func TestAValueThatIsRefused(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "arguments: "+option+" is flightpath's to set") {
 			t.Errorf("%s: %v", option, err)
 		}
+	}
+}
+
+// What the file has a key for is said there, where it is counted and checked.
+func TestArgumentsThatAKeySays(t *testing.T) {
+	for option, key := range map[string]string{"-m": "memory", "--m": "memory", "-smp": "processors", "-bios": "firmware",
+		"-pflash": "firmware", "-cdrom": "media", "-hda": "disk.image"} {
+		_, err := Read(strings.NewReader(short + "arguments: [" + option + ", x]\n"))
+		if want := "arguments: " + option + ": the key " + key + " sets it"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", option, err, want)
+		}
+	}
+	if _, err := Read(strings.NewReader(short + "ports: {model: e1000, count: 112}\n")); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -252,7 +267,7 @@ func FuzzRead(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if got.Memory < 256<<20 || got.Memory > 64<<30 || got.Processors < 1 || got.Processors > 16 || got.Disk.Image == "" ||
+		if got.Memory < 256<<20 || got.Memory > 64<<30 || got.Processors < 0 || got.Processors > 16 || got.Disk.Image == "" ||
 			len(got.Media) > 4 || len(got.Arguments) > 32 || len(got.Management.Forward) > 8 {
 			t.Errorf("%+v is accepted", got)
 		}

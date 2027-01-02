@@ -143,18 +143,18 @@ configuration (`boot nxos bootflash:...`).
 |---|---|---|
 | `apiVersion`, `kind` | `flightpath/v0`, `Device` | needed |
 | `memory` | 256MiB to 64GiB | needed |
-| `processors` | 1 to 16 | 1 |
+| `processors` | 1 to 16 | 1, and 2 with 64 virtio port cards or more |
 | `disk.image` | The image. It is never written to | needed |
 | `disk.format`, `disk.bus` | `qcow2` or `raw`; `virtio`, `sata` or `ide` | `qcow2`, `virtio` |
 | `firmware` | `bios`, `uefi`, or the path of a whole image of firmware | `bios` |
 | `ports.model` | `virtio` or `e1000`, for the management card too | `virtio` |
-| `ports.count` | 1 to 128 port cards | up to the highest port that has a cable |
+| `ports.count` | 1 to 128 port cards, 112 at most with `e1000` | up to the highest port that has a cable |
 | `management` | `none`, or `forward` with names and ports of the device, 8 at most: a number is TCP, and `161/udp` is UDP | `{forward: {ssh: 22}}` |
 | `media` | 4 at most, read only: `image`, `as` (`cdrom` or `usb`), `boot`. `%h` in a path is the enclosure's name | none |
 | `ready` | A text of the console, 64 bytes at most. `""` is ready as it starts | `login:` |
 | `readyWithin` | 1s to 2h. After it the network's `trouble` names the device, also one that restarts over and over | `20m` |
 | `nested` | The guest runs guests of its own. It needs a computer that lets it | `false` |
-| `arguments` | More for QEMU, 32 at most, passed on as they are, but those that flightpath sets | none |
+| `arguments` | More for QEMU, 32 at most, passed on as they are, but those that flightpath or a key here sets, as `-m` | none |
 
 Paths are of the file's directory. Every image has to be there, and to start as its format does. With `-kernel` in `arguments` no
 medium can have `boot`, as both want to be first.
@@ -227,6 +227,10 @@ code 2: `--fresh` begins anew and erases these files. Keep your images out of `D
 
 128 ports, 4 media, 32 arguments and 8 forwards for each device, 32 devices a run, and all their memory below the computer's.
 [Bounds](../bounds.md) has them all.
+
+QEMU ends while a guest boots with some more than 112 `e1000` port cards, so more are refused. A guest with 64 virtio port
+cards or more needs 2 processors for their interrupts, as far as we have seen: a file that says none gets 2, and one that says 1
+is warned of.
 
 ## Security
 

@@ -24,6 +24,7 @@ import (
 
 	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/clock/clocktest"
+	"github.com/sineferro/libhootl/net/unixsocket"
 	"github.com/sineferro/libhootl/qemu/child"
 	"github.com/sineferro/libhootl/qemu/qemutest"
 	"github.com/sineferro/libhootl/qemu/qmp"
@@ -981,12 +982,19 @@ func TestWhatIsTooMuch(t *testing.T) {
 		{"name", func(c *Config) { c.Machines[0].Enclosure = "a/b" }, "directory"},
 		{"above", func(c *Config) { c.Machines[0].Enclosure = ".." }, "directory"},
 		{"ports", func(c *Config) { c.Machines[0].Ports = make([]string, maxPorts+1) }, "129 ports"},
+		{"e1000", func(c *Config) {
+			c.Machines[0].File.Ports.Model, c.Machines[0].Ports = "e1000", make([]string, maxE1000+1)
+		}, "113 e1000 port cards"},
+		{"a long path", func(c *Config) { c.Consoles = "/" + strings.Repeat("s", unixsocket.MaxPath) },
+			"leaf: the console's socket"},
 		{"tools", func(c *Config) { c.Machines[0].File.Nested = true }, "leaf: nested"},
 	} {
 		b := newBench(t)
 		c.edit(&b.c)
-		if _, err := New(t.Context(), b.c); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v", c.name, err)
+		for _, err := range []error{b.c.Check(), func() error { _, err := New(t.Context(), b.c); return err }()} {
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s: %v", c.name, err)
+			}
 		}
 		if _, err := os.Stat(b.c.Dir); err == nil {
 			t.Errorf("%s: a directory was made", c.name)

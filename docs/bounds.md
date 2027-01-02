@@ -18,6 +18,7 @@ figure is given as two bounds, or is an error that says it is too large.
 | A file of networks, of `--networks` | 1 MiB | `command.maxNetworks` | Refused |
 | The file of a device | 64 KiB | `device.MaxBytes` | Refused |
 | Of a device: port cards, forwards, media, arguments | 128, 8, 4 and 32 | `device.maxPorts` and beside it | Refused |
+| Of a device with `e1000` cards: port cards | 112 | `device.maxE1000` | Refused |
 | Devices that a program runs | 32 | `device.MaxDevices` | Refused |
 | The console of a device that a viewer gets, and that may wait for it on top | 64 KiB | `device.maxHistory` | Older text is gone, and a viewer that does not read is closed |
 | Viewers of a console | 4 | `device.maxViewers` | Refused |

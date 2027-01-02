@@ -32,6 +32,28 @@ type Machine struct {
 	Code, Vars  string   // of uefi: QEMU's code, and this device's own variables
 }
 
+// Processors is how many the guest has: what the file says, and else 1, or 2 for many virtio cards.
+func (m Machine) Processors() int {
+	switch {
+	case m.File.Processors > 0:
+		return m.File.Processors
+	case m.crowded():
+		return 2
+	}
+	return 1
+}
+
+// crowded says whether the cards need more interrupts than one processor has.
+func (m Machine) crowded() bool { return m.File.Ports.Model == "virtio" && len(m.Ports) >= manyVirtio }
+
+// Warning is what may keep the device from starting as it should, and "" for nothing.
+func (m Machine) Warning() string {
+	if m.crowded() && m.Processors() == 1 {
+		return fmt.Sprintf("processors: with %d virtio port cards or more a guest may never be ready on 1: give it 2", manyVirtio)
+	}
+	return ""
+}
+
 // PortName is the name of the nth port card, from 0: a switch's are swp1 on, and a host's eth0 on.
 func PortName(host bool, n int) string {
 	if host {
@@ -65,7 +87,7 @@ func mac(enclosure, port string) string {
 func (m Machine) Args() []string {
 	f := m.File
 	args := []string{"-machine", "pc,accel=" + m.Accelerator, "-cpu", "max", "-m", fmt.Sprintf("%dM", f.Memory>>20),
-		"-smp", strconv.Itoa(f.Processors), "-nodefaults", "-no-user-config", "-display", "none", "-vga", "std",
+		"-smp", strconv.Itoa(m.Processors()), "-nodefaults", "-no-user-config", "-display", "none", "-vga", "std",
 		"-no-shutdown", "-S", "-sandbox", child.Sandbox}
 	args = append(args, child.Streams()...)
 	device := func(parts ...string) { args = append(args, "-device", strings.Join(parts, ",")) }

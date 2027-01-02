@@ -262,7 +262,10 @@ func TestANewViewerOfAFullHistoryIsNotBehind(t *testing.T) {
 func TestAConsoleThatCannotBeMade(t *testing.T) {
 	b := newBench(t)
 	consoles := b.c.Consoles
-	b.c.Consoles = filepath.Join(consoles, strings.Repeat("long", 30))
+	b.c.Consoles = filepath.Join(consoles, "taken")
+	if err := os.MkdirAll(filepath.Join(b.c.Consoles, "leaf", "by this"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := New(t.Context(), b.c); err == nil || !strings.HasPrefix(err.Error(), "leaf: ") {
 		t.Errorf("%v", err)
 	}

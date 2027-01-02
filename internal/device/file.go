@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -30,6 +31,8 @@ const MaxBytes = 64 << 10
 
 const (
 	maxPorts     = 128
+	maxE1000     = 112 // port cards: QEMU ends while the guest boots with some more
+	manyVirtio   = 64  // port cards from which the interrupts of one processor do not do
 	maxForwards  = 8
 	maxMedia     = 4
 	maxArguments = 32
@@ -41,7 +44,7 @@ type File struct {
 	APIVersion  string            `yaml:"apiVersion"`
 	Kind        string            `yaml:"kind"`
 	Memory      Size              `yaml:"memory"`
-	Processors  int               `yaml:"processors"`
+	Processors  int               `yaml:"processors"` // 0 where the file says none: Machine.Processors has what it is
 	Disk        Disk              `yaml:"disk"`
 	Firmware    string            `yaml:"firmware"` // bios, uefi, or the path of a whole image
 	Ports       Ports             `yaml:"ports"`
@@ -138,7 +141,7 @@ func (s *Size) UnmarshalText(text []byte) error {
 
 // Read reads the file of a device and checks its values. Paths stay as they are written, and no image is looked at.
 func Read(r io.Reader) (File, error) {
-	f := File{Processors: 1, Disk: Disk{Format: "qcow2", Bus: "virtio"}, Firmware: "bios", Ports: Ports{Model: "virtio"},
+	f := File{Processors: unsaid, Disk: Disk{Format: "qcow2", Bus: "virtio"}, Firmware: "bios", Ports: Ports{Model: "virtio"},
 		Ready: "login:", ReadyWithin: duration.Of(20 * time.Minute)}
 	head := yamlfile.Head{Version: "flightpath/v0", Kind: "Device"}
 	if err := yamlfile.Read(r, MaxBytes, head, nil, &f); err != nil {
@@ -150,14 +153,23 @@ func Read(r io.Reader) (File, error) {
 	if err := f.check(); err != nil {
 		return File{}, err
 	}
+	if f.Processors == unsaid {
+		f.Processors = 0
+	}
 	return f, nil
 }
+
+const unsaid = math.MinInt // of Processors while the file is read, so that one that says 0 is refused
 
 var forwardName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // own are the options of QEMU that set what flightpath sets.
 var own = []string{"-netdev", "-nic", "-net", "-qmp", "-qmp-pretty", "-mon", "-monitor", "-serial", "-S", "-daemonize",
 	"-incoming", "-snapshot", "-accel", "-sandbox"}
+
+// keyed are the options of QEMU that a key of the file sets.
+var keyed = map[string]string{"-m": "memory", "-smp": "processors", "-bios": "firmware", "-pflash": "firmware",
+	"-cdrom": "media", "-hda": "disk.image"}
 
 func (f *File) check() error {
 	no := func(key, why string, args ...any) error {
@@ -166,7 +178,7 @@ func (f *File) check() error {
 	switch {
 	case f.Memory < 256<<20 || f.Memory > 64<<30:
 		return no("memory", "256MiB to 64GiB")
-	case f.Processors < 1 || f.Processors > 16:
+	case f.Processors != unsaid && (f.Processors < 1 || f.Processors > 16):
 		return no("processors", "1 to 16")
 	case f.Disk.Image == "":
 		return no("disk.image", "it is needed")
@@ -180,6 +192,8 @@ func (f *File) check() error {
 		return no("ports.model", "virtio or e1000")
 	case f.Ports.Count != nil && (*f.Ports.Count < 1 || *f.Ports.Count > maxPorts):
 		return no("ports.count", "1 to %d", maxPorts)
+	case f.Ports.Model == "e1000" && f.Ports.Count != nil && *f.Ports.Count > maxE1000:
+		return no("ports.count", "%d at most with e1000, as QEMU ends with more: use virtio", maxE1000)
 	case len(f.Management.Forward) > maxForwards:
 		return no("management.forward", "%d at most", maxForwards)
 	case len(f.Media) > maxMedia:
@@ -224,9 +238,15 @@ func (f *File) check() error {
 	}
 	for _, a := range f.Arguments {
 		// QEMU takes an option with two dashes as with one.
-		if option := strings.TrimPrefix(a, "-"); slices.Contains(own, a) ||
-			strings.HasPrefix(a, "--") && slices.Contains(own, option) {
+		option := a
+		if strings.HasPrefix(a, "--") {
+			option = a[1:]
+		}
+		if slices.Contains(own, option) {
 			return no("arguments", "%s is flightpath's to set", a)
+		}
+		if key, is := keyed[option]; is {
+			return no("arguments", "%s: the key %s sets it", a, key)
 		}
 	}
 	return nil

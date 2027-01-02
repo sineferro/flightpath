@@ -108,6 +108,37 @@ arguments: [-smbios, "type=1,product=X"]
 	}
 }
 
+// One processor has not the interrupts of many virtio cards: a file that says nothing gets 2, and one that says 1 is warned.
+func TestProcessors(t *testing.T) {
+	const file = "memory: 4GiB\ndisk: {image: a}\n"
+	ports := func(n int) []string {
+		var out []string
+		for i := range n {
+			out = append(out, PortName(false, i))
+		}
+		return out
+	}
+	for _, c := range []struct {
+		what, file string
+		ports      int
+		want       int
+		warned     bool
+	}{
+		{"few", file, 63, 1, false},
+		{"many", file, 64, 2, false},
+		{"many, and 1 is said", file + "processors: 1\n", 64, 1, true},
+		{"few, and 1 is said", file + "processors: 1\n", 63, 1, false},
+		{"many, and 2 are said", file + "processors: 2\n", 64, 2, false},
+		{"many of e1000", file + "ports: {model: e1000}\n", 64, 1, false},
+	} {
+		m := machine(t, c.file, ports(c.ports)...)
+		smp := m.Args()[slices.Index(m.Args(), "-smp")+1]
+		if m.Processors() != c.want || smp != strconv.Itoa(c.want) || (m.Warning() != "") != c.warned {
+			t.Errorf("%s: %d processors, -smp %s, warning %q", c.what, m.Processors(), smp, m.Warning())
+		}
+	}
+}
+
 // A bridge has 31 places, and the guest finds the cards in our order.
 func TestManyPortsAreOnBridges(t *testing.T) {
 	var ports []string
