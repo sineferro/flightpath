@@ -83,7 +83,8 @@ is the one that branch protection requires. The name of each other begins with i
 
 - `lint`: `make lint test-image-names generated cross`
 - `unit / tests`: `make test`
-- `unit / race`: `make race`, whose events are kept as an artifact where it fails (`JSONDIR`)
+- `unit / race`: `make race`
+- each job that runs tests keeps their events (`JSONDIR`) as `timings-JOB`, from which `ci` records where the time went
 - `functional / e2e, release`: the programs of a release, the tests on a real OpenSM (`make ibsim infiniband`), and the image
 - `functional / devices`: `make device`
 

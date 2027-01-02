@@ -9,6 +9,7 @@ set -euo pipefail
 shopt -s inherit_errexit
 [[ $# == 1 ]] || { echo "usage: check-parliament.sh DIR" >&2; exit 2; }
 flightpath=$(cd "$(dirname "$0")/.." && pwd -P)
+[[ -z ${JSONDIR:-} ]] || { mkdir -p "$JSONDIR" && JSONDIR=$(cd "$JSONDIR" && pwd); }
 cd "$1"
 [[ $(GOWORK=off go list -m) == github.com/sineferro/parliament ]] ||
   { echo "check-parliament.sh: $1 is no parliament" >&2; exit 2; }
@@ -24,6 +25,7 @@ packages=$(go list -f '{{.ImportPath}} {{join .Imports " "}} {{join .TestImports
 [[ -n $packages ]] || { echo "check-parliament.sh: nothing there imports flightpath" >&2; exit 1; }
 # shellcheck disable=SC2086 # one word for each package
 go test -count=1 -timeout 10m -json $packages > "$work/ran" || failed=$?
+[[ -z ${JSONDIR:-} ]] || cp "$work/ran" "$JSONDIR/parliament.json"
 jq -j '.Output // empty' "$work/ran" | grep -v -e '^=== ' -e '^ *--- PASS' -e '^PASS$' || true
 [[ -z ${failed-} ]] || exit "$failed"
 idle=$(jq -rs --arg all "$packages" '

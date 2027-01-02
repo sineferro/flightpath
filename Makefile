@@ -54,8 +54,8 @@ test:
 infiniband:
 	for p in "$(FLIGHTPATH_IBSIM)" "$(FLIGHTPATH_UMAD2SIM)" "$(FLIGHTPATH_OPENSM)" "$(FLIGHTPATH_IBLINKINFO)" \
 		"$(FLIGHTPATH_SMPQUERY)" "$(FLIGHTPATH_SAQUERY)"; do test -x "$$p" || exit 1; done
-	$(GO) test -count=1 -v -run '^(TestInfiniband.*|TestServeOnRealPrograms|TestReal.*|TestLargeFabric|Test(Data|Links|Partitions|LongAnswer|List|AHang)OnTheRealPrograms)$$' \
-		./internal/command ./internal/infiniband
+	set -o pipefail; $(GO) test $(asjson) -count=1 -v -run '^(TestInfiniband.*|TestServeOnRealPrograms|TestReal.*|TestLargeFabric|Test(Data|Links|Partitions|LongAnswer|List|AHang)OnTheRealPrograms)$$' \
+		./internal/command ./internal/infiniband $(call keep,infiniband)
 
 ## device: a small Linux guest as a switch in a real QEMU. The script says what it needs; NOKVM=1 emulates
 device:

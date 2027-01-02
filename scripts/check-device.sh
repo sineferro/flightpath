@@ -89,11 +89,18 @@ done
 (cd "$root" && find . | "$cache/busybox/usr/bin/busybox" cpio -o -H newc 2>/dev/null) | gzip -1 >"$guest/initrd.gz"
 rm -rf "$cache/image" "$cache/modules" "$root"
 
-run=(go test -count=1 -v -timeout 14m -run '^TestALinuxGuestAsADevice$' ./internal/command)
-export FLIGHTPATH_QEMU FLIGHTPATH_GUEST=$guest
+[[ -z ${JSONDIR:-} ]] || { mkdir -p "$JSONDIR" && JSONDIR=$(cd "$JSONDIR" && pwd); }
+# Where JSONDIR is set, the events of the tests go there too, as go test -json, for their times.
+tests() {
+  if [[ -z ${JSONDIR:-} ]]; then "${GO:-go}" test "$@"; return; fi
+  "${GO:-go}" test -json "$@" | tee "$JSONDIR/device.json" | jq -j '.Output // empty'
+}
+run=(-count=1 -v -timeout 14m -run '^TestALinuxGuestAsADevice$' ./internal/command)
+export FLIGHTPATH_QEMU FLIGHTPATH_GUEST=$guest JSONDIR
 if [ -n "${NOKVM:-}" ]; then
 	# A device node on a mount without devices cannot be opened.
-	exec unshare --user --map-root-user --mount sh -c \
-		'mount --bind /dev/kvm /dev/kvm && mount -o remount,bind,nodev /dev/kvm && exec "$@"' sh "${run[@]}"
+	export -f tests
+	exec unshare --user --map-root-user --mount bash -c \
+		'set -o pipefail; mount --bind /dev/kvm /dev/kvm && mount -o remount,bind,nodev /dev/kvm && tests "$@"' bash "${run[@]}"
 fi
-exec "${run[@]}"
+tests "${run[@]}"
