@@ -23,6 +23,11 @@ which commit. To build the image yourself, by [the Dockerfile](../../Dockerfile)
     ghcr.io/sineferro/flightpath:vX.Y.Z ethernet /run/lab/mgmt.yaml --dir /run/lab/run \
     --device 'mgmt-leaf-%n=/run/lab/sonic.yaml'
   ```
+
+  The forwards to a device's management port are on the container's own 127.0.0.1, at ports that QEMU picks. `ssh`, SNMP and
+  gNMI tools on your computer do not reach them with this command, and `--publish` cannot help. On Linux add `--network host`,
+  which puts them, and all else that flightpath listens on, on your computer's loopback. Or run the tool in the container's
+  network: give that container a `--name`, and the tool's `--network container:NAME`.
 - **Files**: map every path that the command line names. Here `/run/lab` has the file of the network and the
   directory for `--dir`. If `--dir` is not in a volume, its token and partitions are gone with the container.
 - **Ethernet over sockets**: add `--sysctl net.unix.max_dgram_qlen=512`, or [bursts of a guest are lost](ethernet.md#sockets), as
