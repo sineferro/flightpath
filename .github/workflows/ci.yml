@@ -68,7 +68,14 @@ jobs:
           cache-dependency-path: |
             go.sum
             Makefile
-      - run: make race COUNT=1
+      - run: make race COUNT=1 JSONDIR=local/race
+      # A run once failed with no test named: the events tell what ran.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: race-events
+          path: local/race/
+          retention-days: 14
   e2e:
     name: functional / e2e, release
     runs-on: ubuntu-26.04

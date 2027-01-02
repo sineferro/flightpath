@@ -76,7 +76,7 @@ is the one that branch protection requires. The name of each other begins with i
 
 - `lint`: `make lint test-image-names generated cross`
 - `unit / tests`: `make test`
-- `unit / race`: `make race`
+- `unit / race`: `make race`, whose events are kept as an artifact where it fails (`JSONDIR`)
 - `functional / e2e, release`: the programs of a release, the tests on a real OpenSM (`make ibsim infiniband`), and the image
 
 A release starts with a pushed tag, `vX.Y.Z`. `release.yml` runs no test again, but refuses unless the tagged commit is on `main`

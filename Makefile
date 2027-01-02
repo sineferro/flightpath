@@ -10,6 +10,9 @@ CROSS_OS ?= linux darwin freebsd netbsd openbsd
 STAMP     = $(shell scripts/version.sh 2>/dev/null)
 # COUNT=1 runs every test again. Without it, Go keeps the result of a test whose package and inputs have not changed.
 COUNT    ?=
+# JSONDIR=<dir> has race keep its run as go test -json in that directory too, which has every test that ran, also where a failure
+# of the package names none. It needs jq.
+JSONDIR  ?=
 TESTFLAGS = $(if $(COUNT),-count=$(COUNT))
 
 .PHONY: build test infiniband repairs race fuzz fmt lint cross spdx generate generated reference check ibsim opensm test-image \
@@ -37,7 +40,13 @@ repairs:
 
 ## race: the same as test, under the race detector
 race:
+ifeq ($(JSONDIR),)
 	$(GO) test -race $(TESTFLAGS) ./...
+else
+	mkdir -p $(JSONDIR)
+	set -o pipefail; $(GO) test -race -json $(TESTFLAGS) ./... | tee $(JSONDIR)/race.json | \
+		jq -j '.Output // empty | select(test("^ *(=== |--- PASS)") | not)'
+endif
 
 ## fuzz: run each fuzz target for FUZZTIME (default 30s); test runs only their seeds
 fuzz:
