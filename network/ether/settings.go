@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/sineferro/flightpath/internal/ethernet"
@@ -22,12 +24,30 @@ type Settings struct {
 	Spine        string   `yaml:"spine"`        // HOST:PORT, by which the pods of a split network reach the spine
 	Uplink       string   `yaml:"uplink"`       // SWITCH/PORT=TAP
 	Seed         uint64   `yaml:"seed"`
+	// QEMU and Devices are of enclosures that QEMU runs: Devices has the file of each, by its name or names with letters, as
+	// ParseDevice takes them.
+	QEMU    string            `yaml:"qemu"`
+	Devices map[string]string `yaml:"devices"`
 }
 
 // Config is what the settings say, but for Dir. A relative path of a socket is of dir, or of the directory of the process where
 // that is "". An error is a *network.SettingError.
 func (s Settings) Config(dir string) (c Config, err error) {
-	c = Config{Listen: s.RemoteListen, Seed: s.Seed, Spine: s.Spine}
+	c = Config{Listen: s.RemoteListen, Seed: s.Seed, Spine: s.Spine, QEMU: s.QEMU}
+	if strings.ContainsRune(s.QEMU, '/') {
+		c.QEMU = network.Path(dir, s.QEMU)
+	}
+	for _, enclosure := range slices.Sorted(maps.Keys(s.Devices)) {
+		file := s.Devices[enclosure]
+		d, err := ParseDevice(enclosure + "=" + file)
+		if err == nil {
+			d, err = deviceOf(dir, enclosure, file)
+		}
+		if err != nil {
+			return c, &network.SettingError{Setting: "devices", Err: err}
+		}
+		c.Devices = append(c.Devices, d)
+	}
 	for _, ports := range []struct {
 		name  string
 		texts []string
@@ -65,6 +85,15 @@ func (s Settings) Config(dir string) (c Config, err error) {
 		c.Uplink = Uplink(u)
 	}
 	return c, nil
+}
+
+// deviceOf is ParseDevice with the file of dir.
+func deviceOf(dir, enclosure, file string) (Device, error) {
+	if network.Path(dir, file) != file && ethernet.Letters.MatchString(dir) {
+		return Device{}, fmt.Errorf("%s is of the directory %s, whose %% would stand for a part of a name: "+
+			"give the whole path, or another directory", file, dir)
+	}
+	return ParseDevice(enclosure + "=" + network.Path(dir, file))
 }
 
 // socketsOf is the pattern of a text that is one, with its path of dir.

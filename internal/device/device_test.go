@@ -794,3 +794,16 @@ func TestWhatIsTooMuch(t *testing.T) {
 		t.Errorf("the directory twice: %v", err)
 	}
 }
+
+// A device that failed does not end the wait for one whose QEMU has yet to run its guest.
+func TestSettleWaitsForTheOthersOfOneThatFailed(t *testing.T) {
+	s := &Set{moved: make(chan struct{}), devices: map[string]*device{
+		"a": {on: true, status: Status{State: Failed, Why: "its QEMU ended"}}, "b": {on: true, status: Status{State: Booting}}}}
+	if _, waiting, err := s.unsettled(); !waiting || err == nil || err.Error() != "a: its QEMU ended" {
+		t.Errorf("waiting %v, %v", waiting, err)
+	}
+	s.devices["b"].greeted = true
+	if _, waiting, _ := s.unsettled(); waiting {
+		t.Error("it still waits")
+	}
+}

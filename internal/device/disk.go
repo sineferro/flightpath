@@ -67,7 +67,7 @@ func prepare(ctx context.Context, clk clock.Clock, t Tools, dir string, m *Machi
 			}
 		}
 	}
-	now := base{m.File.Disk.Image, image.Size(), image.ModTime().UTC()}
+	now := baseOf(m.File.Disk.Image, image)
 	was, err := readBase(about)
 	_, missing := os.Stat(disk)
 	switch {
@@ -83,7 +83,7 @@ func prepare(ctx context.Context, clk clock.Clock, t Tools, dir string, m *Machi
 		return err
 	case missing != nil:
 		return missing
-	case was.Image != now.Image || was.Size != now.Size || !was.Time.Equal(now.Time):
+	case !was.is(now):
 		return ErrImageChanged
 	}
 	m.Disk = disk
@@ -103,6 +103,43 @@ func prepare(ctx context.Context, clk clock.Clock, t Tools, dir string, m *Machi
 		_, err := io.Copy(f, io.LimitReader(from, maxVars))
 		return err
 	})
+}
+
+func baseOf(image string, is fs.FileInfo) base { return base{image, is.Size(), is.ModTime().UTC()} }
+
+func (b base) is(other base) bool {
+	return b.Image == other.Image && b.Size == other.Size && b.Time.Equal(other.Time)
+}
+
+// unchanged refuses a disk in dir that is over another image than f's, and writes nothing.
+func unchanged(dir string, f File) error {
+	if _, err := os.Stat(filepath.Join(dir, diskName)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	was, err := readBase(filepath.Join(dir, baseName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	image, err := os.Stat(f.Disk.Image)
+	if err != nil {
+		return err
+	}
+	if !was.is(baseOf(f.Disk.Image, image)) {
+		return ErrImageChanged
+	}
+	return nil
+}
+
+// ownPlace says whether a path is where the files of a device are, so that to begin anew would remove it.
+func ownPlace(path string) bool {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	name := filepath.Base(path)
+	own := name == diskName || name == baseName || name == varsName
+	return own && filepath.Base(filepath.Dir(filepath.Dir(path))) == "devices"
 }
 
 func readBase(path string) (base, error) {

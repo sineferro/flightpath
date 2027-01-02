@@ -27,6 +27,7 @@ type Tools struct {
 	Nested      bool   // KVM lets a guest have guests
 	Code, Vars  string // of QEMU's own UEFI, "" where it has none
 	Memory      int64  // of this computer in bytes, 0 where it is not known, as outside Linux
+	Free        int64  // of that, what is free to take, likewise
 }
 
 // Find looks for QEMU, by a name in PATH or a path, "" for qemu-system-x86_64, and for what goes with it. Nothing is started.
@@ -39,8 +40,8 @@ func find(qemu, goos, goarch, root string) (Tools, error) {
 	if err != nil {
 		return Tools{}, fmt.Errorf("there is no QEMU: %w", err)
 	}
-	t := Tools{QEMU: path, Accelerator: child.Accelerators(goos, goarch, "amd64"),
-		Memory: memory(filepath.Join(root, "proc/meminfo"))}
+	t := Tools{QEMU: path, Accelerator: child.Accelerators(goos, goarch, "amd64")}
+	t.Memory, t.Free = memory(filepath.Join(root, "proc/meminfo"))
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return Tools{}, err
@@ -72,25 +73,29 @@ func find(qemu, goos, goarch, root string) (Tools, error) {
 }
 
 // memory is MemTotal of meminfo.
-func memory(path string) int64 {
+func memory(path string) (total, free int64) {
 	f, err := os.Open(path) //nolint:gosec // /proc/meminfo
 	if err != nil {
-		return 0
+		return 0, 0
 	}
 	defer f.Close()
 	for lines := bufio.NewScanner(io.LimitReader(f, 64<<10)); lines.Scan(); {
-		if fields := strings.Fields(lines.Text()); len(fields) == 3 && fields[0] == "MemTotal:" && fields[2] == "kB" {
-			kb, err := strconv.ParseInt(fields[1], 10, 48)
-			if err != nil {
-				return 0
-			}
-			return kb << 10
+		fields := strings.Fields(lines.Text())
+		if len(fields) != 3 || fields[2] != "kB" {
+			continue
+		}
+		kb, err := strconv.ParseInt(fields[1], 10, 48)
+		switch {
+		case err != nil:
+		case fields[0] == "MemTotal:":
+			total = kb << 10
+		case fields[0] == "MemAvailable:":
+			free = kb << 10
 		}
 	}
-	return 0
+	return total, free
 }
 
-// yes says whether a parameter of a module of the kernel is on.
 func yes(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {

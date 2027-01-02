@@ -31,7 +31,8 @@ func TestTheEngineHasTheWholeConfig(t *testing.T) {
 	of, is := reflect.ValueOf(c), reflect.ValueOf(engine)
 	for i := range of.NumField() {
 		name, want := of.Type().Field(i).Name, of.Field(i)
-		if name == "Spine" { // it is in what Split becomes, which is refused without it
+		// Spine is in what Split becomes, which is refused without it, and the devices become the Devices of each run.
+		if name == "Spine" || name == "Devices" || name == "QEMU" {
 			continue
 		}
 		got := is.FieldByName(name)

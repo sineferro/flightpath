@@ -28,6 +28,8 @@ var wrote = regexp.MustCompile(`^(?:` + strings.Join([]string{
 	`(?:partitions\.conf|cards\.json|neighbours\.json)(?:\.new)?`,
 	`partitions\.json|` + regexp.QuoteMeta(wholefile.Temp("partitions.json")),
 	`sockets|sockets/[^/]+\.sw`,
+	`console|console/[^/]+`,
+	`devices(?:/[^/]+(?:/(?:disk\.qcow2|vars\.fd|base\.json|` + regexp.QuoteMeta(wholefile.Temp("base.json")) + `))?)?`,
 	`ibsim\.(?:net|tables)|opensm\.conf|(?:ibsim|opensm)\.log(?:\.1)?`,
 	`routes(?:\.new)?|routes\.\d+(?:/(?:(?:opensm|ibnetdiscover|saquery)\.txt|opensm-(?:lfts|sl2vl)\.dump))?`,
 	`(?:run|saquery\d+)(?:/sys-\d+(?:/.+)?)?`, // the last is of ibsim's library

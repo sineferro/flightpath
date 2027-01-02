@@ -210,7 +210,10 @@ func ParsePattern(text string) (Pattern, error) {
 }
 
 // of is the name for a port, "" where the pattern is not of that port.
-func (p Pattern) of(e fabric.End) string {
+func (p Pattern) of(e fabric.End) string { return p.Match(e) }
+
+// Match is the name that the pattern leads to from a port, "" where the port is none of its.
+func (p Pattern) Match(e fabric.End) string {
 	found := p.port.FindStringSubmatch(e.Enclosure + "/" + e.Port)
 	if found == nil {
 		return ""

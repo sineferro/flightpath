@@ -152,3 +152,13 @@ func TestAQemuImgThatDoesNotMakeADisk(t *testing.T) {
 		}
 	}
 }
+
+// Nor is an image where to begin anew would remove it, whichever device's place that is.
+func TestAnImageWhereADevicesFilesAreMadeIsRefused(t *testing.T) {
+	b := newBench(t)
+	own := put(t, map[string][]byte{"devices/spine/disk.qcow2": []byte("QFI\xfb")})
+	b.c.Machines[0].File.Disk.Image = filepath.Join(own, "devices", "spine", "disk.qcow2")
+	if err := b.c.Check(); err == nil || !strings.Contains(err.Error(), "where the files of a device are made") {
+		t.Errorf("got %v", err)
+	}
+}

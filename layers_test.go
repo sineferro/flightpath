@@ -53,7 +53,8 @@ var layers = map[string][]string{
 		hootl + "/net/httpserver"},
 	"internal/gate": {"fabric", "internal/held", hootl + "/net/listen", hootl + "/net/tlsfiles"},
 	"network":       {"fabric", "internal/held", hootl + "/files/secret"},
-	"network/ether": {"fabric", "network", "internal/ethernet", "internal/gate", "internal/held"},
+	"network/ether": {"fabric", "network", "internal/device", "internal/ethernet", "internal/gate", "internal/held",
+		hootl + "/clock"},
 	"network/ib": {"fabric", "network", "internal/infiniband", "internal/gate", "internal/held",
 		"internal/partition", "internal/ufm", hootl + "/files/secret", hootl + "/net/tlsfiles"},
 	"network/nvlink": {"fabric", "network", "internal/gate", "internal/held", "internal/nmxc",
@@ -75,8 +76,8 @@ var layers = map[string][]string{
 		"github.com/danielgtaylor/huma/v2", hootl + "/api/endpoint", hootl + "/api/eventlog", hootl + "/api/operator"},
 	"examples/embed":   {"fabric", "network", "network/ether"},       // public packages alone
 	"internal/standin": {"net/http/...", hootl + "/testing/isolate"}, // for tests
-	".":                {"internal/command"},
-	"internal/command": {"fabric", "internal/graph", "internal/ethernet", "internal/infiniband", "network",
+	".":                {"internal/command", hootl + "/process/group"},
+	"internal/command": {"fabric", hootl + "/api/driven", "internal/graph", "internal/ethernet", "internal/infiniband", "network",
 		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api",
 		"topology/cabling", "topology/report", hootl + "/api/endpoint", hootl + "/cli/exitcode", hootl + "/cli/program",
 		hootl + "/clock", hootl + "/files/yamlfile",

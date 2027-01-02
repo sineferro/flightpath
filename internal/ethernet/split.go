@@ -32,7 +32,7 @@ type Split struct {
 // NewSplit is the part of that name. Each program is given the same cables and pods.
 func NewSplit(pods fabric.Pods, part string, cables []fabric.Link, spine string, isSwitch func(fabric.End) bool) (*Split, error) {
 	if isSwitch == nil {
-		isSwitch = isCabledSwitch
+		isSwitch = CabledSwitch
 	}
 	parts, err := pods.Divide(cables, isSwitch)
 	if err != nil {

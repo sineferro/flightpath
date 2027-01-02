@@ -19,6 +19,11 @@ type Config struct {
 	Uplink        Uplink    // none without a tap
 	Seed          uint64    // of the frames that are lost
 
+	// Devices are enclosures that QEMU runs, whose ports are their cards. They go by the real time, so the site is given no
+	// clock of its own. Their disks and consoles are in Dir.
+	Devices []Device
+	QEMU    string // the program, by a path or a name in PATH, "" for qemu-system-x86_64
+
 	// SwitchPort says whether a port is a switch's and the network's, nil for by the names of package cabling.
 	SwitchPort func(fabric.End) bool
 

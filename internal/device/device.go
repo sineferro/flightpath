@@ -185,6 +185,27 @@ func (s *Set) closeConsoles() error {
 	return errors.Join(errs...)
 }
 
+// Check refuses what New would, but for what only the making of the disks tells. It writes nothing.
+func (c Config) Check() error {
+	if err := c.check(); err != nil {
+		return err
+	}
+	for _, m := range c.Machines {
+		// Whoever begins anew removes the files of the devices, and an image is not to be among them.
+		images := []string{m.File.Disk.Image, m.File.Firmware}
+		for _, medium := range m.File.Media {
+			images = append(images, medium.Image)
+		}
+		if i := slices.IndexFunc(images, ownPlace); i >= 0 {
+			return fmt.Errorf("%s: %s is where the files of a device are made: keep the image elsewhere", m.Enclosure, images[i])
+		}
+		if err := unchanged(filepath.Join(c.Dir, m.Enclosure), m.File); err != nil {
+			return fmt.Errorf("%s: %w", m.Enclosure, err)
+		}
+	}
+	return nil
+}
+
 // check bounds what would be started.
 func (c *Config) check() error {
 	if len(c.Machines) > MaxDevices {
@@ -271,15 +292,15 @@ func (s *Set) Status(enclosure string) (Status, bool) {
 	return d.status, true
 }
 
-// Settle returns once the QEMU of every device with power runs its guest, which is long before that has booted, or else
-// why one does not.
+// Settle returns once the QEMU of every device with power runs its guest, which is long before that has booted, or has
+// failed. It gives why the first by name did.
 func (s *Set) Settle(ctx context.Context) error {
 	for {
 		if s.ctx.Err() != nil {
 			return cmp.Or(s.group.Err(), s.ctx.Err())
 		}
 		moved, waiting, err := s.unsettled()
-		if err != nil || !waiting {
+		if !waiting {
 			return err
 		}
 		select {
@@ -298,12 +319,12 @@ func (s *Set) unsettled() (moved <-chan struct{}, waiting bool, err error) {
 	for _, name := range slices.Sorted(maps.Keys(s.devices)) {
 		switch d := s.devices[name]; {
 		case d.on && d.status.State == Failed:
-			return nil, false, fmt.Errorf("%s: %s", name, d.status.Why)
+			err = cmp.Or(err, fmt.Errorf("%s: %s", name, d.status.Why))
 		case d.on && !d.greeted:
 			waiting = true
 		}
 	}
-	return s.moved, waiting, nil
+	return s.moved, waiting, err
 }
 
 // Has says whether an enclosure is a device.
@@ -320,6 +341,17 @@ func (s *Set) Dark(enclosure string) string {
 	}
 	return string(Booting)
 }
+
+// Moved is closed once Dark or Status may say something else than at the call. It is for any number of readers, and none of
+// them holds the devices up.
+func (s *Set) Moved() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.moved
+}
+
+// Done is closed once the Set has ended, by itself after a panic.
+func (s *Set) Done() <-chan struct{} { return s.ctx.Done() }
 
 // Changed has a value once Dark or Status may say something else. It is for one reader.
 func (s *Set) Changed() <-chan struct{} { return s.changed }

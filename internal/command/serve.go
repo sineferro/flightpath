@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	apidriven "github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/endpoint"
 	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
@@ -39,6 +41,8 @@ type serveConfig struct {
 	dir, listen, tokenFile, cert, key, clientCA string
 	part                                        string // of networks that are split, "" for whole ones
 	fresh, insecureFiles, driven, graphql       bool
+	check                                       bool
+	plans                                       []ether.Plan // of the Ethernets that were made
 	noParentAfter                               time.Duration
 	given                                       []option     // to serve, of kinds that may be in none of its files
 	ofNetwork                                                // those of the options
@@ -116,6 +120,7 @@ later is down until it is started again by the API, and the others go on.`}
 	added(site.InfiniBand)
 	nvlinkOptions(&c.nvlink, cmd)
 	added(site.NVLink)
+	c.checkOption(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		cmd.Flags().Visit(func(f *pflag.Flag) {
 			if kind := of[f.Name]; kind != "" {
@@ -269,14 +274,16 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 		return orInsecure(err)
 	}
 	defer server.Close()
-	if c.fresh {
+	if c.fresh && !c.check {
 		if err := c.erase(ctx, all, cables); err != nil {
 			return err
 		}
 	}
-	was, err := c.resume(cables)
-	if err != nil {
-		return err
+	var was *site.Kept
+	if !c.fresh || !c.check { // what --fresh would erase is not looked at
+		if was, err = c.resume(cables); err != nil {
+			return err
+		}
 	}
 	if c.driven {
 		c.parent = site.NewParent(clock.Real(), c.noParentAfter)
@@ -287,13 +294,24 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 		in := network.Site{Source: w.source(cables), Log: log.With("network", w.name)}
 		var m site.Member
 		if c.parent != nil {
-			in.Clock = c.parent.Time
+			in.Clock = answered{c.parent.Time}
 		}
 		m, err = c.member(ctx, w, in)
 		if err != nil {
 			return err
 		}
 		members = append(members, m)
+	}
+	if err := c.together(ports); err != nil {
+		return err
+	}
+	if c.check {
+		for _, p := range c.plans {
+			for _, line := range p.Lines {
+				fmt.Fprintln(stdout, line) //nolint:errcheck // nobody may read
+			}
+		}
+		return nil
 	}
 	if err := startAll(ctx, members); err != nil || ctx.Err() != nil {
 		return err
@@ -327,6 +345,23 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 		err = <-served
 	}
 	return err
+}
+
+// together holds the devices of all Ethernets to the limits of one program, and takes from ports those of a device for which
+// it has no card.
+func (c *serveConfig) together(ports map[fabric.End]bool) error {
+	devices, memory, computer := 0, int64(0), int64(0)
+	for _, p := range c.plans {
+		devices, memory, computer = devices+len(p.Cards), memory+p.Memory, max(computer, p.Computer)
+		maps.DeleteFunc(ports, func(e fabric.End, _ bool) bool { return p.NoCard(e) })
+	}
+	switch {
+	case devices > ether.MaxDevices:
+		return usage(fmt.Sprintf("%d devices, and %d are the most", devices, ether.MaxDevices))
+	case computer > 0 && memory > computer:
+		return usage(fmt.Sprintf("the devices have %d MiB of memory, and this computer has %d", memory>>20, computer>>20))
+	}
+	return nil
 }
 
 func hasPort(ports map[fabric.End]bool, only map[fabric.End]fabric.End) func(cable, to fabric.End) bool {
@@ -396,7 +431,7 @@ func closeAll(members []site.Member) (err error) {
 var capital = regexp.MustCompile(`([a-z])([A-Z])`)
 
 // singular has the option of a setting that is a list, where its name is of several. One of --sockets is of two sockets.
-var singular = map[string]string{"taps": "tap", "data.ports": "data-port", "data.limits": "cable-limit"}
+var singular = map[string]string{"taps": "tap", "devices": "device", "data.ports": "data-port", "data.limits": "cable-limit"}
 
 // optionOf is the option for a setting of a network: with a dash for each dot, and one before each capital.
 func optionOf(setting string) string {
@@ -463,8 +498,9 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 		config.Dir, config.Split = dir, w.split
 		n, err := ether.New(in, config)
 		if err != nil {
-			return m, exitcode.Usage.Of(err)
+			return m, w.wrong(err)
 		}
+		c.plans = append(c.plans, n.Plan())
 		m.Network, m.Settle = n.Network, n.Settle
 		m.At = func() site.At {
 			return site.At{Ethernet: &site.AtEthernet{Listen: n.Listen(), Neighbours: n.Neighbours()}}
@@ -525,6 +561,11 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 	}
 	return m, nil
 }
+
+// answered is the clock of a parent, whose other scales the API refuses for what cannot follow them.
+type answered struct{ *apidriven.Clock }
+
+func (answered) AnswersForScale() {}
 
 // timeOf is the time of a site: nil, for the real one, without a parent.
 func timeOf(p *site.Parent) fabric.Clock {

@@ -119,7 +119,8 @@ type heard struct {
 
 var cabledSwitch = regexp.MustCompile(`^swp\d+$`)
 
-func isCabledSwitch(e fabric.End) bool { return cabledSwitch.MatchString(e.Port) }
+// CabledSwitch says whether a port is a switch's by the names of package cabling.
+func CabledSwitch(e fabric.End) bool { return cabledSwitch.MatchString(e.Port) }
 
 // New is a fabric that Serve runs once.
 func New(c Config, log *slog.Logger) *Fabric {
@@ -131,7 +132,7 @@ func New(c Config, log *slog.Logger) *Fabric {
 		f.Clock = fabric.Real{}
 	}
 	if f.SwitchPort == nil {
-		f.SwitchPort = isCabledSwitch
+		f.SwitchPort = CabledSwitch
 	}
 	f.split()
 	f.group, _ = held.New(context.Background()) // until Serve has one of its own
