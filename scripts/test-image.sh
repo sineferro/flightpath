@@ -8,4 +8,4 @@ cd "$(dirname "$0")/.."
 containers=${CONTAINERS:-$(command -v docker || command -v nerdctl)}
 image=${1:-flightpath:test}
 "$containers" build --tag "$image" .
-FLIGHTPATH_CONTAINERS=$containers FLIGHTPATH_IMAGE=$image "${GO:-go}" test -count=1 -run '^TestImage$' -v ./internal/command
+FLIGHTPATH_CONTAINERS=$containers FLIGHTPATH_IMAGE=$image "${GO:-go}" test -count=1 -run '^TestImage' -v ./internal/command

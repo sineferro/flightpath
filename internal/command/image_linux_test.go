@@ -53,3 +53,43 @@ func TestImage(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// The image has a QEMU for devices: the network is up only once the QEMU of each runs its guest, which here is an empty disk.
+func TestImageRunsADevice(t *testing.T) {
+	image := os.Getenv("FLIGHTPATH_IMAGE")
+	if image == "" {
+		t.Skip("FLIGHTPATH_IMAGE names no image: scripts/test-image.sh does")
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"mgmt.yaml": "apiVersion: flightpath/v0\nkind: Network\ntechnology: Ethernet 25\nlanes: 1\nadapters: [{plane: 1}]\n" +
+			"hosts: {host-1: {}}\nswitches: {leaf-1: {level: 1, plane: 1, ports: 4}}\n" +
+			"cables: [{a: host-1/eth0, b: leaf-1/swp1}]\n",
+		"device.yaml": "apiVersion: flightpath/v0\nkind: Device\nmemory: 256MiB\n" +
+			"disk: {image: disk.raw, format: raw}\nready: \"\"\n",
+		"disk.raw": strings.Repeat("\x00", 1<<20),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(standin.Context(t), os.Getenv("FLIGHTPATH_CONTAINERS"), "run", "--rm", "--network", "none",
+		"--volume", dir+":/run/site", image, "ethernet", "/run/site/mgmt.yaml", "--dir", "/run/eth",
+		"--device", "leaf-1=/run/site/device.yaml")
+	cmd.Stderr = t.Output()
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var line struct{ Networks map[string]site.At }
+	if err := json.NewDecoder(out).Decode(&line); err != nil || line.Networks["mgmt"].Ethernet == nil {
+		t.Errorf("it is ready with %v, %v", line, err)
+	}
+	cmd.Process.Signal(syscall.SIGTERM)
+	if err := cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+}

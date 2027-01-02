@@ -41,7 +41,7 @@ git clone --depth 1 https://github.com/sineferro/flightpath && cd flightpath && 
 InfiniBand also needs ibsim and OpenSM. [Its guide](docs/guides/infiniband.md#ibsim-with-patches) says how to get them.
 
 If [the list of releases](https://github.com/sineferro/flightpath/releases) has one, you need not build: each has the program for
-Linux, macOS and FreeBSD, and [an image](docs/guides/container.md) with all that InfiniBand needs.
+Linux, macOS and FreeBSD, and [an image](docs/guides/container.md) with all that InfiniBand and devices need.
 
 ## Run it
 
