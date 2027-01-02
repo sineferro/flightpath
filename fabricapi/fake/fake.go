@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package fake is a second server of the API of package fabricapi, trivial on purpose: it keeps cables and power and carries
-// nothing over them. It is for the tests of a program that drives a run, and passes package fabrictest.
+// nothing over them. Of a device it keeps the state, which Guest changes. It is for the tests of a program that drives a run,
+// and passes package fabrictest.
 //
 // It takes no token, serves no document of itself, and answers no questions in GraphQL.
 package fake
@@ -40,6 +41,8 @@ type Config struct {
 	Cables [][2]string // the two ends of each, as 'enclosure/port'
 	Driven bool        // a parent sets the facts
 	Part   string      // that it is of networks that are split
+	// Devices are the enclosures that QEMU would run. Each boots at the start and whenever it gets power.
+	Devices []string
 	// Strange has it be what a client must take all the same: what comes of an act is there only after a further read, no
 	// network is settled, answers have a member, an event and words that nobody knows, and a scale and a snapshot are refused.
 	Strange bool
@@ -73,6 +76,8 @@ type Server struct {
 	waiting []*later
 	pending []func()      // of a Strange one: what has not come to be yet
 	stirred chan struct{} // closed where that may have become more that can come
+	devices map[string]string
+	failed  uint64 // the number of the newest failure of a device that was not accepted
 }
 
 // later is an act that waits for its instant, and then for the end of a hold.
@@ -110,8 +115,11 @@ func New(c Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{Config: c, mux: http.NewServeMux(), cables: cables, stirred: make(chan struct{}),
-		time: driven.NewClock(c.Base),
-		log:  eventlog.New(10000, func(e *event, seq uint64) { e.Seq = seq })}
+		time: driven.NewClock(c.Base), devices: map[string]string{},
+		log: eventlog.New(10000, func(e *event, seq uint64) { e.Seq = seq })}
+	for _, name := range c.Devices {
+		s.devices[name] = deviceBooting
+	}
 	s.holds = driven.NewHolds(s.log.Run(), c.Base, s.time, 30*time.Second)
 	base := c.Base
 	if base == nil {
@@ -155,6 +163,39 @@ func (s *Server) missed(silent bool) {
 }
 
 var onOff = map[bool]string{true: "on", false: "off"}
+
+const (
+	deviceOff     = "off"
+	deviceBooting = "booting"
+	deviceReady   = "ready"
+	deviceFailed  = "failed"
+)
+
+// Guest has the guest of a device with power come to a state: 'ready' from 'booting', and 'booting', 'halted' or 'failed' from
+// any.
+func (s *Server) Guest(enclosure, state string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was, is := s.devices[enclosure]
+	if !is || was == deviceOff || state == deviceReady && was != deviceBooting {
+		return
+	}
+	s.tell(0, func() { s.devices[enclosure] = state })
+}
+
+// powered has each device be as its power says. It requires s.mu.
+func (s *Server) powered(before map[string]fabric.Enclosure) {
+	has, _ := s.cables.State()
+	for name := range s.devices {
+		e := has.Enclosures[name]
+		switch {
+		case !e.Powered:
+			s.devices[name] = deviceOff
+		case !before[name].Powered || before[name].Run.Life != e.Run.Life:
+			s.devices[name] = deviceBooting
+		}
+	}
+}
 
 // ServeHTTP is an http.Handler's.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
@@ -261,8 +302,10 @@ func (s *Server) event(kind, key, value string) event {
 
 // tell makes a change, and appends what is another after it. It requires s.mu.
 func (s *Server) tell(id int, change func()) {
-	was, faults := s.facts(), slices.Clone(s.faults)
+	was, faults, devices := s.facts(), slices.Clone(s.faults), maps.Clone(s.devices)
+	has, _ := s.cables.State()
 	change()
+	s.powered(has.Enclosures)
 	is := s.facts()
 	var all []event
 	add := func(kind, key, value string) {
@@ -279,8 +322,22 @@ func (s *Server) tell(id int, change func()) {
 		if out := is.Paths[l.A].Out; out != was.Paths[l.A].Out {
 			add("fact", "path/"+l.A, map[bool]string{true: "out", false: "in"}[out])
 		}
-		if old := was.Links[i]; l.Up != old.Up || l.To != old.To || l.Loss != old.Loss || l.Delay != old.Delay {
+		old := was.Links[i]
+		if l.Up != old.Up || l.To != old.To || l.Loss != old.Loss || l.Delay != old.Delay || carrier(l) != carrier(old) {
 			add("fact", "link/"+l.A, map[bool]string{true: "up", false: "down"}[l.Up])
+			all[len(all)-1].Carrier = carrier(l)
+		}
+	}
+	failed := false
+	for _, name := range slices.Sorted(maps.Keys(s.devices)) {
+		if now := s.devices[name]; now != devices[name] {
+			add("device", name, now)
+			if now == deviceFailed {
+				const why = "its guest was made to fail"
+				all[len(all)-1].Error, failed = why, true
+				add("device-failed", name, "")
+				all[len(all)-1].Error = why
+			}
 		}
 	}
 	for _, f := range []struct {
@@ -294,6 +351,17 @@ func (s *Server) tell(id int, change func()) {
 		}
 	}
 	s.log.Append(all...)
+	if failed {
+		s.failed = s.log.Last()
+	}
+}
+
+// carrier is why a link has none.
+func carrier(l fabricapi.Link) string {
+	if i := slices.IndexFunc(l.Why, func(c fabricapi.Cause) bool { return c.Cause == "no-carrier" }); i >= 0 {
+		return l.Why[i].Value
+	}
+	return ""
 }
 
 func (s *Server) now() time.Time { return s.time.Now().UTC() }
@@ -323,6 +391,11 @@ func (s *Server) facts() fabricapi.Facts {
 				is.Why = append(is.Why, fabricapi.Cause{Enclosure: name, Cause: "no-power"})
 			}
 		}
+		for _, name := range []string{l.A.Enclosure, at.Enclosure} {
+			if state := s.devices[name]; is.Up && state != "" && state != deviceReady {
+				is.Up, is.Why = false, append(is.Why, fabricapi.Cause{Cause: "no-carrier", Value: state})
+			}
+		}
 		f.Links, f.Paths[is.A] = append(f.Links, is), fabricapi.Path{Out: !in[i].Up}
 	}
 	return f
@@ -340,7 +413,11 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 		StandIns: map[string][]string{}, State: fabricapi.State{Now: s.now(), Seq: s.log.Last(), Valid: true, Why: []string{},
 			Facts: s.facts(), Enclosures: map[string]fabricapi.Enclosure{}, Networks: map[string]fabricapi.Network{}}}
 	for name, e := range has.Enclosures {
-		out.Enclosures[name] = fabricapi.Enclosure{Powered: e.Powered, Life: e.Run.Life}
+		box := fabricapi.Enclosure{Powered: e.Powered, Life: e.Run.Life}
+		if state, is := s.devices[name]; is {
+			box.Device = &fabricapi.Device{State: state}
+		}
+		out.Enclosures[name] = box
 	}
 	v := s.validity()
 	out.Valid, out.Why = v.Valid, v.Why
@@ -359,6 +436,9 @@ func (s *Server) validity() fabricapi.Validity {
 	if s.silent {
 		why = append(why, "no-parent")
 	}
+	if s.failed > 0 {
+		why = append(why, "device-failed")
+	}
 	if s.Strange {
 		why = append(why, "sunspots")
 	}
@@ -370,10 +450,13 @@ type acceptOf struct {
 	Seq uint64 `json:"seq"`
 }
 
-// accept finds no word that would stay, as nothing goes wrong here for good.
+// accept ends the one word that stays, which is of a device that failed.
 func (s *Server) accept(_ context.Context, of acceptOf) (any, error) {
 	if of.Run != s.log.Run() {
 		return nil, no("other-run")
+	}
+	if of.Seq >= s.failed {
+		s.failed = 0
 	}
 	return s.validity(), nil
 }
@@ -619,6 +702,8 @@ func (s *Server) setLine(_ context.Context, l fabricapi.Line) (any, error) {
 	switch {
 	case !s.Driven:
 		return nil, no(driven.Free)
+	case len(s.Devices) > 0 && l.Scale != 1:
+		return nil, no("devices")
 	case s.Strange && l.Scale != 1:
 		return nil, no("real-time")
 	}
@@ -710,6 +795,9 @@ type snapshotOf struct {
 
 func (s *Server) snapshot(_ context.Context, of snapshotOf) (out any, err error) {
 	defer s.calls()()
+	if len(s.Devices) > 0 {
+		return nil, no("devices")
+	}
 	take := func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -731,6 +819,9 @@ func (s *Server) snapshot(_ context.Context, of snapshotOf) (out any, err error)
 
 // read refuses what restore would.
 func (s *Server) read(b []byte) (k kept, err error) {
+	if len(s.Devices) > 0 {
+		return k, no("devices")
+	}
 	if s.Strange {
 		return k, no("no-memory")
 	}
@@ -756,8 +847,10 @@ func (s *Server) check(_ context.Context, f from) (any, error) {
 
 func (s *Server) restore(ctx context.Context, f from) (any, error) {
 	defer s.calls()()
-	if err := s.wait(ctx); err != nil {
-		return nil, err
+	if len(s.Devices) == 0 {
+		if err := s.wait(ctx); err != nil {
+			return nil, err
+		}
 	}
 	k, err := s.read(f.Snapshot)
 	if err != nil {

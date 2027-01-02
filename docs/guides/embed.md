@@ -24,7 +24,7 @@ These packages are for others, and all else is under `internal/`. The first five
 | `api` | The OpenAPI document of `flightpath serve` |
 | `fabricapi` | The bodies of that API, and a client for a program that drives a run |
 | `fabricapi/fabrictest` | Tests that hold a server of that API to what a program may rely on |
-| `fabricapi/fake` | A second server of it, which keeps cables and power and carries nothing, for your tests |
+| `fabricapi/fake` | A second server of it, which keeps cables, power and the states of devices and carries nothing, for your tests |
 
 For a program that is to be used as `flightpath` is, [libhootl](https://github.com/sineferro/libhootl) has `operator`, `program`
 and `yamlfile`: an operator API, a command line and YAML files that people write. They were packages of this module.

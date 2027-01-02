@@ -21,12 +21,20 @@ import (
 	"github.com/sineferro/flightpath/network/ether"
 )
 
-// plain is a QEMU that does nothing of its own.
-type plain struct{}
+// plain is a QEMU that does nothing of its own but end when it is asked to, as a real one does.
+type plain struct{ f *qemutest.Fake }
 
-func (plain) Answer(qemutest.Command) bool { return false }
-func (plain) Told(json.RawMessage) bool    { return false }
-func (plain) Reset()                       {}
+func (p plain) Answer(c qemutest.Command) bool {
+	if c.Execute != "quit" {
+		return false
+	}
+	p.f.Saw(c)
+	p.f.Return(c, struct{}{})
+	os.Exit(0)
+	return true
+}
+func (plain) Told(json.RawMessage) bool { return false }
+func (plain) Reset()                    {}
 
 // playImg is qemu-img: it makes the disk that the last argument names.
 func playImg(args []string) int {

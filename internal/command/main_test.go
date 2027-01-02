@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "qemu-img" {
 		os.Exit(playImg(os.Args[1:]))
 	}
-	qemutest.Main(func(*qemutest.Fake, json.RawMessage) qemutest.Player { return plain{} })
+	qemutest.Main(func(f *qemutest.Fake, _ json.RawMessage) qemutest.Player { return plain{f} })
 	if os.Getenv(asMain) != "" {
 		os.Exit(Main(""))
 	}

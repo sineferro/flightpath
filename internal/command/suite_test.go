@@ -4,9 +4,12 @@ package command
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"testing"
+
+	"github.com/sineferro/libhootl/qemu/qemutest"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/fabricapi"
@@ -16,10 +19,19 @@ import (
 // suite holds the program, as it serves by HTTP, to what package fabrictest asks of any server. What needs a clock that
 // stands is skipped.
 func suite(t *testing.T, program func(t *testing.T) *driven, fault fabricapi.FaultAct, elsewhere string) {
+	suiteOn(t, func(t *testing.T, rig *fabrictest.Rig) *driven {
+		rig.Fault, rig.Elsewhere = fault, elsewhere
+		return program(t)
+	})
+}
+
+// suiteOn is suite for a program that adds to the rig what is of it, and that has more skipped.
+func suiteOn(t *testing.T, program func(*testing.T, *fabrictest.Rig) *driven, without ...string) {
 	for _, mode := range []string{"free", "driven"} {
 		t.Run(mode, func(t *testing.T) {
 			skipped := fabrictest.Run(t, func(t *testing.T) fabrictest.Rig {
-				d := program(t)
+				var rig fabrictest.Rig
+				d := program(t, &rig)
 				if mode == "driven" {
 					d.args = append(d.args, "--driven")
 				}
@@ -40,13 +52,18 @@ func suite(t *testing.T, program func(t *testing.T) *driven, fault fabricapi.Fau
 					t.Cleanup(d.start())
 					return dial(t)
 				}
-				return fabrictest.Rig{Client: dial(t), Fault: fault, Elsewhere: elsewhere, Restart: restart}
+				rig.Client, rig.Restart = dial(t), restart
+				return rig
 			})
-			want := []string{"a hold ends by itself"}
+			want := append([]string{"a hold ends by itself"}, without...)
 			if mode == "driven" {
 				want = append(want, "a parent that is silent is missed until it is heard")
 			}
-			if !slices.Equal(skipped, want) { // a program goes by the real time. The same server is held to them in package api
+			if mode == "driven" && len(without) > 0 {
+				want = append(want, "a line can have the time stand")
+			}
+			// A program goes by the real time. The same server is held to them in package api.
+			if !slices.Equal(slices.Sorted(slices.Values(skipped)), slices.Sorted(slices.Values(want))) {
 				t.Errorf("skipped %q, want %q", skipped, want)
 			}
 		})
@@ -73,6 +90,36 @@ func TestSuiteOfTwoEthernets(t *testing.T) {
 			map[string]string{"mgmt.yaml": threeHosts("mgmt", "Ethernet 25", 1),
 				"storage.yaml": secondPort("stor", "Ethernet 25", 1)})
 	}, fabricapi.FaultAct{Network: "mgmt", Fault: fabric.Fault{Kind: fabric.SwitchStop, Of: "mgmt-leaf-1"}}, "stor-leaf-1/swp4")
+}
+
+// With a switch that QEMU runs, which here is a stand-in that says what the suite has its guest say.
+func TestSuiteWithADevice(t *testing.T) {
+	suiteOn(t, func(t *testing.T, rig *fabrictest.Rig) *driven {
+		dir, program := devices(t, "")
+		var guest *qemutest.Proc
+		booted := -1
+		rig.Device = "mgmt-leaf-1"
+		rig.Guest = func(t *testing.T, life int, state string) {
+			if life != booted { // each life has its own QEMU
+				guest, booted = program.Next(), life
+			}
+			switch state {
+			case "ready":
+				guest.Write("login:")
+			case "booting":
+				guest.GuestReset()
+			case "halted":
+				guest.GuestShutdown()
+			case "failed":
+				guest.Die()
+			}
+		}
+		rig.Fault = fabricapi.FaultAct{Network: "storage", Fault: fabric.Fault{Kind: fabric.SwitchStop, Of: "stor-leaf-1"}}
+		return several(t, "  mgmt: {file: "+filepath.Join(dir, "mgmt.yaml")+", ethernet: {qemu: "+program.Path+
+			", devices: {"+rig.Device+": "+filepath.Join(dir, "d.yaml")+"}}}\n  storage: {file: storage.yaml}\n",
+			map[string]string{"storage.yaml": secondPort("stor", "Ethernet 25", 1)})
+	}, "a snapshot has faults and cables, and its check changes nothing", "what is no snapshot is refused and changes nothing",
+		"a snapshot under a hold does not wait, and one that is not under it is refused", "a restore waits for the end of a hold")
 }
 
 // What the files say of switches and networks is in the answers, as the program serves them.
