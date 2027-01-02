@@ -40,6 +40,8 @@ var layers = map[string][]string{
 	"internal/ethernet/tunnel": {},
 	"internal/ethernet": {"fabric", "internal/held", "internal/union", "internal/ethernet/tunnel",
 		hootl + "/files/dirlock", hootl + "/net/tap"},
+	"internal/device": {"os/exec", hootl + "/clock/duration", hootl + "/files/bounded", hootl + "/files/yamlfile",
+		hootl + "/qemu/child"},
 	"internal/infiniband": {"fabric", "internal/held", "internal/partition", "os/exec",
 		"golang.org/x/sys/unix", hootl + "/net/iblink", hootl + "/process/group"},
 	"internal/nmxc/pb": {"google.golang.org/grpc/..."},

@@ -16,6 +16,8 @@ figure is given as two bounds, or is an error that says it is too large.
 |---|---|---|---|
 | The file of a network | 16 MiB | `cabling.MaxBytes` | Refused. `flightpath make` writes none that is larger |
 | A file of networks, of `--networks` | 1 MiB | `command.maxNetworks` | Refused |
+| The file of a device | 64 KiB | `device.MaxBytes` | Refused |
+| Of a device: port cards, forwards, media, arguments | 128, 8, 4 and 32 | `device.maxPorts` and beside it | Refused |
 | A snapshot, and what a run keeps for the next | 1 GiB | `site.maxSnapshot` | Refused, and nothing changes. Flightpath writes none that is larger |
 | Cables in the file of a network | 2097152 | `cabling.maxCables` | Refused |
 | A line of a routes file | 4 KiB | `routes.maxLine` | Refused |
