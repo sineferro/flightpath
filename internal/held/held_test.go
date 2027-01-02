@@ -8,6 +8,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/libhootl/process/caught"
 )
 
 func TestAPanicEndsItsGroupAndThoseAround(t *testing.T) {
@@ -61,5 +63,22 @@ func TestWhatOthersCallIsHeldToo(t *testing.T) {
 	}
 	if err := Call(func() error { return io.EOF }); err != io.EOF {
 		t.Error(err)
+	}
+}
+
+// A panic that is held is told to whoever asked for panics, once, and is the error that it was before.
+func TestAHeldPanicIsTold(t *testing.T) {
+	var told []caught.Caught
+	caught.Tell(func(c caught.Caught) { told = append(told, c) })
+	defer caught.Tell(nil)
+	if err := Call(func() error { return io.EOF }); err != io.EOF || len(told) != 0 {
+		t.Fatal(err, told)
+	}
+	err := Call(func() error { panic("what it was") })
+	if !errors.Is(err, ErrPanic) || err.Error() != "a panic: what it was" {
+		t.Error(err)
+	}
+	if len(told) != 1 || len(told[0].Frames) == 0 || told[0].Frames[0].File != "held_test.go" {
+		t.Errorf("told %+v", told)
 	}
 }

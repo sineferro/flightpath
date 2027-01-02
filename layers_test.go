@@ -25,7 +25,7 @@ const (
 // layers has what each package may import of this module and of libhootl, from the lowest up, and of what lets it speak to the
 // world. CLAUDE.md says why.
 var layers = map[string][]string{
-	"internal/held":      {},
+	"internal/held":      {hootl + "/process/caught"},
 	"fabric":             {},
 	"internal/partition": {hootl + "/files/dirlock", hootl + "/files/wholefile"},
 	"internal/union":     {},
@@ -76,11 +76,11 @@ var layers = map[string][]string{
 		"github.com/danielgtaylor/huma/v2", hootl + "/api/endpoint", hootl + "/api/eventlog", hootl + "/api/operator"},
 	"examples/embed":   {"fabric", "network", "network/ether"},       // public packages alone
 	"internal/standin": {"net/http/...", hootl + "/testing/isolate"}, // for tests
-	".":                {"internal/command", hootl + "/process/group"},
+	".":                {"internal/command", hootl + "/cli/program", hootl + "/process/group", hootl + "/process/watch"},
 	"internal/command": {"fabric", hootl + "/api/driven", "internal/graph", "internal/ethernet", "internal/infiniband", "network",
 		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api",
 		"topology/cabling", "topology/report", hootl + "/api/endpoint", hootl + "/cli/exitcode", hootl + "/cli/program",
-		hootl + "/clock", hootl + "/files/yamlfile",
+		hootl + "/clock", hootl + "/files/yamlfile", hootl + "/process/watch",
 		hootl + "/files/dirlock", hootl + "/files/secret", hootl + "/files/wholefile"},
 }
 

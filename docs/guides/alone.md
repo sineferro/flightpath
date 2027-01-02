@@ -263,6 +263,25 @@ the name of that, as `nvlink` with its `bmcs`. `facts-path`, `facts-link` and `f
 On `out-of-step` send the whole state with the number in `expected`. A parent that is silent for `--no-parent-after`, 10 s
 if not said, is `no-parent` in `why`, and the networks go on with what they were last told.
 
+## Learn how it ended
+
+Flightpath can tell a URL of yours how it ended: by itself, with an error, by a crash or without a word. It can also tell a
+Sentry of its errors, without their words. All is off unless a variable of the environment asks for it.
+
+| Variable | Holds |
+|---|---|
+| `FLIGHTPATH_TELL` | The URL that is told, `http://` only for a loopback address |
+| `FLIGHTPATH_TELL_TOKEN` | The bearer token for it, of 16 or more printable characters |
+| `FLIGHTPATH_TELL_CA` | A PEM file to trust for that URL, in place of what the system trusts |
+| `FLIGHTPATH_SENTRY_DSN` | The DSN of a Sentry |
+| `FLIGHTPATH_SENTRY_ENVIRONMENT` | `program` (also if not given), `lab` or `test` |
+| `FLIGHTPATH_PROFILES` | `yes`: Go's profiles at `/debug/pprof/` of the operator API, for its full token alone |
+
+Flightpath takes them out of its environment, so no program that it starts gets them. With `FLIGHTPATH_TELL` or
+`FLIGHTPATH_SENTRY_DSN` it starts a second process of itself, which sends once the first has ended. To try it, send SIGQUIT.
+[libhootl's guide on watching](https://github.com/sineferro/libhootl/blob/main/docs/guides/watching.md) says what is sent, and
+what never is.
+
 ## What it holds, and when that is in force
 
 - **Every cable is a path of its own**, named as its link by its `a` end, and **every host and switch has a feed of its own**, by

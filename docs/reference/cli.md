@@ -14,6 +14,14 @@ nvlink do the same for one network of that kind, with the options of that kind a
 hosts on another computer to it. measure-limit finds how much cables may carry here at most. make writes the file of a network,
 and report says what one is worth and what is cabled wrong.
 
+All of these are off unless set. Nothing is sent to anybody without them.
+  FLIGHTPATH_TELL        the URL that is told how the program ended, http:// only for a loopback address
+  FLIGHTPATH_TELL_TOKEN  the bearer token for it
+  FLIGHTPATH_TELL_CA     a PEM file to trust for that URL, in place of what the system trusts
+  FLIGHTPATH_SENTRY_DSN  the DSN of a Sentry, which gets crashes and internal errors, without their words
+  FLIGHTPATH_SENTRY_ENVIRONMENT  program, lab or test
+  FLIGHTPATH_PROFILES    yes: Go's profiles at /debug/pprof/ of the operator API, for its full token alone
+
 Usage:
   flightpath [flags]
   flightpath [command]

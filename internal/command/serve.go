@@ -25,6 +25,7 @@ import (
 	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/files/dirlock"
 	"github.com/sineferro/libhootl/files/secret"
+	"github.com/sineferro/libhootl/process/watch"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
@@ -269,7 +270,7 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 	log := slog.New(slog.NewTextHandler(stderr, nil))
 	// Before a network starts, so that whatever is wrong is told then, and no other program has the address meanwhile.
 	server, err := endpoint.Open(endpoint.Config{Address: c.listen, TokenFile: c.tokenFile,
-		Cert: c.cert, Key: c.key, ClientCA: c.clientCA, InsecureFiles: c.insecureFiles, Log: log})
+		Cert: c.cert, Key: c.key, ClientCA: c.clientCA, InsecureFiles: c.insecureFiles, Profiles: watch.Profiles(), Log: log})
 	if err != nil {
 		return orInsecure(err)
 	}

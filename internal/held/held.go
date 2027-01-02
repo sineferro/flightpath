@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"runtime/debug"
 	"sync"
+
+	"github.com/sineferro/libhootl/process/caught"
 )
 
 // ErrPanic is that a part of the code failed in a way that nobody foresaw.
@@ -27,6 +29,7 @@ func (p *Panic) Unwrap() error { return ErrPanic }
 func Call(f func() error) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
+			caught.Panic(v)
 			err = &Panic{v, debug.Stack()}
 		}
 	}()
