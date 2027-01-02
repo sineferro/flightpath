@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"crypto/sha512"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -48,6 +49,7 @@ func TestALinuxGuestAsADevice(t *testing.T) {
 	image := sum(t, disk)
 	write(t, device, fmt.Sprintf("apiVersion: flightpath/v0\nkind: Device\nmemory: 256MiB\nprocessors: 1\n"+
 		"disk: {image: disk.raw, format: raw}\nmedia: [{image: config.img, as: usb}]\nready: guest ready\nreadyWithin: 10m\n"+
+		"management: {forward: {ssh: 22, snmp: 161/udp}}\n"+
 		"arguments: [-kernel, %q, -initrd, %q, -append, \"console=ttyS0 loglevel=3 panic=-1\"]\n",
 		filepath.Join(guest, "vmlinuz"), filepath.Join(guest, "initrd.gz")))
 
@@ -106,7 +108,7 @@ func TestALinuxGuestAsADevice(t *testing.T) {
 	}
 	banner := func() {
 		t.Helper()
-		conn, err := net.Dial("tcp", spine(d.status())["management"].(object)["ssh"].(string))
+		conn, err := net.Dial("tcp", spine(d.status())["management"].(object)["ssh"].(object)["address"].(string))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,6 +118,34 @@ func TestALinuxGuestAsADevice(t *testing.T) {
 		}
 	}
 	banner()
+	// And by UDP, which has no greeting: it is asked again until the answer is there, as a datagram may be lost.
+	agent := spine(d.status())["management"].(object)["snmp"].(object)
+	if agent["protocol"] != "udp" {
+		t.Errorf("%v", agent)
+	}
+	conn, err := net.Dial("udp", agent["address"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	answer := make([]byte, 64)
+	for {
+		_, err := conn.Write([]byte("?"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second)) //nolint:forbidigo // a socket's deadline goes by the real time
+		n, err := conn.Read(answer)
+		if err == nil {
+			if string(answer[:n]) != "flightpath-guest\n" {
+				t.Errorf("by UDP it says %q", answer[:n])
+			}
+			break
+		}
+		if t.Context().Err() != nil || !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatal(err)
+		}
+	}
 
 	// A pulled cable shows in the guest, and comes back.
 	d.act("path", `{"path": "leaf-2/swp2", "out": true}`)

@@ -54,7 +54,7 @@ type Status struct {
 	Accelerator string // for -machine accel=
 	Console     string // the socket of its serial port
 	// Management is where its forwarded ports are reached, by their names, once its QEMU runs. It is not to be changed.
-	Management map[string]string
+	Management map[string]fabric.Forward
 }
 
 // Config is what a Set runs.

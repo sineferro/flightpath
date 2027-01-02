@@ -62,12 +62,13 @@ func TestADeviceIsToldOf(t *testing.T) {
 			t.Error("s is no device")
 		}
 		seq := s.State().Seq
-		ready := network.Device{State: "ready", Accelerator: "kvm", Console: "/c", Management: map[string]string{"ssh": "h:1"}}
+		reached := map[string]fabric.Forward{"ssh": {Address: "h:1", Protocol: "tcp"}}
+		ready := network.Device{State: "ready", Accelerator: "kvm", Console: "/c", Management: reached}
 		for _, d := range []network.Device{{State: "booting", Accelerator: "kvm"}, ready, ready} {
 			e.Devices(map[string]network.Device{"a": d})
 			synctest.Wait()
 		}
-		want := fabricapi.Device{State: "ready", Accelerator: "kvm", Console: "/c", Management: map[string]string{"ssh": "h:1"}}
+		want := fabricapi.Device{State: "ready", Accelerator: "kvm", Console: "/c", Management: reached}
 		if got := state(); !reflect.DeepEqual(*got, want) {
 			t.Errorf("got %+v", got)
 		}

@@ -3,7 +3,7 @@
 //go:build linux
 
 // Command guestd runs in the guest of the test of a device. It speaks and hears LLDP at each port that it is given, says at
-// the console how the ports stand in the bridge whenever that changes, and answers at the management port.
+// the console how the ports stand in the bridge whenever that changes, and answers at the management port by TCP and by UDP.
 package main
 
 import (
@@ -27,6 +27,7 @@ func main() {
 		go neighbour(name)
 	}
 	go banner()
+	go agent()
 	for said := ""; ; time.Sleep(100 * time.Millisecond) {
 		is := "ports"
 		for _, name := range ports {
@@ -52,6 +53,17 @@ func banner() {
 		must(err)
 		_, _ = c.Write([]byte("flightpath-guest\n"))
 		_ = c.Close()
+	}
+}
+
+// agent answers each datagram as a device answers a question of SNMP, with the same words as the banner.
+func agent() {
+	c, err := net.ListenPacket("udp4", ":161")
+	must(err)
+	for asked := make([]byte, 64); ; {
+		_, from, err := c.ReadFrom(asked)
+		must(err)
+		_, _ = c.WriteTo([]byte("flightpath-guest\n"), from)
 	}
 }
 

@@ -69,12 +69,18 @@ type Ports struct {
 // Management is the card by which a person reaches the device.
 type Management struct {
 	None    bool
-	Forward map[string]int // TCP ports of the device by their names
+	Forward map[string]Target // ports of the device by their names
 }
 
-// UnmarshalYAML takes the word none, or forward with names and ports.
+// Target is a port of the device that is forwarded to.
+type Target struct {
+	Port     int
+	Protocol string // tcp or udp
+}
+
+// UnmarshalYAML takes the word none, or forward with names and ports: a number is a TCP port, and as 161/udp it is of UDP.
 func (m *Management) UnmarshalYAML(n *yaml.Node) error {
-	wrong := errors.New("management: none, or forward with names and TCP ports")
+	wrong := errors.New("management: none, or forward with names and ports, as 22 or 161/udp")
 	if n.Kind == yaml.ScalarNode && n.Value == "none" {
 		m.None = true
 		return nil
@@ -89,13 +95,17 @@ func (m *Management) UnmarshalYAML(n *yaml.Node) error {
 	if n.Content[1].Decode(&ports) != nil {
 		return wrong
 	}
-	m.Forward = map[string]int{}
+	m.Forward = map[string]Target{}
 	for name, text := range ports {
-		port, err := strconv.Atoi(text)
+		number, udp := strings.CutSuffix(text, "/udp")
+		port, err := strconv.Atoi(number)
 		if err != nil {
 			return wrong
 		}
-		m.Forward[name] = port
+		m.Forward[name] = Target{port, "tcp"}
+		if udp {
+			m.Forward[name] = Target{port, "udp"}
+		}
 	}
 	return nil
 }
@@ -135,7 +145,7 @@ func Read(r io.Reader) (File, error) {
 		return File{}, err
 	}
 	if !f.Management.None && f.Management.Forward == nil {
-		f.Management.Forward = map[string]int{"ssh": 22}
+		f.Management.Forward = map[string]Target{"ssh": {22, "tcp"}}
 	}
 	if err := f.check(); err != nil {
 		return File{}, err
@@ -187,8 +197,8 @@ func (f *File) check() error {
 		if !forwardName.MatchString(name) {
 			return no("management.forward", "%q is no name of small letters, digits and -", name)
 		}
-		if port := f.Management.Forward[name]; port < 1 || port > 65535 {
-			return no("management.forward."+name, "a TCP port is 1 to 65535")
+		if port := f.Management.Forward[name].Port; port < 1 || port > 65535 {
+			return no("management.forward."+name, "a port is 1 to 65535")
 		}
 	}
 	boots, cdroms := 0, 0

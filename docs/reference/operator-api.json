@@ -354,13 +354,13 @@
           },
           "management": {
             "additionalProperties": {
-              "type": "string"
+              "$ref": "#/components/schemas/Forward"
             },
-            "description": "Where its forwarded ports are reached, by their names.",
+            "description": "Where its forwarded ports are reached, by name.",
             "type": "object"
           },
           "state": {
-            "description": "Where it is in its life. Its cables have no carrier unless it is `ready`.",
+            "description": "Where it is in its life. No carrier unless it is `ready`.",
             "enum": [
               "off",
               "booting",
@@ -786,6 +786,23 @@
         "required": [
           "feed",
           "on"
+        ],
+        "type": "object"
+      },
+      "Forward": {
+        "properties": {
+          "address": {
+            "description": "Where it is reached, on this computer's loopback.",
+            "type": "string"
+          },
+          "protocol": {
+            "description": "`tcp` or `udp`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "protocol"
         ],
         "type": "object"
       },

@@ -79,7 +79,7 @@ type Device struct {
 	Why                  string // of a failed one, for people
 	Accelerator, Console string // what runs it, and the socket of its console
 	// Management is where its forwarded ports are reached, by their names. It is not to be changed.
-	Management map[string]string
+	Management map[string]fabric.Forward
 }
 
 // After is the status as somebody has it who tells of a network by its changes and had was before, and whether a failure is to be

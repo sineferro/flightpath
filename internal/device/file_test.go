@@ -25,7 +25,7 @@ func TestAFileHasWhatItDoesNotSay(t *testing.T) {
 	got, err := Read(strings.NewReader(short))
 	want := File{APIVersion: "flightpath/v0", Kind: "Device", Memory: 4 << 30, Processors: 1,
 		Disk:     Disk{Image: "disk.img", Format: "qcow2", Bus: "virtio"},
-		Firmware: "bios", Ports: Ports{Model: "virtio"}, Management: Management{Forward: map[string]int{"ssh": 22}},
+		Firmware: "bios", Ports: Ports{Model: "virtio"}, Management: Management{Forward: map[string]Target{"ssh": {22, "tcp"}}},
 		Ready: "login:", ReadyWithin: duration.Of(20 * time.Minute)}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)
@@ -54,8 +54,9 @@ arguments: [-smbios, "type=1,product=X"]
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)
 	}
-	for text, want := range map[string]map[string]int{"{}": {"ssh": 22}, "{forward: {}}": {},
-		"{forward: {web: 080}}": {"web": 80}} {
+	for text, want := range map[string]map[string]Target{"{}": {"ssh": {22, "tcp"}}, "{forward: {}}": {},
+		"{forward: {web: 080}}": {"web": {80, "tcp"}}, "{forward: {snmp: 161/udp, agent: 161}}": {
+			"snmp": {161, "udp"}, "agent": {161, "tcp"}}} {
 		got, err := Read(strings.NewReader(short + "management: " + text + "\n"))
 		if err != nil || !reflect.DeepEqual(got.Management.Forward, want) {
 			t.Errorf("%s: %v, %v", text, got.Management.Forward, err)
@@ -95,8 +96,11 @@ func TestAValueThatIsRefused(t *testing.T) {
 		{set("management: off"), "none, or forward"},
 		{set("management: {forwards: {}}"), "none, or forward"},
 		{set("management: {forward: {ssh: 0x16}}"), "none, or forward"},
-		{set("management: {forward: {ssh: 0}}"), "management.forward.ssh: a TCP port"},
-		{set("management: {forward: {ssh: 65536}}"), "management.forward.ssh: a TCP port"},
+		{set("management: {forward: {ssh: 0}}"), "management.forward.ssh: a port is 1 to 65535"},
+		{set("management: {forward: {ssh: 65536}}"), "management.forward.ssh: a port is 1 to 65535"},
+		{set("management: {forward: {snmp: 0/udp}}"), "management.forward.snmp: a port is 1 to 65535"},
+		{set("management: {forward: {snmp: 161/tcp}}"), "none, or forward"},
+		{set("management: {forward: {snmp: /udp}}"), "none, or forward"},
 		{set("management: {forward: {Web UI: 80}}"), `management.forward: "Web UI" is no name`},
 		{set("management: {forward: {a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9}}"), "management.forward: 8 at most"},
 		{set("media: " + many(5, "{image: a, as: usb}")), "media: 4 at most"},

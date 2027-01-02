@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/sineferro/libhootl/qemu/qemutest"
+
+	"github.com/sineferro/flightpath/fabric"
 )
 
 const usernet = `Hub -1 (mgmt):
@@ -18,10 +20,12 @@ const usernet = `Hub -1 (mgmt):
   TCP[HOST_FORWARD]  13       127.0.0.1 40001       10.0.2.15    22     0     0
   TCP[ESTABLISHED]   15       127.0.0.1 40003       10.0.2.15   443     0     0
   TCP[HOST_FORWARD]  12       127.0.0.1 40000       10.0.2.15    22     0     0
+  UDP[HOST_FORWARD]  11       127.0.0.1 40004       10.0.2.15    22     0     0
+  UDP[236 sec]       16       10.0.2.15    22        10.0.2.2 40005     0     0
 `
 
 // forwarding is leaf with forwards, and a QEMU that has them told as the test says before it is asked.
-func forwarding(t *testing.T, says map[string]string, ports map[string]int) (*bench, *Set, *qemutest.Proc) {
+func forwarding(t *testing.T, says map[string]string, ports map[string]Target) (*bench, *Set, *qemutest.Proc) {
 	t.Helper()
 	b := newBench(t)
 	conf, err := json.Marshal(playerConf{Hold: true})
@@ -43,15 +47,20 @@ func forwarding(t *testing.T, says map[string]string, ports map[string]int) (*be
 
 const add22 = "hostfwd_add mgmt tcp:127.0.0.1:0-:22"
 
+var ssh = map[string]Target{"ssh": {22, "tcp"}}
+
 func TestTheForwardsToTheManagementPort(t *testing.T) {
 	b, s, p := forwarding(t, map[string]string{"info usernet": strings.ReplaceAll(usernet, "\n", "\r\n")},
-		map[string]int{"ssh": 22, "https": 443, "also": 22})
+		map[string]Target{"ssh": {22, "tcp"}, "https": {443, "tcp"}, "also": {22, "tcp"}, "snmp": {22, "udp"}})
 	b.settle()
 	human := func(line string) string { return `human-monitor-command {"command-line":"` + line + `"}` }
-	check(t, commands(p), down0, down1, human(add22), human("hostfwd_add mgmt tcp:127.0.0.1:0-:443"), human(add22),
+	check(t, commands(p), down0, down1, human(add22), human("hostfwd_add mgmt tcp:127.0.0.1:0-:443"),
+		human("hostfwd_add mgmt udp:127.0.0.1:0-:22"), human(add22),
 		human("info usernet"), cont)
 	st, _ := s.Status("leaf")
-	want := map[string]string{"also": "127.0.0.1:40001", "https": "127.0.0.1:40002", "ssh": "127.0.0.1:40000"}
+	tcp := func(port string) fabric.Forward { return fabric.Forward{Address: "127.0.0.1:" + port, Protocol: "tcp"} }
+	want := map[string]fabric.Forward{"also": tcp("40001"), "https": tcp("40002"), "ssh": tcp("40000"),
+		"snmp": {Address: "127.0.0.1:40004", Protocol: "udp"}}
 	if !maps.Equal(st.Management, want) {
 		t.Errorf("%v", st.Management)
 	}
@@ -74,7 +83,7 @@ func TestAForwardThatFails(t *testing.T) {
 		"it is not listed": {"info usernet": "Hub -1 (mgmt):\r\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			b, _, p := forwarding(t, says, map[string]int{"ssh": 22})
+			b, _, p := forwarding(t, says, ssh)
 			st := b.state(Failed)
 			if st.Why != "its QEMU refused a forward" || st.Management != nil {
 				t.Errorf("%+v", st)

@@ -232,12 +232,14 @@ func (d *device) Management() []*forward {
 }
 
 type forward struct {
-	q             *question
-	name, address string
+	q    *question
+	name string
+	is   fabric.Forward
 }
 
-func (f *forward) Name() string    { return f.q.Text(f.name) }
-func (f *forward) Address() string { return f.q.Text(f.address) }
+func (f *forward) Name() string     { return f.q.Text(f.name) }
+func (f *forward) Address() string  { return f.q.Text(f.is.Address) }
+func (f *forward) Protocol() string { return f.q.Text(f.is.Protocol) }
 
 func (e *enclosure) CutOff() bool { return e.q.Visit(1) && e.q.cutOff(e.name) }
 func (e *enclosure) Ports() []*port {
