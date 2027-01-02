@@ -598,6 +598,9 @@ func TestAQEMUThatFails(t *testing.T) {
 			if c.conf.Die == "" {
 				p = b.program.Next()
 			}
+			if c.conf.Hang == "cont" {
+				p.Await("cont") // the commands before it have timers of the same length
+			}
 			if c.then != nil {
 				c.then(b)
 			}
