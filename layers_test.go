@@ -195,6 +195,7 @@ func TestWorkflows(t *testing.T) {
 			"release.yml":     "it only publishes a release",
 		},
 		Except: map[string]string{
+			"make profile":                 "it measures, and judges nothing",
 			"make device":                  "it fetches QEMU and a guest",
 			"make ibsim":                   "it needs the libraries of InfiniBand",
 			"make infiniband":              "it needs ibsim and OpenSM",
