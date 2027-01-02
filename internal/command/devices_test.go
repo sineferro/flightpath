@@ -141,8 +141,22 @@ func TestAServeWithADevice(t *testing.T) {
 	}
 	// Of its four ports three have a card, so no plug goes into the fourth.
 	d.refused("POST", "/v0/facts/link", `{"link": "host-1/eth0", "to": "mgmt-leaf-1/swp4"}`, 400, "invalid")
+	// The API has it as it has the others, and what no device can do is refused.
+	status := asText(d.status())
+	for _, want := range []string{`"state":"booting"`, `"console":"` + filepath.Join(dir, "run", "mgmt", "console"),
+		`"device-ports-unseen"`} {
+		if !strings.Contains(status, want) {
+			t.Errorf("no %s in %s", want, status)
+		}
+	}
+	d.refused("POST", "/v0/networks/fault", `{"network": "mgmt", "kind": "switch-stop", "of": "mgmt-leaf-1", "on": true}`,
+		409, "no-switch")
+	d.refused("POST", "/v0/snapshot", `{}`, 409, "devices")
 	d.act("feed", `{"feed": "mgmt-leaf-1", "on": false}`)
 	gone(t, first)
+	if status := asText(d.status()); !strings.Contains(status, `"state":"off"`) {
+		t.Errorf("without power: %s", status)
+	}
 	d.act("feed", `{"feed": "mgmt-leaf-1", "on": true}`)
 	second := program.Next()
 	d.end(syscall.SIGKILL)

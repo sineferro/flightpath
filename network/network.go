@@ -69,6 +69,17 @@ type Status struct {
 	// Cut is why cables have no carrier that are in and powered as the site has it, by an end of each. Something that is not of
 	// the site has the other end.
 	Cut map[fabric.End]string
+	// Devices are the enclosures that a network which is up runs in programs of their own, by their names.
+	Devices map[string]Device
+}
+
+// Device is what is known of one of them.
+type Device struct {
+	State                string // off, booting, ready, halted or failed
+	Why                  string // of a failed one, for people
+	Accelerator, Console string // what runs it, and the socket of its console
+	// Management is where its forwarded ports are reached, by their names. It is not to be changed.
+	Management map[string]string
 }
 
 // After is the status as somebody has it who tells of a network by its changes and had was before, and whether a failure is to be
@@ -151,6 +162,15 @@ func (r Report) Cut(all map[fabric.End]string) {
 	r.n.set(func(s *Status) {
 		if s.Phase != Failed {
 			s.Cut = all
+		}
+	})
+}
+
+// Devices are all that a network runs, as they are now.
+func (r Report) Devices(all map[string]Device) {
+	r.n.set(func(s *Status) {
+		if s.Phase != Failed {
+			s.Devices = all
 		}
 	})
 }
@@ -392,7 +412,7 @@ func (n *Network) failed(err error) {
 	n.run = nil
 	clear(n.faults)
 	n.become(func(s *Status) {
-		s.Trouble, s.Faults, s.Cut = nil, nil, nil
+		s.Trouble, s.Faults, s.Cut, s.Devices = nil, nil, nil, nil
 		if err != nil && s.Phase != Failed {
 			s.Reason = Ended
 			if errors.Is(err, ErrPanic) {

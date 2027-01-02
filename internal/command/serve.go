@@ -330,6 +330,9 @@ func serveNetworks(ctx context.Context, c serveConfig, all []wired, stdout, stde
 	assumed := map[string][]string{}
 	for i, w := range all {
 		names, assumed[w.kind] = append(names, w.name), standIns[w.kind]
+		if slices.ContainsFunc(members, func(m site.Member) bool { return m.Kind == w.kind && len(m.Devices) > 0 }) {
+			assumed[w.kind] = append(slices.Clone(standIns[w.kind]), "device-ports-unseen")
+		}
 		line.Networks[w.name] = members[i].At()
 	}
 	json.NewEncoder(stdout).Encode(line) //nolint:errcheck // it serves on without a reader
@@ -501,6 +504,7 @@ func (c *serveConfig) member(ctx context.Context, w wired, in network.Site) (sit
 			return m, w.wrong(err)
 		}
 		c.plans = append(c.plans, n.Plan())
+		m.Devices = slices.Sorted(maps.Keys(n.Plan().Cards))
 		m.Network, m.Settle = n.Network, n.Settle
 		m.At = func() site.At {
 			return site.At{Ethernet: &site.AtEthernet{Listen: n.Listen(), Neighbours: n.Neighbours()}}

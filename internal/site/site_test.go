@@ -707,7 +707,8 @@ func TestALinkWithoutACarrier(t *testing.T) {
 }
 
 func TestKindsHaveTexts(t *testing.T) {
-	want := []string{Accepted, CutShort, Dropped, NewRun, Resumed, Fact, HalfRestored, NetworkFailed, NetworkFault,
+	want := []string{Accepted, CutShort, DeviceState, DeviceFailed, Dropped, NewRun, Resumed, Fact, HalfRestored, NetworkFailed,
+		NetworkFault,
 		NetworkRefused, NetworkTrouble, NoParent, Phase, Refused, Restored}
 	slices.Sort(want)
 	if got := slices.Sorted(maps.Keys(Kinds)); !slices.Equal(got, want) {

@@ -81,6 +81,16 @@ type Cause struct {
 type Enclosure struct {
 	Powered bool `json:"powered" doc:"Whether it has power at its ports, without which its links are down."`
 	Life    int  `json:"life" doc:"How often it has got power since the start."`
+	// Device is of one that QEMU runs.
+	Device *Device `json:"device,omitempty" doc:"Of an enclosure that QEMU runs."`
+}
+
+// Device is the guest of an enclosure that QEMU runs.
+type Device struct {
+	State       string            `json:"state" doc:"Where it is in its life. Its cables have no carrier unless it is 'ready'."`
+	Accelerator string            `json:"accelerator,omitempty" doc:"What runs it, as QEMU's -machine accel= has it."`
+	Console     string            `json:"console,omitempty" doc:"The unix socket of its console."`
+	Management  map[string]string `json:"management,omitempty" doc:"Where its forwarded ports are reached, by their names."`
 }
 
 // Network is one as it runs.

@@ -30,7 +30,8 @@ func dark() *Graph {
 	state := fabricapi.State{Seq: 7, Now: now, Facts: fabricapi.Facts{Links: links, Paths: map[string]fabricapi.Path{
 		"h1/eth0": {}, "h2/eth0": {}, "h2/hca0": {}, "h3/hca0": {Out: true}}},
 		Enclosures: map[string]fabricapi.Enclosure{"h1": {Powered: true}, "h2": {Powered: true, Life: 2}, "h3": {Powered: true},
-			"leaf1": {}, "leaf2": {Powered: true}},
+			"leaf1": {}, "leaf2": {Powered: true, Device: &fabricapi.Device{State: "ready", Accelerator: "kvm", Console: "/c",
+				Management: map[string]string{"ssh": "127.0.0.1:2", "http": "127.0.0.1:3"}}}},
 		Networks: map[string]fabricapi.Network{
 			"ib": {Kind: "infiniband", Phase: "up", At: fabricapi.At{InfiniBand: &fabricapi.AtInfiniBand{
 				UFM: "127.0.0.1:1", GUIDs: map[string]string{"h2/hca0": "0x2"}}}},
@@ -48,6 +49,10 @@ func dark() *Graph {
 func TestQuestions(t *testing.T) {
 	g := dark()
 	for _, c := range []struct{ what, question, want string }{
+		{"what runs in QEMU", `{a: enclosure(name: "leaf2") {device {state accelerator console management {name address}}}
+				b: enclosure(name: "leaf1") {device {state}}}`,
+			`{"a":{"device":{"state":"ready","accelerator":"kvm","console":"/c","management":[
+				{"name":"http","address":"127.0.0.1:3"},{"name":"ssh","address":"127.0.0.1:2"}]}},"b":{"device":null}}`},
 		{"what hangs on a switch", `{enclosure(name: "leaf1") {switch powered cutOff ports {name peer {enclosure {name}}}}}`,
 			`{"enclosure":{"switch":true,"powered":false,"cutOff":true,"ports":[
 				{"name":"leaf1/p1","peer":{"enclosure":{"name":"h1"}}},

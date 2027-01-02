@@ -200,7 +200,46 @@ func (e *enclosure) Name() string  { return e.q.Text(e.name) }
 func (e *enclosure) Switch() bool  { return e.q.switches[e.name] }
 func (e *enclosure) Powered() bool { return e.q.is.Enclosures[e.name].Powered }
 func (e *enclosure) Life() int32   { return int32(e.q.is.Enclosures[e.name].Life) } //nolint:gosec // it counts restores
-func (e *enclosure) CutOff() bool  { return e.q.Visit(1) && e.q.cutOff(e.name) }
+func (e *enclosure) Device() *device {
+	d := e.q.is.Enclosures[e.name].Device
+	if d == nil {
+		return nil
+	}
+	return &device{e.q, d}
+}
+
+type device struct {
+	q  *question
+	is *fabricapi.Device
+}
+
+func (d *device) State() string        { return d.q.Text(d.is.State) }
+func (d *device) Accelerator() *string { return d.optional(d.is.Accelerator) }
+func (d *device) Console() *string     { return d.optional(d.is.Console) }
+
+func (d *device) optional(text string) *string {
+	if text == "" {
+		return nil
+	}
+	text = d.q.Text(text)
+	return &text
+}
+
+func (d *device) Management() []*forward {
+	return list(d.q, slices.Sorted(maps.Keys(d.is.Management)), func(name string) *forward {
+		return &forward{d.q, name, d.is.Management[name]}
+	})
+}
+
+type forward struct {
+	q             *question
+	name, address string
+}
+
+func (f *forward) Name() string    { return f.q.Text(f.name) }
+func (f *forward) Address() string { return f.q.Text(f.address) }
+
+func (e *enclosure) CutOff() bool { return e.q.Visit(1) && e.q.cutOff(e.name) }
 func (e *enclosure) Ports() []*port {
 	return list(e.q, e.q.ports[e.name], e.q.port)
 }

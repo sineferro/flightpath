@@ -94,12 +94,13 @@ func (n *Network) Settle(ctx context.Context) error {
 	return n.e.report.Do(ctx, func(ctx context.Context) error {
 		r := n.e.running.Load()
 		if r != nil {
-			r.power()
+			r.look()
 		}
 		if err := n.e.now.Load().Settle(ctx); err != nil || r == nil {
 			return err
 		}
 		_ = r.set.Settle(ctx) // one that failed says so by itself, and not by who asked
+		r.look()
 		return ctx.Err()
 	})
 }
@@ -136,7 +137,7 @@ func (e *engine) Run(ctx context.Context) (err error) {
 	defer end(nil)
 	up := e.report.Up
 	if devices != nil {
-		devices.power() // so that the first look at the cables has them
+		devices.look() // so that the first look at the cables has them
 		group.Go(func() {
 			if err := devices.follow(serve, func(err error) { tell(func() { late = err }) }); err != nil {
 				end(err)
@@ -149,6 +150,7 @@ func (e *engine) Run(ctx context.Context) (err error) {
 					end(err)
 					return
 				}
+				devices.look() // what it says once up has where each is reached
 				e.report.Up()
 			})
 		}

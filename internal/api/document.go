@@ -72,6 +72,7 @@ func texts[T ~string](all []T) (words []string) {
 var words = map[string][]string{
 	"Cause.cause":      {site.PathOut, site.NoPower, site.OtherPort, site.NoCarrier},
 	"Event.kind":       slices.Sorted(maps.Keys(site.Kinds)),
+	"Device.state":     {"off", "booting", "ready", "halted", "failed"},
 	"Status.why":       slices.Sorted(slices.Values(site.Whys)),
 	"Status.whyBefore": slices.Sorted(slices.Values(site.Lasting)),
 	"Validity.why":     slices.Sorted(slices.Values(site.Whys)),

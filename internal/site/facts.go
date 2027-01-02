@@ -70,6 +70,13 @@ func (s *Site) see() view {
 			now.Trouble = is.Trouble.Error()
 		}
 		v.networks[n.Name], v.told[n.Name] = now, is
+		for _, name := range n.Devices {
+			d := is.Devices[name]
+			box := v.boxes[name]
+			box.Device = &Device{State: cmp.Or(d.State, deviceOff), Accelerator: d.Accelerator, Console: d.Console,
+				Management: d.Management}
+			v.boxes[name] = box
+		}
 	}
 	for i, l := range has.Links {
 		is := Link{A: text(l.A), B: text(l.B), Path: text(l.A), Up: l.Up, Loss: l.Loss,
@@ -120,6 +127,20 @@ func (v view) since(was view) (all []Event) {
 			e.To, e.Loss, e.Delay, e.Carrier = l.To, l.Loss, l.Delay, carrier(l)
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(v.boxes)) {
+		d, old := v.boxes[name].Device, was.boxes[name].Device
+		if d == nil || old == nil || d.State == old.State {
+			continue
+		}
+		e := Event{Kind: DeviceState, Key: name, Value: d.State}
+		if d.State == deviceFailed {
+			e.Error = v.why(name)
+		}
+		all = append(all, e)
+		if d.State == deviceFailed {
+			all = append(all, Event{Kind: DeviceFailed, Key: name, Error: e.Error})
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(v.networks)) {
 		n, old := v.networks[name], was.networks[name]
 		for _, f := range old.Faults {
@@ -145,6 +166,20 @@ func (v view) since(was view) (all []Event) {
 	}
 	return all
 }
+
+// why is what a network says of a device of its that failed.
+func (v view) why(enclosure string) (why string) {
+	for _, is := range v.told {
+		why = cmp.Or(why, is.Devices[enclosure].Why)
+	}
+	return why
+}
+
+// The states of a device that the site itself tells apart.
+const (
+	deviceOff    = "off"
+	deviceFailed = "failed"
+)
 
 // carrier is why a link has none, "" for one that has or that is down by something else.
 func carrier(l Link) string {
@@ -182,6 +217,7 @@ type (
 	Link         = fabricapi.Link
 	Cause        = fabricapi.Cause
 	Enclosure    = fabricapi.Enclosure
+	Device       = fabricapi.Device
 	Network      = fabricapi.Network
 	At           = fabricapi.At
 	AtEthernet   = fabricapi.AtEthernet

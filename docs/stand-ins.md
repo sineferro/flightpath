@@ -83,3 +83,4 @@ flightpath assumes something. This page lists these assumptions.
 | How a part of a split fabric learns that a trunk failed | The process at the other end says so, or is silent for 4 s. A real port sees the light go out, and its routing protocol has timers of its own |
 | A host that moves to another pod of a split fabric without a word | Other pods send to where it was until it speaks, or for 300 s. Within one process its old place is forgotten with the cable |
 | Speed of a cable | There is none. A cable is as fast as the computer |
+| A port that the guest of a device shuts (`device-ports-unseen`) | Not seen, as QEMU does not say it. The far end keeps its carrier, and LLDP runs out after its hold time. Also `power-at-once` is said of flightpath's own switches alone: a device boots for as long as it takes |

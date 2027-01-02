@@ -18,6 +18,7 @@ import (
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/internal/device"
 	"github.com/sineferro/flightpath/internal/ethernet"
+	"github.com/sineferro/flightpath/network"
 )
 
 // MaxDevices is how many devices a program runs at most.
@@ -316,14 +317,17 @@ type running struct {
 	set      *device.Set
 	source   fabric.Source
 	machines []device.Machine
+	tell     func(map[string]network.Device)
 
-	mu    sync.Mutex // so that the power of an earlier look never follows that of a later one
+	mu    sync.Mutex // so that the power and the word of an earlier look never follow those of a later one
 	runs  map[string]fabric.Run
 	lives map[string]int
+	told  map[string]network.Device
 }
 
-// power gives each device the power that its enclosure has now, and returns a channel that is closed once that may be other.
-func (r *running) power() <-chan struct{} {
+// look gives each device the power that its enclosure has now, and tells of those that are another than before. It returns a
+// channel that is closed once the power may be other.
+func (r *running) look() <-chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state, changed := r.source.State()
@@ -335,7 +339,22 @@ func (r *running) power() <-chan struct{} {
 		}
 		r.set.Power(m.Enclosure, e.Powered, r.lives[m.Enclosure])
 	}
+	now := map[string]network.Device{}
+	for _, m := range r.machines {
+		s, _ := r.set.Status(m.Enclosure)
+		now[m.Enclosure] = network.Device{State: string(s.State), Why: s.Why, Accelerator: s.Accelerator, Console: s.Console,
+			Management: s.Management}
+	}
+	if !maps.EqualFunc(now, r.told, sameDevice) {
+		r.told = now
+		r.tell(now)
+	}
 	return changed
+}
+
+// sameDevice compares what can change of one.
+func sameDevice(a, b network.Device) bool {
+	return a.State == b.State && a.Why == b.Why && maps.Equal(a.Management, b.Management)
 }
 
 // late is what is wrong with devices that are not ready in time, or nil.
@@ -350,11 +369,11 @@ func (r *running) late() error {
 	return errors.Join(errs...)
 }
 
-// follow keeps the devices' power as the site's, and tells of those that are late, until the run ends.
+// follow keeps the devices' power as the site's, and tells how they are, until the run ends.
 func (r *running) follow(ctx context.Context, trouble func(error)) error {
 	for {
 		moved := r.set.Moved()
-		changed := r.power()
+		changed := r.look()
 		trouble(r.late())
 		select {
 		case <-moved:
@@ -378,6 +397,6 @@ func (e *engine) start(ctx context.Context) (*running, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &running{set: set, source: e.site.Source, machines: c.Machines, runs: map[string]fabric.Run{},
+	return &running{set: set, source: e.site.Source, machines: c.Machines, tell: e.report.Devices, runs: map[string]fabric.Run{},
 		lives: map[string]int{}}, nil
 }

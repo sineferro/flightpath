@@ -90,6 +90,9 @@ func heldOf(all []savedCable, power map[string]bool) fabric.Saved {
 // driven.ErrNotHeld. Without one it is for who saves this site alone, and a hold that there may be is no matter.
 func (s *Site) Snapshot(file, hold string) (Taken, error) {
 	defer s.calls()()
+	if s.hasDevices() {
+		return Taken{}, ErrDevices
+	}
 	var taken *Taken
 	var refused error
 	err := snapshotForm.New(file, func() ([]byte, error) {
@@ -158,6 +161,9 @@ func (s *Site) saved() (*snapshot, Taken) {
 // that is in the snapshot, and the event says which part.
 func (s *Site) Restore(file string) (doubts []string, err error) {
 	defer s.calls()()
+	if s.hasDevices() {
+		return nil, ErrDevices
+	}
 	snap, err := read(file)
 	if err != nil {
 		return nil, err
@@ -222,6 +228,9 @@ func (s *snapshot) isOf(links []fabric.Link) bool {
 // CheckRestore gives the error by which Restore would refuse a file, as things are now, and changes nothing. A restore can still
 // come to ErrHalf.
 func (s *Site) CheckRestore(file string) (doubts []string, err error) {
+	if s.hasDevices() {
+		return nil, ErrDevices
+	}
 	snap, err := read(file)
 	if err != nil {
 		return nil, err
