@@ -56,7 +56,7 @@ type Status struct {
 	State       State
 	Why         string // of Failed
 	Late        bool   // Booting for longer than File.ReadyWithin
-	Accelerator string // for -machine accel=
+	Accelerator string // what QEMU says that it uses, as kvm, hvf or tcg; "" until it has greeted, or where it does not say
 	Console     string // the socket of its serial port
 	// Management is where its forwarded ports are reached, by their names, once its QEMU runs. It is not to be changed.
 	Management map[string]fabric.Forward
@@ -138,7 +138,7 @@ func New(ctx context.Context, c Config) (*Set, error) {
 	s := &Set{c: c, dir: dir, devices: map[string]*device{}, changed: make(chan struct{}, 1), moved: make(chan struct{})}
 	for _, m := range c.Machines {
 		d := &device{m: m, dir: filepath.Join(c.Dir, m.Enclosure), open: make([]bool, len(m.Ports)),
-			wake: make(chan struct{}, 1), status: Status{State: Off, Accelerator: c.Tools.Accelerator}}
+			wake: make(chan struct{}, 1), status: Status{State: Off}}
 		d.m.Accelerator = c.Tools.Accelerator
 		for range m.Ports {
 			d.ports = append(d.ports, newPort())
@@ -275,7 +275,7 @@ func (s *Set) Power(enclosure string, on bool, life int) {
 		d.cancel()
 	}
 	d.run, d.greeted, d.resets, d.since = nil, false, 0, 0
-	d.status = Status{State: Off, Accelerator: d.status.Accelerator, Console: d.status.Console}
+	d.status = Status{State: Off, Console: d.status.Console}
 	if on {
 		d.status.State = Booting
 	}
@@ -670,6 +670,10 @@ func (s *Set) begin(d *device, r *run) (string, error) {
 	if err := set(want); err != nil {
 		return "set_link", err
 	}
+	by, err := accelerator(r.ctx, r.client, d.m.Accelerator)
+	if err != nil {
+		return "query-kvm", err
+	}
 	forwards, err := forward(r.ctx, r.client, d.m.File.Management.Forward)
 	if err != nil {
 		return "a forward", err
@@ -678,7 +682,7 @@ func (s *Set) begin(d *device, r *run) (string, error) {
 		return "cont", err
 	}
 	for {
-		want, done := s.greet(d, r, sent, forwards)
+		want, done := s.greet(d, r, sent, by, forwards)
 		if done {
 			return "", nil
 		}
@@ -689,7 +693,7 @@ func (s *Set) begin(d *device, r *run) (string, error) {
 }
 
 // greet has a run be the device's, once its links are as the ports are, and else gives how those are.
-func (s *Set) greet(d *device, r *run, sent []bool, forwards map[string]fabric.Forward) ([]bool, bool) {
+func (s *Set) greet(d *device, r *run, sent []bool, by string, forwards map[string]fabric.Forward) ([]bool, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -699,12 +703,44 @@ func (s *Set) greet(d *device, r *run, sent []bool, forwards map[string]fabric.F
 		return slices.Clone(d.open), false
 	}
 	d.run, d.greeted = r, true
-	d.status.Management = forwards
+	d.status.Accelerator, d.status.Management = by, forwards
 	if d.m.File.Ready == "" {
 		d.status.State = Ready
 	}
 	s.signal(d)
 	return nil, true
+}
+
+// accelerator asks QEMU what runs its guest, as choice only says what it was to try. "" is for a QEMU that does not say.
+func accelerator(ctx context.Context, c *qmp.Client, choice string) (string, error) {
+	var answer struct{ Enabled string }
+	raw, err := c.Query(ctx, "query-accelerators", nil)
+	if err == nil {
+		_ = json.Unmarshal(raw, &answer) // one of another shape says nothing
+		return answer.Enabled, nil
+	}
+	if !errors.Is(err, qmp.ErrRefused) {
+		return "", err
+	}
+	// An older QEMU tells of KVM alone.
+	var kvm struct{ Enabled *bool }
+	raw, err = c.Query(ctx, "query-kvm", nil)
+	switch {
+	case errors.Is(err, qmp.ErrRefused):
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	_ = json.Unmarshal(raw, &kvm)
+	switch {
+	case kvm.Enabled == nil:
+		return "", nil
+	case *kvm.Enabled:
+		return "kvm", nil
+	case strings.HasPrefix(choice, "hvf"):
+		return "", nil
+	}
+	return "tcg", nil
 }
 
 // output takes text from the console. serial.reading is held.

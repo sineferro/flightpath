@@ -77,7 +77,7 @@ type Status struct {
 type Device struct {
 	State                string // off, booting, ready, halted or failed
 	Why                  string // of a failed one, for people
-	Accelerator, Console string // what runs it, and the socket of its console
+	Accelerator, Console string // what its QEMU says runs it, as kvm, hvf or tcg, and the socket of its console
 	// Management is where its forwarded ports are reached, by their names. It is not to be changed.
 	Management map[string]fabric.Forward
 }

@@ -21,6 +21,7 @@ All of these are off unless set. Nothing is sent to anybody without them.
   FLIGHTPATH_SENTRY_DSN  the DSN of a Sentry, which gets crashes and internal errors, without their words
   FLIGHTPATH_SENTRY_ENVIRONMENT  program, lab or test
   FLIGHTPATH_PROFILES    yes: Go's profiles at /debug/pprof/ of the operator API, for its full token alone
+Behind another init in a container (docker run --init, a shell) nobody is told: leave that init out.
 
 Usage:
   flightpath [flags]

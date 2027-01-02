@@ -61,11 +61,12 @@ api status | jq -c '.enclosures["mgmt-leaf-1"].device'
 ```
 
 ```
-{"state":"ready","accelerator":"kvm:tcg","console":"/home/you/try/run/mgmt/console/mgmt-leaf-1",
+{"state":"ready","accelerator":"kvm","console":"/home/you/try/run/mgmt/console/mgmt-leaf-1",
  "management":{"snmp":{"address":"127.0.0.1:40091","protocol":"udp"},"ssh":{"address":"127.0.0.1:45027","protocol":"tcp"}}}
 ```
 
-The management port is reached at those addresses. The guest has no SSH server and no SNMP agent: at its port 22 it says its
+`accelerator` is what QEMU says that runs the guest: `kvm`, `hvf` or `tcg`, which is emulation and slow. The management port is
+reached at those addresses. The guest has no SSH server and no SNMP agent: at its port 22 it says its
 name, and this reads it.
 
 ```sh

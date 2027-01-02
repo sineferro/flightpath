@@ -345,7 +345,7 @@
       "Device": {
         "properties": {
           "accelerator": {
-            "description": "What runs it, as QEMU's -machine accel= has it.",
+            "description": "What QEMU says runs it: kvm, hvf or tcg.",
             "type": "string"
           },
           "console": {

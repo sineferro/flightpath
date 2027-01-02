@@ -70,6 +70,8 @@ type playerConf struct {
 	Echo     int    // how many ports send back what they get, after their number
 	Stubborn bool   // quit does not end it
 	Hold     string // the first command of this name waits for the test to say "answer"
+	Runs     string // the accelerator that it says it uses
+	Old      string // "kvm" or "none": it knows only query-kvm, which says so
 }
 
 type player struct {
@@ -81,7 +83,7 @@ type player struct {
 }
 
 func (p *player) Answer(c qemutest.Command) bool {
-	if p.hold(c) {
+	if p.hold(c) || p.runs(c) {
 		return true
 	}
 	if c.Execute != "quit" || p.conf.Stubborn {
@@ -90,6 +92,24 @@ func (p *player) Answer(c qemutest.Command) bool {
 	p.f.Saw(c)
 	p.f.Return(c, struct{}{})
 	os.Exit(0)
+	return true
+}
+
+// runs answers what is asked of the accelerator.
+func (p *player) runs(c qemutest.Command) bool {
+	switch {
+	case c.Execute == "query-accelerators" && p.conf.Runs != "":
+		p.f.Saw(c)
+		p.f.Return(c, map[string]any{"enabled": p.conf.Runs, "present": []string{"kvm", "tcg"}})
+	case c.Execute == "query-accelerators" && p.conf.Old != "":
+		p.f.Saw(c)
+		p.f.Refuse(c)
+	case c.Execute == "query-kvm" && p.conf.Old != "":
+		p.f.Saw(c)
+		p.f.Return(c, map[string]any{"enabled": p.conf.Old == "kvm", "present": true})
+	default:
+		return false
+	}
 	return true
 }
 
@@ -288,9 +308,11 @@ func gone(t *testing.T, p *qemutest.Proc) {
 	}
 }
 
-// commands is what p was asked, each with its arguments, but for the greeting's answer.
+// commands is what p was asked, each with its arguments, but for the greeting's answer and what runs the guest.
 func commands(p *qemutest.Proc) []string {
-	return slices.DeleteFunc(p.SyncFull(), func(c string) bool { return strings.HasPrefix(c, "qmp_capabilities") })
+	return slices.DeleteFunc(p.SyncFull(), func(c string) bool {
+		return strings.HasPrefix(c, "qmp_capabilities") || strings.HasPrefix(c, "query-")
+	})
 }
 
 const (
@@ -313,7 +335,7 @@ func check(t *testing.T, got []string, want ...string) {
 func TestADeviceStartsIsReadyAndStops(t *testing.T) {
 	b := newBench(t)
 	s := b.open()
-	if st, is := s.Status("leaf"); !is || st.State != Off || st.Accelerator != "tcg" {
+	if st, is := s.Status("leaf"); !is || st.State != Off || st.Accelerator != "" {
 		t.Fatalf("at first: %+v", st)
 	}
 	if !s.Has("leaf") || s.Has("spine") || s.Dark("leaf") != "booting" {
@@ -355,6 +377,38 @@ func TestADeviceStartsIsReadyAndStops(t *testing.T) {
 	}
 	if strings.Contains(b.log.String(), "failed") {
 		t.Error(b.log)
+	}
+}
+
+// What runs a guest is what its QEMU says, and not what it was asked to try.
+func TestWhatRunsTheGuest(t *testing.T) {
+	for _, c := range []struct {
+		name, choice string
+		conf         playerConf
+		want         string
+	}{
+		{"KVM", "kvm:tcg", playerConf{Runs: "kvm"}, "kvm"},
+		{"KVM did not start", "kvm:tcg", playerConf{Runs: "tcg"}, "tcg"},
+		{"an older QEMU with KVM", "kvm:tcg", playerConf{Old: "kvm"}, "kvm"},
+		{"an older QEMU without", "kvm:tcg", playerConf{Old: "none"}, "tcg"},
+		{"an older QEMU that may have HVF", "hvf:tcg", playerConf{Old: "none"}, ""},
+		{"no word of it", "kvm:tcg", playerConf{}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			b.c.Tools.Accelerator = c.choice
+			conf, _ := json.Marshal(c.conf)
+			b.program.Configure(b.program.Path, qemutest.Conf{Player: conf})
+			s := b.open()
+			b.start()
+			if st, _ := s.Status("leaf"); st.Accelerator != c.want {
+				t.Errorf("%q, want %q", st.Accelerator, c.want)
+			}
+			s.Power("leaf", false, 0)
+			if st, _ := s.Status("leaf"); st.Accelerator != "" {
+				t.Errorf("off, and %q", st.Accelerator)
+			}
+		})
 	}
 }
 

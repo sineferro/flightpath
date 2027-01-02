@@ -357,7 +357,7 @@ func (r *running) look() <-chan struct{} {
 
 // sameDevice compares what can change of one.
 func sameDevice(a, b network.Device) bool {
-	return a.State == b.State && a.Why == b.Why && maps.Equal(a.Management, b.Management)
+	return a.State == b.State && a.Why == b.Why && a.Accelerator == b.Accelerator && maps.Equal(a.Management, b.Management)
 }
 
 // late is what is wrong with devices that are not ready in time, or nil.
