@@ -4,16 +4,66 @@ package ethernet
 
 import (
 	"slices"
+	"strings"
 	"sync/atomic"
+	"unique"
 
 	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/flightpath/internal/union"
 )
 
 // topology is the cables that are up. It does not change once it is made, and its lines pass from one to the next.
 type topology struct {
+	apart map[string]island // of each switch, nil where all are one
 	*ways
 	lines map[fabric.End]*line // by the end that each leaves from
 	edges []*line              // those from a switch to a host
+}
+
+// island is switches that cables join without passing a device. Each knows its addresses by itself, as a device between two
+// has one behind a port of both. The zero value is all switches, where there are no devices.
+type island = unique.Handle[string]
+
+// islands are those of each switch, by all cables that there are, in or out, so that one which is cut forgets nothing.
+func (c *Config) islands(cables []fabric.Link) map[string]island {
+	if c.Devices == nil {
+		return nil
+	}
+	switched := func(e fabric.End) bool { return !c.isHost(e) && (e == c.Uplink.At || c.SwitchPort(e)) }
+	var names []string
+	for _, l := range cables {
+		for _, e := range []fabric.End{l.A, l.B} {
+			if switched(e) {
+				names = append(names, e.Enclosure)
+			}
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	sets := union.New[int](len(names))
+	for _, l := range cables {
+		if switched(l.A) && switched(l.B) {
+			a, _ := slices.BinarySearch(names, l.A.Enclosure)
+			b, _ := slices.BinarySearch(names, l.B.Enclosure)
+			sets.Join(a, b)
+		}
+	}
+	members := make([][]string, len(names))
+	for n, name := range names {
+		of := sets.Find(n)
+		members[of] = append(members[of], name)
+	}
+	all := make(map[string]island, len(names))
+	for _, m := range members {
+		if len(m) == 0 {
+			continue
+		}
+		is := unique.Make(strings.Join(m, " ")) // which no name has
+		for _, name := range m {
+			all[name] = is
+		}
+	}
+	return all
 }
 
 // line is one direction of a cable, for as long as the cable is in the same two ports and up. What is known by it goes with it.
@@ -24,6 +74,7 @@ type line struct {
 	fault    atomic.Pointer[fault]
 	since    atomic.Int64 // when LLDP began anew
 	flooded  atomic.Int64 // frames of this second for all ports, of an edge
+	spanned  atomic.Int64 // frames of this second of a spanning tree, of an edge
 	stations int          // that are at to. Fabric.mu is held
 	most     int          // of them
 
@@ -66,7 +117,7 @@ func (w *ways) node(n int, down bool) int {
 
 // newTopology keeps the lines of the old one whose cable is still in place, and gives those that are new.
 func (f *Fabric) newTopology(old *topology, cables []fabric.Link) (t *topology, added []*line) {
-	t = &topology{lines: make(map[fabric.End]*line, 2*len(cables))}
+	t = &topology{apart: f.apart, lines: make(map[fabric.End]*line, 2*len(cables))}
 	var between []*line
 	for _, c := range cables {
 		if t.lines[c.A] != nil || t.lines[c.B] != nil {
@@ -224,7 +275,7 @@ func (w *ways) above(entry string) []string {
 }
 
 func (c *Config) isHost(e fabric.End) bool {
-	return e == c.Uplink.outside() || !c.SwitchPort(e) &&
+	return e == c.Uplink.outside() || c.Devices != nil && c.Devices.Has(e.Enclosure) || !c.SwitchPort(e) &&
 		slices.ContainsFunc(slices.Concat(c.Taps, c.Sockets, c.UDP, c.Remote), func(p Pattern) bool { return p.of(e) != "" })
 }
 

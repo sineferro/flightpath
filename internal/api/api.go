@@ -73,6 +73,7 @@ var reasons = map[string]operator.Reason{
 	"not-snapshot":  {Status: http.StatusBadRequest, Text: "The file is broken, or is no snapshot."},
 	"other-version": {Status: http.StatusBadRequest, Text: "The snapshot is of another version of the format."},
 	"driven":        {Status: http.StatusConflict, Text: "A parent sets the facts of this run."},
+	"devices":       {Status: http.StatusConflict, Text: "A device in QEMU goes by the real time, and is in no snapshot."},
 	"free":          {Status: http.StatusConflict, Text: "This run has no parent: it was not started with `--driven`."},
 	"out-of-step": {Status: http.StatusConflict, Text: "The number is neither the last again, with the same body, nor " +
 		"the next. `expected` has the next."},

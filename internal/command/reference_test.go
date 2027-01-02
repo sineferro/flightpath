@@ -73,6 +73,7 @@ func TestEverySettingIsAnOption(t *testing.T) {
 	ofAll := ethernetCommand()
 	ofAll.ResetFlags()
 	shared.flags(ofAll)
+	shared.checkOption(ofAll) // serve and ethernet have it, and it is of no network
 	for kind, c := range map[string]struct {
 		cmd      *cobra.Command
 		of       reflect.Type

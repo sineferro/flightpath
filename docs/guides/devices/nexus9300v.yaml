@@ -1,0 +1,12 @@
+# Cisco Nexus 9300v. Not tested by us. The image is from Cisco, under its licence.
+# Values are of Cisco's "Nexus 9000v (9300v/9500v) Guide, Release 10.5(x)", read 2027-01-01: 10 GiB at least (12 GiB are
+# recommended), 4 processors, UEFI, a SATA disk, e1000 cards, and the configuration as nxos_config.txt on a CD. Cisco's UEFI is
+# a build of OVMF; where QEMU's own does not start it, name the file of one as firmware.
+apiVersion: flightpath/v0
+kind: Device
+memory: 10GiB
+processors: 4
+disk: {image: nexus9300v.qcow2, bus: sata}
+firmware: uefi
+ports: {model: e1000}
+media: [{image: "day0/%h.iso", as: cdrom}]

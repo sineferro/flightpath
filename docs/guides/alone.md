@@ -112,6 +112,10 @@ call() { curl -s -H "Authorization: Bearer $(cat run/token)" "http://127.0.0.1:8
 call status | jq '{seq, valid, why}'
 ```
 
+An enclosure that QEMU runs as [a device](devices.md) has `device` in the status: its `state`, `accelerator`, `console`
+socket and `management` addresses, each with its protocol. The events are `device` and `device-failed`. A site with one goes by
+the real time, and refuses another scale, a snapshot and a restore with the word `devices`.
+
 [The reference](../reference/operator-api.json) is an OpenAPI document, which the program has at `/v0/openapi.json` too.
 
 ### Ethernet, and a cable that is cut
@@ -258,6 +262,25 @@ the name of that, as `nvlink` with its `bmcs`. `facts-path`, `facts-link` and `f
 `clock/line` gives it the time, as [the contract](../reference/contract.md#a-parent) says.
 On `out-of-step` send the whole state with the number in `expected`. A parent that is silent for `--no-parent-after`, 10 s
 if not said, is `no-parent` in `why`, and the networks go on with what they were last told.
+
+## Learn how it ended
+
+Flightpath can tell a URL of yours how it ended: by itself, with an error, by a crash or without a word. It can also tell a
+Sentry of its errors, without their words. All is off unless a variable of the environment asks for it.
+
+| Variable | Holds |
+|---|---|
+| `FLIGHTPATH_TELL` | The URL that is told, `http://` only for a loopback address |
+| `FLIGHTPATH_TELL_TOKEN` | The bearer token for it, of 16 or more printable characters |
+| `FLIGHTPATH_TELL_CA` | A PEM file to trust for that URL, in place of what the system trusts |
+| `FLIGHTPATH_SENTRY_DSN` | The DSN of a Sentry |
+| `FLIGHTPATH_SENTRY_ENVIRONMENT` | `program` (also if not given), `lab` or `test` |
+| `FLIGHTPATH_PROFILES` | `yes`: Go's profiles at `/debug/pprof/` of the operator API, for its full token alone |
+
+Flightpath takes them out of its environment, so no program that it starts gets them. With `FLIGHTPATH_TELL` or
+`FLIGHTPATH_SENTRY_DSN` it starts a second process of itself, which sends once the first has ended. To try it, send SIGQUIT.
+[libhootl's guide on watching](https://github.com/sineferro/libhootl/blob/main/docs/guides/watching.md) says what is sent, and
+what never is.
 
 ## What it holds, and when that is in force
 

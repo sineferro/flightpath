@@ -34,6 +34,9 @@ const (
 	NetworkFault   = "network-fault"
 	NetworkRefused = "network-refused"
 
+	DeviceState  = "device"
+	DeviceFailed = "device-failed"
+
 	NoParent = driven.NoParent
 )
 
@@ -64,6 +67,11 @@ var Kinds = map[string]string{
 	NetworkRefused: "A later act on a network was refused. The key is as that of `network-fault`, and the value why. With " +
 		"`no-answer` the network did not say in time that it has it, and it may have been done.",
 
+	DeviceState: "A device in QEMU is in another state, which is the value. The key is its enclosure, and `error` has for " +
+		"people why it is `failed`.",
+	DeviceFailed: "A device's QEMU ended, or no longer does what it is asked. The key is its enclosure, and `error` has why " +
+		"for people. Switch its power off and on to start it again.",
+
 	NoParent: "A driven run has heard nothing of its parent for the time that it was started with, which is `on`, or hears it " +
 		"again, which is `off`.",
 }
@@ -71,7 +79,7 @@ var Kinds = map[string]string{
 // Lasting is the words of why a run is not valid that stay until a driver accepts them or a restore replaces them. Each is
 // that of an event. Whys is every word.
 var (
-	Lasting = []string{CutShort, Dropped, HalfRestored, NetworkFailed, NewRun}
+	Lasting = []string{CutShort, DeviceFailed, Dropped, HalfRestored, NetworkFailed, NewRun}
 	Whys    = append([]string{WhyDown, WhyNoParent, WhyTrouble, WhyUnkept}, Lasting...)
 )
 

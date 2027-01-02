@@ -59,6 +59,8 @@ type Enclosure {
   powered: Boolean!
   "How often it has got power since the start."
   life: Int!
+  "The guest of one that QEMU runs, null for the others."
+  device: Device
   "Whether none of its links is up."
   cutOff: Boolean!
   networks: [Network!]!
@@ -68,6 +70,25 @@ type Enclosure {
   links: [Link!]!
   "Those of its networks that are of it."
   faults: [Fault!]!
+}
+
+"The guest of an enclosure that QEMU runs."
+type Device {
+  "off, booting, ready, halted or failed. Its cables have no carrier unless it is ready."
+  state: String!
+  accelerator: String
+  "The unix socket of its console."
+  console: String
+  "Its forwarded ports, by name."
+  management: [Forward!]!
+}
+
+"A port of a device, and where it is reached."
+type Forward {
+  name: String!
+  address: String!
+  "tcp or udp."
+  protocol: String!
 }
 
 "A port of an enclosure."

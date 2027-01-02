@@ -14,6 +14,15 @@ nvlink do the same for one network of that kind, with the options of that kind a
 hosts on another computer to it. measure-limit finds how much cables may carry here at most. make writes the file of a network,
 and report says what one is worth and what is cabled wrong.
 
+All of these are off unless set. Nothing is sent to anybody without them.
+  FLIGHTPATH_TELL        the URL that is told how the program ended, http:// only for a loopback address
+  FLIGHTPATH_TELL_TOKEN  the bearer token for it
+  FLIGHTPATH_TELL_CA     a PEM file to trust for that URL, in place of what the system trusts
+  FLIGHTPATH_SENTRY_DSN  the DSN of a Sentry, which gets crashes and internal errors, without their words
+  FLIGHTPATH_SENTRY_ENVIRONMENT  program, lab or test
+  FLIGHTPATH_PROFILES    yes: Go's profiles at /debug/pprof/ of the operator API, for its full token alone
+Behind another init in a container (docker run --init, a shell) nobody is told: leave that init out.
+
 Usage:
   flightpath [flags]
   flightpath [command]
@@ -129,6 +138,10 @@ directory of the network. --uplink is the way out of the network, for one port o
 address of --remote-listen. One that is not there yet, or no more, is as a host that is off. Who can send to that address can be
 any of these hosts: it is for a network that is trusted.
 
+--device has an enclosure of the file, a switch or a host, run in QEMU by a file of kind Device, in place of what the network
+would have made of it: swp1 of a switch, and eth0 of a host, is the first card of its ports. With letters as --tap has them one
+of it names several. Its disk and its console are in the directory of the network, as devices and console.
+
 In the line on stdout neighbours is the file of what each switch hears by LLDP, and listen the address for the ports on other
 computers. It needs no rights.
 
@@ -144,7 +157,9 @@ Usage:
 
 Flags:
       --cert string                   the file of the certificate of the operator API, PEM, with those that lead to its root
+      --check[=true|false]            do all that comes before the networks start, print what the devices would be, and start nothing
       --client-ca string              the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
+      --device stringArray            ENCLOSURE=FILE: an enclosure that QEMU runs, as the file of the device says (default [])
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
       --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
@@ -154,6 +169,7 @@ Flags:
       --key string                    the file of the certificate's key, PEM
       --listen string                 the address of the operator API: IP:PORT, or unix:/path for a socket of mode 0600. Without a certificate IP is of loopback, as the API is in plain text then (default "127.0.0.1:0")
       --no-parent-after duration      with --driven: how long the parent may be silent before the status has no-parent (default 10s)
+      --qemu string                   the QEMU of the devices, by its path or a name in PATH (default qemu-system-x86_64)
       --remote stringArray            ENCLOSURE/PORT: a host's port that flightpath ethernet-ports has elsewhere
       --remote-listen string          HOST:PORT: the UDP address for the ports of --remote, as :8433
       --seed uint                     what the frames that a cable loses are picked by. The same number picks the same
@@ -433,9 +449,11 @@ Flags:
       --bmcs string                   the file of the BMCs that tell the GPUs' ids, which nobody else can read. Without it they have none, their health is unknown, and no partition can have them
       --cable-limit stringArray       RATE, as 30MB/s: how much of the cards' data every cable carries at most, in each direction. And ENCLOSURE/PORT=RATE for the cable of one port. It is to compare runs, and flightpath measure-limit finds a rate that this computer holds (default as much as the computer can)
       --cert string                   the file of the certificate of the operator API, PEM, with those that lead to its root
+      --check[=true|false]            do all that comes before the networks start, print what the devices would be, and start nothing
       --client-ca string              the file of the CA that signs the clients' certificates, PEM. Without it a client needs none
       --data-listen string            HOST:PORT: the address, UDP over IPv4, that the cards of --data-port send to
       --data-port stringArray         ENCLOSURE/PORT[=GUID]: an adapter's port that a card of a guest is at, and sends data from. Without its GUID it has one that is made of its name
+      --device stringArray            ENCLOSURE=FILE: an enclosure that QEMU runs, as the file of the device says (default [])
       --dir string                    the directory of the token and of a directory for each network, of one process at a time (required)
       --driven[=true|false]           a parent sets the facts, by facts/set of the API, and the acts on cables and power are refused
       --fresh[=true|false]            begin anew: all cables in, power everywhere and no partitions. It erases what flightpath wrote in the directories of these networks, and no other file
@@ -456,6 +474,7 @@ Flags:
       --opensm string                 the program opensm (required for InfiniBand)
       --part string                   run one part of the networks of --networks: a pod by its name there, or spine for what is in no pod
       --primary string                the primary switch of the NVLink domain (default the first that has a cable)
+      --qemu string                   the QEMU of the devices, by its path or a name in PATH (default qemu-system-x86_64)
       --qos[=true|false]              OpenSM's option qos, which some routing engines need against deadlocks
       --remote stringArray            ENCLOSURE/PORT: a host's port that flightpath ethernet-ports has elsewhere
       --remote-listen string          HOST:PORT: the UDP address for the ports of --remote, as :8433

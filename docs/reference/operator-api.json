@@ -342,6 +342,40 @@
         ],
         "type": "object"
       },
+      "Device": {
+        "properties": {
+          "accelerator": {
+            "description": "What QEMU says runs it: kvm, hvf or tcg.",
+            "type": "string"
+          },
+          "console": {
+            "description": "The unix socket of its console.",
+            "type": "string"
+          },
+          "management": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Forward"
+            },
+            "description": "Where its forwarded ports are reached, by name.",
+            "type": "object"
+          },
+          "state": {
+            "description": "Where it is in its life. No carrier unless it is `ready`.",
+            "enum": [
+              "off",
+              "booting",
+              "ready",
+              "halted",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "Done": {
         "properties": {
           "at": {
@@ -362,6 +396,7 @@
             "items": {
               "enum": [
                 "cut-short",
+                "device-failed",
                 "dropped",
                 "half-restored",
                 "network-failed",
@@ -408,6 +443,10 @@
       },
       "Enclosure": {
         "properties": {
+          "device": {
+            "$ref": "#/components/schemas/Device",
+            "description": "Of an enclosure that QEMU runs."
+          },
           "life": {
             "description": "How often it has got power since the start.",
             "type": "integer"
@@ -483,10 +522,12 @@
             "type": "string"
           },
           "kind": {
-            "description": "What happened.\n\n- `accepted`: A driver took the run as it is. The value is the doubts that this ended.\n- `cut-short`: That earlier run was killed, so an act that it was at may be done or not.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A cable or the power changed. The key is `path/LINK` with `in` or `out`, `link/LINK` with `up` or `down`, or `feed/ENCLOSURE` with `on` or `off`.\n- `half-restored`: A restore did not make all that the snapshot has.\n- `network`: A network is in another phase, which is the value. The key is its name.\n- `network-failed`: A network failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network was refused. The key is as that of `network-fault`, and the value why. With `no-answer` the network did not say in time that it has it, and it may have been done.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `new-run`: A network, whose name is the key, was started anew with the program, so the faults that were made in it are gone, and so is what its switches had learned.\n- `no-parent`: A driven run has heard nothing of its parent for the time that it was started with, which is `on`, or hears it again, which is `off`.\n- `refused`: An act on a cable or the power that had waited was refused. The key is as that of `fact`, and the value why. With `no-answer` it was done, and a network did not say in time that it has it.\n- `restored`: All became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The networks go on from what an earlier run kept. The value is as that of `restored`.",
+            "description": "What happened.\n\n- `accepted`: A driver took the run as it is. The value is the doubts that this ended.\n- `cut-short`: That earlier run was killed, so an act that it was at may be done or not.\n- `device`: A device in QEMU is in another state, which is the value. The key is its enclosure, and `error` has for people why it is `failed`.\n- `device-failed`: A device's QEMU ended, or no longer does what it is asked. The key is its enclosure, and `error` has why for people. Switch its power off and on to start it again.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A cable or the power changed. The key is `path/LINK` with `in` or `out`, `link/LINK` with `up` or `down`, or `feed/ENCLOSURE` with `on` or `off`.\n- `half-restored`: A restore did not make all that the snapshot has.\n- `network`: A network is in another phase, which is the value. The key is its name.\n- `network-failed`: A network failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network was refused. The key is as that of `network-fault`, and the value why. With `no-answer` the network did not say in time that it has it, and it may have been done.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `new-run`: A network, whose name is the key, was started anew with the program, so the faults that were made in it are gone, and so is what its switches had learned.\n- `no-parent`: A driven run has heard nothing of its parent for the time that it was started with, which is `on`, or hears it again, which is `off`.\n- `refused`: An act on a cable or the power that had waited was refused. The key is as that of `fact`, and the value why. With `no-answer` it was done, and a network did not say in time that it has it.\n- `restored`: All became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The networks go on from what an earlier run kept. The value is as that of `restored`.",
             "enum": [
               "accepted",
               "cut-short",
+              "device",
+              "device-failed",
               "dropped",
               "fact",
               "half-restored",
@@ -745,6 +786,23 @@
         "required": [
           "feed",
           "on"
+        ],
+        "type": "object"
+      },
+      "Forward": {
+        "properties": {
+          "address": {
+            "description": "Where it is reached, on this computer's loopback.",
+            "type": "string"
+          },
+          "protocol": {
+            "description": "`tcp` or `udp`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "protocol"
         ],
         "type": "object"
       },
@@ -1376,6 +1434,7 @@
             "items": {
               "enum": [
                 "cut-short",
+                "device-failed",
                 "dropped",
                 "half-restored",
                 "network-down",
@@ -1394,6 +1453,7 @@
             "items": {
               "enum": [
                 "cut-short",
+                "device-failed",
                 "dropped",
                 "half-restored",
                 "network-failed",
@@ -1432,6 +1492,7 @@
             "items": {
               "enum": [
                 "cut-short",
+                "device-failed",
                 "dropped",
                 "half-restored",
                 "network-failed",
@@ -1481,6 +1542,7 @@
             "items": {
               "enum": [
                 "cut-short",
+                "device-failed",
                 "dropped",
                 "half-restored",
                 "network-down",
@@ -1523,7 +1585,7 @@
   "paths": {
     "/v0/accept": {
       "post": {
-        "description": "Ends the words of `why` that stay until a driver has seen them, `cut-short`, `dropped`, `half-restored`, `network-failed`, `new-run`, as far as they were in the status with that number, and gives whether the run is valid now. The others end by themselves.",
+        "description": "Ends the words of `why` that stay until a driver has seen them, `cut-short`, `device-failed`, `dropped`, `half-restored`, `network-failed`, `new-run`, as far as they were in the status with that number, and gives whether the run is valid now. The others end by themselves.",
         "operationId": "accept",
         "requestBody": {
           "content": {
@@ -1852,6 +1914,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "devices",
                         "free",
                         "out-of-step"
                       ]
@@ -1860,7 +1923,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `free`: This run has no parent: it was not started with `--driven`.\n- `out-of-step`: The number is neither the last again, with the same body, nor the next. `expected` has the next."
+            "description": "Conflict, with one of these reasons:\n\n- `devices`: A device in QEMU goes by the real time, and is in no snapshot.\n- `free`: This run has no parent: it was not started with `--driven`.\n- `out-of-step`: The number is neither the last again, with the same body, nor the next. `expected` has the next."
           },
           "413": {
             "content": {
@@ -4086,6 +4149,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "devices",
                         "exists",
                         "not-held"
                       ]
@@ -4094,7 +4158,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `exists`: There is a file of that name.\n- `not-held`: There is no hold with this id, or not any more."
+            "description": "Conflict, with one of these reasons:\n\n- `devices`: A device in QEMU goes by the real time, and is in no snapshot.\n- `exists`: There is a file of that name.\n- `not-held`: There is no hold with this id, or not any more."
           },
           "413": {
             "content": {

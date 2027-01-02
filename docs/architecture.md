@@ -45,6 +45,8 @@ package gets its place there first.
    for `internal/union`, which keeps sets of numbers, and libhootl's `yamlfile`.
 3. **Formats and engines.** `internal/ethernet/tunnel` is a format alone, and so is libhootl's `iblink`, which InfiniBand's
    cards speak too. `internal/infiniband` is the one package that runs programs, and `internal/ethernet` the one that opens taps.
+   `internal/device` has the file that says how an image runs in QEMU, finds that QEMU, and makes its command line. It runs that
+   QEMU too, with its ports as sockets to `internal/ethernet`, its console and its forwards, by libhootl's `qemu` packages.
 4. **Views.** `internal/nmxc` and `internal/ufm` show a fabric, each in one protocol. They keep nothing, and do not know each
    other.
 5. **Networks.** `network` runs one network, which may fail alone, and knows no kind of network. `network/ether`, `network/ib` and

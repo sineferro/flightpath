@@ -39,6 +39,9 @@ last good one stays.
 - **An API is on loopback, or it has TLS.** Without a certificate flightpath refuses any other address. This holds for its own
   API, for NMX-C and for UFM's API. The first two can have a CA for clients too (`--client-ca`, `--nmxc-client-ca`). Each client
   then needs a certificate that this CA signed. Which one it is does not matter. UFM's API has the token alone.
+- **A device is a program that you run.** [Its file](guides/devices.md#security) can hand QEMU any argument, and QEMU runs as
+  you. Its forwards are on loopback, which every user of the computer reaches, with the logins of the guest alone in the way; its
+  console is a socket for your user alone. The management card has no way out of QEMU.
 - **NMX-C has no login.** Without `--nmxc-client-ca` whoever reaches its port can make and delete the partitions, as many as they
   like: every user of the computer if it is on loopback, and everybody on the network if it is not. So give it that CA wherever it
   is not on loopback.

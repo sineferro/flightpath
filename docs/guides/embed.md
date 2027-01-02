@@ -24,7 +24,7 @@ These packages are for others, and all else is under `internal/`. The first five
 | `api` | The OpenAPI document of `flightpath serve` |
 | `fabricapi` | The bodies of that API, and a client for a program that drives a run |
 | `fabricapi/fabrictest` | Tests that hold a server of that API to what a program may rely on |
-| `fabricapi/fake` | A second server of it, which keeps cables and power and carries nothing, for your tests |
+| `fabricapi/fake` | A second server of it, which keeps cables, power and the states of devices and carries nothing, for your tests |
 
 For a program that is to be used as `flightpath` is, [libhootl](https://github.com/sineferro/libhootl) has `operator`, `program`
 and `yamlfile`: an operator API, a command line and YAML files that people write. They were packages of this module.
@@ -58,6 +58,12 @@ names follow the options of `flightpath`: `--nmxc-client-ca` is `clientCA` of `n
 files that they name and puts in what nobody said. It is given the directory that a relative path is of, "" for that of the
 process. An error is a `network.SettingError`, with the name of the setting. `Check` of `ib` and `nvlink` finds what is wrong
 without a look at any file, for a program that prepares settings for another computer.
+
+**Devices.** `ether.Config.Devices` (`ether.ParseDevice` reads `ENCLOSURE=FILE`) and `QEMU` have enclosures run in QEMU, as
+[devices](devices.md) says; `Settings` has them as `devices` and `qemu`. `ether.New` checks them and writes nothing; after it
+the network's `Plan` says what they would be, and `network.Status.Devices` has their states. They need the real clock, and are
+refused with a `Site.Clock` of your own. A program that may not run QEMU refuses the two keys. Your `main` calls libhootl's
+`group.Reaper` first, or outside Linux a killed program leaves its QEMUs behind.
 
 NMX-C and UFM's API listen only while their enclosure has power. With port 0, the default, another program may get the port while
 they do not, and the network fails: [choose one of your own](nvlink.md#what-it-serves) where you switch power.

@@ -118,7 +118,7 @@ func (s *server) calls() []operator.Call {
 				"schedule, what Ethernet does by time, and the pause before a restart. OpenSM, ibsim, cards, limits of cables " +
 				"and programs at the ports go by the real time.",
 			Example: `{"number": 1, "epoch": "2026-01-01T00:00:00Z", "site": "2026-01-01T00:00:00Z", "scale": 2}`,
-			Refuses: refusals("bad-body", "free", "out-of-step"),
+			Refuses: refusals("bad-body", "free", "out-of-step", "devices"),
 			Do: operator.Gives(func(_ context.Context, in *operator.Body[fabricapi.Line]) (fabricapi.Clock, error) {
 				if err := s.Site.SetLine(in.Body); err != nil {
 					return fabricapi.Clock{}, err
@@ -275,7 +275,7 @@ func (s *server) calls() []operator.Call {
 				"partitions meanwhile waits, and one that is under way is done first. With `hold` it is taken under that " +
 				"hold or not at all. Without it is for who saves this program alone.",
 			Example: `{"file": "/home/me/all-up"}`,
-			Refuses: refusals("bad-body", "no-file", "exists", "not-held", "not-written", "stopping"),
+			Refuses: refusals("bad-body", "no-file", "exists", "not-held", "not-written", "devices", "stopping"),
 			Do: operator.Gives(func(_ context.Context, in *operator.Body[snapshotBody]) (fabricapi.Snapshot, error) {
 				if in.Body.File == "" {
 					b, of, err := s.Site.SnapshotBytes(in.Body.Hold)

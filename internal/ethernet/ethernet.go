@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -32,6 +33,16 @@ var errNoCables = errors.New("no cable of the site ends at a host's port that --
 
 const retryEvery = 10 // seconds, with a host's port that is not to be had
 
+// Devices are enclosures whose ports lead to programs that the caller runs. All its methods may be called at once.
+type Devices interface {
+	Has(enclosure string) bool
+	// Open gives a port its link and its frames. Close of what it gives takes the link, and ends a Read that waits.
+	Open(fabric.End) (io.ReadWriteCloser, error)
+	// Dark is why no port of an enclosure has a carrier, and "" for one that has.
+	Dark(enclosure string) string
+	Changed() <-chan struct{} // has one where Dark says something else
+}
+
 // Config is what a Fabric needs to know beside the site.
 type Config struct {
 	Dir string // of one Fabric at a time
@@ -48,11 +59,14 @@ type Config struct {
 	// SwitchPort says whether a port is a switch's and the fabric's, nil for by the names of package cabling.
 	SwitchPort func(fabric.End) bool
 	Split      *Split // the part that this is of a network, nil for the whole
+	// Devices are nil for none, and are for a whole network alone. Their ports are to the switches as those of hosts, whatever
+	// their names.
+	Devices Devices
 
 	Trouble func(error)          // is told what is missing after the beginning, and nil once nothing is. It may be nil
 	Faulty  func([]fabric.Fault) // is told all faults when they are others. It may be nil
-	// Cut is told why trunks have no carrier that are up at the end of this part, by that end, when that is another. It may be
-	// nil.
+	// Cut is told why cables have no carrier that are up, by an end of each, when that is another: trunks at this end of a part,
+	// and cables of devices that are dark. It may be nil.
 	Cut func(map[fabric.End]string)
 }
 
@@ -80,6 +94,8 @@ type Fabric struct {
 	unnamed string               // ports of the fabric's cables that nothing in Config names
 	// switches are those with power, at the end of a cable of the fabric.
 	switches map[string]bool
+	apart    map[string]island     // the switches by what joins them, nil without devices
+	dark     map[fabric.End]string // what Cut was last told of devices
 
 	// These are of a network that is split.
 	peers   map[string]*peer
@@ -90,7 +106,7 @@ type Fabric struct {
 	dial    func(context.Context) (net.Conn, error) // of a test, nil for the network
 
 	mu         sync.RWMutex
-	stations   map[[6]byte]station
+	stations   map[heardAt]station
 	neighbours map[fabric.End]heard
 }
 
@@ -103,11 +119,12 @@ type heard struct {
 
 var cabledSwitch = regexp.MustCompile(`^swp\d+$`)
 
-func isCabledSwitch(e fabric.End) bool { return cabledSwitch.MatchString(e.Port) }
+// CabledSwitch says whether a port is a switch's by the names of package cabling.
+func CabledSwitch(e fabric.End) bool { return cabledSwitch.MatchString(e.Port) }
 
 // New is a fabric that Serve runs once.
 func New(c Config, log *slog.Logger) *Fabric {
-	f := &Fabric{Config: c, log: log, wires: map[fabric.End]*wire{}, stations: map[[6]byte]station{},
+	f := &Fabric{Config: c, log: log, wires: map[fabric.End]*wire{}, stations: map[heardAt]station{},
 		neighbours: map[fabric.End]heard{}, asked: make(chan func()), ended: make(chan struct{}, 1),
 		peers: map[string]*peer{}, away: map[string]*line{}, stirred: make(chan struct{}, 1)}
 	f.stopped.Store(&map[string]struct{}{})
@@ -115,7 +132,7 @@ func New(c Config, log *slog.Logger) *Fabric {
 		f.Clock = fabric.Real{}
 	}
 	if f.SwitchPort == nil {
-		f.SwitchPort = isCabledSwitch
+		f.SwitchPort = CabledSwitch
 	}
 	f.split()
 	f.group, _ = held.New(context.Background()) // until Serve has one of its own
@@ -220,6 +237,10 @@ func (f *Fabric) Serve(ctx context.Context, src fabric.Source, began func(listen
 		f.desk.listen(socket)
 		at = socket.LocalAddr().String()
 	}
+	var devices <-chan struct{}
+	if f.Devices != nil {
+		devices = f.Devices.Changed()
+	}
 	state, changed := src.State()
 	missing := f.follow(state)
 	f.began = true
@@ -239,6 +260,8 @@ func (f *Fabric) Serve(ctx context.Context, src fabric.Source, began func(listen
 		select {
 		case <-changed:
 			state, changed = src.State()
+			missing = f.follow(state)
+		case <-devices:
 			missing = f.follow(state)
 		case <-second:
 			due = due.Add(time.Second)
@@ -332,7 +355,9 @@ func (f *Fabric) follow(state fabric.State) error {
 		}
 		cables = append(cables, fabric.Link{A: u.outside(), B: u.At, Up: at.Powered && !taken})
 	}
+	f.apart = f.islands(cables)
 	var up []fabric.Link
+	dark := map[fabric.End]string{}
 	unnamed := ""
 	f.switches = map[string]bool{}
 	for _, c := range cables {
@@ -345,6 +370,11 @@ func (f *Fabric) follow(state fabric.State) error {
 				in = false
 			case state.Enclosures[e.Enclosure].Powered && !f.Split.foreign(e.Enclosure):
 				f.switches[e.Enclosure] = true
+			}
+		}
+		if in {
+			if end, why := f.darkEnd(c); why != "" {
+				dark[end], in = why, false
 			}
 		}
 		for _, e := range []fabric.End{c.A, c.B} {
@@ -374,7 +404,25 @@ func (f *Fabric) follow(state fabric.State) error {
 	}
 	f.unnamed = unnamed
 	f.lay(up)
+	if !maps.Equal(f.dark, dark) {
+		f.dark = dark
+		if f.Cut != nil {
+			f.Cut(dark)
+		}
+	}
 	return errors.Join(missing...)
+}
+
+// darkEnd is an end of a cable that is a device's without a carrier, and why, "" where there is none.
+func (c *Config) darkEnd(l fabric.Link) (fabric.End, string) {
+	for _, e := range []fabric.End{l.A, l.B} {
+		if c.Devices != nil && c.Devices.Has(e.Enclosure) {
+			if why := c.Devices.Dark(e.Enclosure); why != "" {
+				return e, why
+			}
+		}
+	}
+	return fabric.End{}, ""
 }
 
 // lay makes the cables these, closes the hosts' ports that have none, and tells the neighbours at those that are new.
@@ -416,6 +464,7 @@ func (f *Fabric) realTick() {
 	f.desk.look()
 	for _, l := range f.now.Load().lines {
 		l.flooded.Store(0)
+		l.spanned.Store(0)
 	}
 	for _, p := range f.peers {
 		p.flooded.Store(0)
@@ -439,7 +488,7 @@ func (f *Fabric) forget() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for address, s := range f.stations {
-		gone := t.lines[s.at.from] != s.at
+		gone := t.lines[s.at.from] != s.at || address.in != t.apart[s.at.from.Enclosure]
 		if s.at.away {
 			_, leads := t.number[s.at.from.Enclosure]
 			gone = !leads

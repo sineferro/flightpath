@@ -147,8 +147,10 @@ func TestTheCaps(t *testing.T) {
 		all := strings.Repeat(`{"a":"","b":"","out":true},`, links)
 		return `{"number":1,"state":{"links":[` + strings.TrimSuffix(all, ",") + `],"enclosures":{}}}`
 	}
+	// Spaces fill it, as the cap is of the body's bytes: a snapshot of that size takes so long under the race detector that the
+	// server's context can end first.
 	snapshot := func(size int) string {
-		body := `{"snapshot":"` + strings.Repeat("A", (size-16)/4*4) + `"}`
+		body := `{"snapshot":"AAAA"}`
 		return body + strings.Repeat(" ", size-len(body))
 	}
 	for _, c := range []struct {

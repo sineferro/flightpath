@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# A bridge of all ports but the first, which is the management's, with spanning tree. A frame of 9018 bytes passes.
+brctl addbr br0
+# This BusyBox has no spanning tree in brctl. The delay is in hundredths of a second, and 2 s is the least.
+echo 200 >/sys/class/net/br0/bridge/forward_delay
+echo 1 >/sys/class/net/br0/bridge/stp_state
+for port in $(ls /sys/class/net | grep '^eth[1-9]'); do
+	ip link set "$port" mtu 9200 up
+	brctl addif br0 "$port"
+done
+ip link set br0 up

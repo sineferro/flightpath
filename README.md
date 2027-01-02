@@ -2,12 +2,15 @@
 
 <img src="docs/flightpath.svg" alt="" width="150" align="right">
 
-[![ci][ci badge]][ci] [![integration][integration badge]][integration] [![release][release badge]][releases]
+[![ci][ci badge]][ci] [![integration][integration badge]][integration]
+[![Belfry Nightly][nightly badge]][nightly] [![release][release badge]][releases]
 
 [ci badge]: https://github.com/sineferro/flightpath/actions/workflows/ci.yml/badge.svg?branch=main
 [ci]: https://github.com/sineferro/flightpath/actions/workflows/ci.yml?query=branch%3Amain
 [integration badge]: https://github.com/sineferro/flightpath/actions/workflows/integration.yml/badge.svg?branch=main
 [integration]: https://github.com/sineferro/flightpath/actions/workflows/integration.yml?query=branch%3Amain
+[nightly badge]: https://github.com/sineferro/belfry/actions/workflows/nightly.yml/badge.svg?branch=main
+[nightly]: https://github.com/sineferro/belfry/actions/workflows/nightly.yml?query=branch%3Amain
 [release badge]: https://img.shields.io/github/v/release/sineferro/flightpath
 [releases]: https://github.com/sineferro/flightpath/releases
 
@@ -21,7 +24,7 @@ as your computer.
 
 | Network | What flightpath runs | Guide |
 |---|---|---|
-| Ethernet | All switches, in one process or [a process for each pod](docs/guides/split.md). Virtual machines and programs plug in | [ethernet.md](docs/guides/ethernet.md) |
+| Ethernet | All switches, in one process or [a process for each pod](docs/guides/split.md). Virtual machines and programs plug in, and switches can be [your own images in QEMU](docs/guides/devices.md) | [ethernet.md](docs/guides/ethernet.md) |
 | InfiniBand | A simulated fabric (ibsim) with a real subnet manager (OpenSM), and a part of the REST API of UFM, NVIDIA's fabric manager | [infiniband.md](docs/guides/infiniband.md) |
 | NVLink | A part of NMX-C, the gRPC interface through which programs partition the GPUs of a rack | [nvlink.md](docs/guides/nvlink.md) |
 
@@ -38,7 +41,7 @@ git clone --depth 1 https://github.com/sineferro/flightpath && cd flightpath && 
 InfiniBand also needs ibsim and OpenSM. [Its guide](docs/guides/infiniband.md#ibsim-with-patches) says how to get them.
 
 If [the list of releases](https://github.com/sineferro/flightpath/releases) has one, you need not build: each has the program for
-Linux, macOS and FreeBSD, and [an image](docs/guides/container.md) with all that InfiniBand needs.
+Linux, macOS and FreeBSD, and [an image](docs/guides/container.md) with all that InfiniBand and devices need.
 
 ## Run it
 

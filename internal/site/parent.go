@@ -55,6 +55,9 @@ func (s *Site) SetLine(l fabricapi.Line) error {
 	if p == nil {
 		return ErrFree
 	}
+	if l.Scale != 1 && s.hasDevices() {
+		return ErrDevices
+	}
 	defer s.store(false)
 	s.mu.Lock()
 	defer s.mu.Unlock()

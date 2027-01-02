@@ -16,6 +16,15 @@ figure is given as two bounds, or is an error that says it is too large.
 |---|---|---|---|
 | The file of a network | 16 MiB | `cabling.MaxBytes` | Refused. `flightpath make` writes none that is larger |
 | A file of networks, of `--networks` | 1 MiB | `command.maxNetworks` | Refused |
+| The file of a device | 64 KiB | `device.MaxBytes` | Refused |
+| Of a device: port cards, forwards, media, arguments | 128, 8, 4 and 32 | `device.maxPorts` and beside it | Refused |
+| Of a device with `e1000` cards: port cards | 112 | `device.maxE1000` | Refused |
+| Devices that a program runs | 32 | `device.MaxDevices` | Refused |
+| The console of a device that a viewer gets, and that may wait for it on top | 64 KiB | `device.maxHistory` | Older text is gone, and a viewer that does not read is closed |
+| Viewers of a console | 4 | `device.maxViewers` | Refused |
+| Typed at a console and not read by the guest | What the socket to QEMU holds, and 1 KiB for each viewer | the system's | Who types waits |
+| A QEMU that is told to set a card's link | 3 s | `device.linkTime` | The device fails |
+| `qemu-img`, and a QEMU that is told to quit | 30 s and 2 s | `device.imgTime` and `quitTime` | Killed |
 | A snapshot, and what a run keeps for the next | 1 GiB | `site.maxSnapshot` | Refused, and nothing changes. Flightpath writes none that is larger |
 | Cables in the file of a network | 2097152 | `cabling.maxCables` | Refused |
 | A line of a routes file | 4 KiB | `routes.maxLine` | Refused |
@@ -61,6 +70,8 @@ figure is given as two bounds, or is an error that says it is too large.
 | Frames that wait for a slow host | 512 | `ethernet.maxWaiting` | More are lost. At a Unix socket the queue of the system fills before this one. It has `net.unix.max_dgram_qlen` frames, 10 in a new network namespace |
 | Frames that a delay holds, for each direction of a cable | 1024 | `ethernet.maxLate` | More are lost |
 | Frames for all ports, from one port | 1000 a second | `ethernet.maxFlooded` | More are lost |
+| Frames of a spanning tree, from one port of a device | 100 a second | `ethernet.maxSpanning` | More are lost |
+| Frames of a device that are thrown away as its port gets a cable | 16384 | `device.maxStale` | More arrive |
 | Switches' ports of `--remote`: a datagram, a name, frames in parts of one port | 1232 bytes, 512 bytes, 16 | `tunnel.MaxSize`, `MaxName`, `slots` | Dropped. An older frame in parts gives way to a newer one |
 | Silence of the program at such a port | 6 s | `ethernet.silence` | Another may take the port |
 | Programs that lost such a port, for each port, and refused names that the log has | 64, 1024 | `ethernet.maxLost`, `maxRefused` | The first are forgotten all at once. More names are not logged |

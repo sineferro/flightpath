@@ -25,7 +25,7 @@ const (
 // layers has what each package may import of this module and of libhootl, from the lowest up, and of what lets it speak to the
 // world. CLAUDE.md says why.
 var layers = map[string][]string{
-	"internal/held":      {},
+	"internal/held":      {hootl + "/process/caught"},
 	"fabric":             {},
 	"internal/partition": {hootl + "/files/dirlock", hootl + "/files/wholefile"},
 	"internal/union":     {},
@@ -38,8 +38,12 @@ var layers = map[string][]string{
 	"topology/report": {"topology", "topology/rails", "topology/dragonfly", "topology/cabling", "topology/words",
 		"internal/union"},
 	"internal/ethernet/tunnel": {},
-	"internal/ethernet": {"fabric", "internal/held", "internal/ethernet/tunnel", "golang.org/x/sys/unix",
-		hootl + "/files/dirlock"},
+	"internal/ethernet": {"fabric", "internal/held", "internal/union", "internal/ethernet/tunnel",
+		hootl + "/files/dirlock", hootl + "/net/tap"},
+	"internal/device": {"fabric", "internal/held", "os/exec", "golang.org/x/sys/unix", hootl + "/clock",
+		hootl + "/clock/duration", hootl + "/files/bounded", hootl + "/files/dirlock", hootl + "/files/wholefile",
+		hootl + "/files/yamlfile", hootl + "/net/unixsocket", hootl + "/process/group", hootl + "/qemu/child",
+		hootl + "/qemu/qmp"},
 	"internal/infiniband": {"fabric", "internal/held", "internal/partition", "os/exec",
 		"golang.org/x/sys/unix", hootl + "/net/iblink", hootl + "/process/group"},
 	"internal/nmxc/pb": {"google.golang.org/grpc/..."},
@@ -49,7 +53,8 @@ var layers = map[string][]string{
 		hootl + "/net/httpserver"},
 	"internal/gate": {"fabric", "internal/held", hootl + "/net/listen", hootl + "/net/tlsfiles"},
 	"network":       {"fabric", "internal/held", hootl + "/files/secret"},
-	"network/ether": {"fabric", "network", "internal/ethernet", "internal/gate", "internal/held"},
+	"network/ether": {"fabric", "network", "internal/device", "internal/ethernet", "internal/gate", "internal/held",
+		hootl + "/clock"},
 	"network/ib": {"fabric", "network", "internal/infiniband", "internal/gate", "internal/held",
 		"internal/partition", "internal/ufm", hootl + "/files/secret", hootl + "/net/tlsfiles"},
 	"network/nvlink": {"fabric", "network", "internal/gate", "internal/held", "internal/nmxc",
@@ -71,11 +76,11 @@ var layers = map[string][]string{
 		"github.com/danielgtaylor/huma/v2", hootl + "/api/endpoint", hootl + "/api/eventlog", hootl + "/api/operator"},
 	"examples/embed":   {"fabric", "network", "network/ether"},       // public packages alone
 	"internal/standin": {"net/http/...", hootl + "/testing/isolate"}, // for tests
-	".":                {"internal/command"},
-	"internal/command": {"fabric", "internal/graph", "internal/ethernet", "internal/infiniband", "network",
+	".":                {"internal/command", hootl + "/cli/program", hootl + "/process/group", hootl + "/process/watch"},
+	"internal/command": {"fabric", hootl + "/api/driven", "internal/graph", "internal/ethernet", "internal/infiniband", "network",
 		"network/ether", "network/ib", "network/nvlink", "nmxc/gpuid", "internal/site", "internal/api",
 		"topology/cabling", "topology/report", hootl + "/api/endpoint", hootl + "/cli/exitcode", hootl + "/cli/program",
-		hootl + "/clock", hootl + "/files/yamlfile",
+		hootl + "/clock", hootl + "/files/yamlfile", hootl + "/process/watch",
 		hootl + "/files/dirlock", hootl + "/files/secret", hootl + "/files/wholefile"},
 }
 
@@ -190,10 +195,13 @@ func TestWorkflows(t *testing.T) {
 			"release.yml":     "it only publishes a release",
 		},
 		Except: map[string]string{
+			"make profile":                 "it measures, and judges nothing",
+			"make device":                  "it fetches QEMU and a guest",
 			"make ibsim":                   "it needs the libraries of InfiniBand",
 			"make infiniband":              "it needs ibsim and OpenSM",
 			"make test-image":              "it needs containers",
 			"install OpenSM and the tools": "it sets up the runner",
+			"install mtools, and open KVM where there is one": "it sets up the runner",
 		},
 		RollUp: "verdict",
 	})

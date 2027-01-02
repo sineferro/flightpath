@@ -40,6 +40,13 @@ type Rig struct {
 	// Restart has the server end in order and begin anew on the same files, and gives a client of the new one. What needs it is
 	// skipped where it is nil.
 	Restart func(t *testing.T) *fabricapi.Client
+	// Device is the name of an enclosure that QEMU runs, which is the end 'b' of the first cable, "" where there is none.
+	// A run with one goes by the real time and is in no snapshot, so what needs another is skipped.
+	Device string
+	// Guest has the guest of the device come to a state, in a life of its enclosure: 'ready' as it says that it is up,
+	// 'booting' as it restarts itself, 'halted' as it shuts down and 'failed' as its QEMU ends. It is said to be ready once
+	// in each life that it is given, and once more after each restart of its own.
+	Guest func(t *testing.T, life int, state string)
 }
 
 // limit is how long anything may take, which only a broken server comes to.
@@ -78,6 +85,10 @@ func Run(t *testing.T, start func(t *testing.T) Rig) (skipped []string) {
 		{"a line can have the time stand", "driven", lineStands},
 		{"a snapshot has faults and cables, and its check changes nothing", "", snapshots},
 		{"what is no snapshot is refused and changes nothing", "", notSnapshot},
+		{"a device has a carrier at its cable while it is ready, and else says by what it has none", "", deviceCarrier},
+		{"a device that failed stays in why until it is accepted", "", deviceFails},
+		{"a run with a device refuses a snapshot and a restore", "", deviceSnapshots},
+		{"a run with a device refuses a line by which the time goes otherwise", "driven", deviceLines},
 	} {
 		t.Run(b.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), limit)
@@ -89,6 +100,9 @@ func Run(t *testing.T, start func(t *testing.T) Rig) (skipped []string) {
 				return
 			}
 			r.first = first
+			if r.Device != "" {
+				r.first = r.boot()
+			}
 			b.run(r)
 		})
 	}
@@ -256,8 +270,22 @@ func (r *rig) pull(out bool) {
 	r.set(state)
 }
 
-// power switches an enclosure, by what the run takes.
+// power switches an enclosure, by what the run takes. A device has its state by it, and its guest comes up again.
 func (r *rig) power(enclosure string, on bool) {
+	r.Helper()
+	before := r.status().Seq
+	r.switches(enclosure, on)
+	switch {
+	case enclosure != r.Device:
+	case on:
+		r.device(before, "booting")
+		r.boot()
+	default:
+		r.device(before, "off")
+	}
+}
+
+func (r *rig) switches(enclosure string, on bool) {
 	r.Helper()
 	if !r.driven {
 		r.must(r.Client.SwitchPower(r.ctx, enclosure, on))
@@ -736,6 +764,146 @@ func numbered(r *rig) {
 	}
 	r.until("the cable is out", func(s fabricapi.Status) bool { return !up(s, 0) })
 	step("a number that has passed", 1, state, 3)
+}
+
+// guest has the guest of the device do what takes it to a state.
+func (r *rig) guest(state string) {
+	r.Helper()
+	r.Guest(r.T, r.status().Enclosures[r.Device].Life, state)
+}
+
+// boot has the guest of a device that boots say that it is up, and waits for its cable.
+func (r *rig) boot() fabricapi.Status {
+	r.Helper()
+	before := r.until("the device boots", func(s fabricapi.Status) bool { return state(s, r.Device) == "booting" }).Seq
+	r.guest("ready")
+	return r.device(before, "ready")
+}
+
+func state(s fabricapi.Status, enclosure string) string {
+	if d := s.Enclosures[enclosure].Device; d != nil {
+		return d.State
+	}
+	return ""
+}
+
+// device waits for the device to be in a state and for its first cable to show it, and holds the events to it.
+func (r *rig) device(after uint64, to string) fabricapi.Status {
+	r.Helper()
+	if e := r.event(after, r.Device, to); e.Kind != "device" {
+		r.Errorf("the event of the device is a %q", e.Kind)
+	}
+	want := fabricapi.Cause{Cause: "no-carrier", Value: to}
+	dark := fabricapi.Cause{Enclosure: r.Device, Cause: "no-power"}
+	return r.until("the cable shows a device that is "+to, func(s fabricapi.Status) bool {
+		why := s.Facts.Links[0].Why
+		switch {
+		case state(s, r.Device) != to:
+			return false
+		case to == "off":
+			return !up(s, 0) && slices.Contains(why, dark)
+		case s.Facts.Paths[r.cable()].Out: // a cable that was pulled stays out, and has no end to have a carrier
+			return true
+		case to == "ready":
+			return up(s, 0)
+		}
+		return !up(s, 0) && slices.Contains(why, want)
+	})
+}
+
+// carries waits for the event of the first cable which says by what it has no carrier, "" for that it is up.
+func (r *rig) carries(after uint64, why string) {
+	r.Helper()
+	value := "down"
+	if why == "" {
+		value = "up"
+	}
+	if e := r.event(after, "link/"+r.cable(), value); e.Carrier != why {
+		r.Errorf("the cable is %s by %q, want %q", value, e.Carrier, why)
+	}
+}
+
+func deviceCarrier(r *rig) {
+	if r.Device == "" {
+		return
+	}
+	if e := of(r.first.Facts.Links[0].B); e != r.Device {
+		r.Fatalf("the rig's first cable ends at %s, not at its device %s", e, r.Device)
+	}
+	s := r.first
+	for _, to := range []string{"booting", "halted"} {
+		r.guest(to)
+		next := r.device(s.Seq, to)
+		r.carries(s.Seq, to)
+		if to == "booting" {
+			r.guest("ready")
+			s = r.device(next.Seq, "ready")
+			r.carries(next.Seq, "")
+			continue
+		}
+		s = next
+	}
+	life := s.Enclosures[r.Device].Life
+	r.power(r.Device, false)
+	r.power(r.Device, true)
+	if now := r.status(); now.Enclosures[r.Device].Life != life+1 || !up(now, 0) {
+		r.Errorf("after a halt and its power the device is %+v", now.Enclosures[r.Device])
+	}
+}
+
+func deviceFails(r *rig) {
+	if r.Device == "" {
+		return
+	}
+	const word = "device-failed"
+	r.guest("failed")
+	r.device(r.first.Seq, "failed")
+	r.carries(r.first.Seq, "failed")
+	e := r.event(r.first.Seq, r.Device, "")
+	if e.Kind != word || e.Error == "" {
+		r.Errorf("its failure is told as %+v", e)
+	}
+	s := r.status()
+	if s.Valid || !slices.Contains(s.Why, word) {
+		r.Errorf("with a device that failed the run is valid %t, by %q", s.Valid, s.Why)
+	}
+	r.power(r.Device, false)
+	r.power(r.Device, true)
+	s = r.status()
+	if !slices.Contains(s.Why, word) {
+		r.Errorf("with power again %q", s.Why)
+	}
+	v, err := r.Client.Accept(r.ctx, s.Run, s.Seq)
+	r.must(err)
+	if slices.Contains(v.Why, word) || slices.Contains(r.status().Why, word) {
+		r.Errorf("accepted, the run has %q", v.Why)
+	}
+}
+
+func deviceSnapshots(r *rig) {
+	if r.Device == "" {
+		return
+	}
+	const word = "devices"
+	_, err := r.Client.Snapshot(r.ctx, "")
+	r.refused("a snapshot", err, word)
+	_, err = r.Client.Restore(r.ctx, []byte("a snapshot"))
+	r.refused("a restore", err, word)
+	r.refused("its check", r.Client.CheckRestore(r.ctx, []byte("a snapshot")), word)
+	if s := r.status(); s.Seq != r.first.Seq {
+		r.Error("a refused call changed the run")
+	}
+}
+
+func deviceLines(r *rig) {
+	if r.Device == "" {
+		return
+	}
+	for _, scale := range []float64{0, 2} {
+		r.refused(fmt.Sprintf("a line of scale %v", scale), r.line(1, year2040, scale), "devices")
+	}
+	r.must(r.line(1, year2040, 1))
+	r.until("the time is that of the line", func(s fabricapi.Status) bool { return !s.Now.Before(year2040) && s.Scale == 1 })
 }
 
 // line sends a line of a number by which the time is at at now.

@@ -30,8 +30,15 @@ directory of the network. --uplink is the way out of the network, for one port o
 address of --remote-listen. One that is not there yet, or no more, is as a host that is off. Who can send to that address can be
 any of these hosts: it is for a network that is trusted.
 
+--device has an enclosure of the file, a switch or a host, run in QEMU by a file of kind Device, in place of what the network
+would have made of it: swp1 of a switch, and eth0 of a host, is the first card of its ports. With letters as --tap has them one
+of it names several. Its disk and its console are in the directory of the network, as devices and console.
+
 In the line on stdout neighbours is the file of what each switch hears by LLDP, and listen the address for the ports on other
-computers. It needs no rights.`, func(c *serveConfig, cmd *cobra.Command) { ethernetOptions(&c.ethernet, cmd) })
+computers. It needs no rights.`, func(c *serveConfig, cmd *cobra.Command) {
+		ethernetOptions(&c.ethernet, cmd)
+		c.checkOption(cmd)
+	})
 }
 
 // ethernetOptions are those of the network alone.
@@ -48,6 +55,34 @@ func ethernetOptions(c *ether.Settings, cmd *cobra.Command) {
 	fl.StringVar(&c.Uplink, "uplink", "",
 		"SWITCH/PORT=NAME: the tap that a port of a switch leads to, out of the network. Linux only")
 	fl.Uint64Var(&c.Seed, "seed", 0, "what the frames that a cable loses are picked by. The same number picks the same")
+	fl.StringVar(&c.QEMU, "qemu", "", "the QEMU of the devices, by its path or a name in PATH (default qemu-system-x86_64)")
+	fl.Var(devicesFlag{&c.Devices}, "device", "ENCLOSURE=FILE: an enclosure that QEMU runs, as the file of the device says")
+}
+
+// devicesFlag adds to the devices of the settings.
+type devicesFlag struct{ to *map[string]string }
+
+func (devicesFlag) Type() string   { return "stringArray" }
+func (devicesFlag) String() string { return "[]" }
+
+func (f devicesFlag) Set(text string) error {
+	enclosure, file, _ := strings.Cut(text, "=")
+	if enclosure == "" || file == "" {
+		return fmt.Errorf("%q is not ENCLOSURE=FILE", text)
+	}
+	if _, is := (*f.to)[enclosure]; is {
+		return fmt.Errorf("%s is given twice", enclosure)
+	}
+	if *f.to == nil {
+		*f.to = map[string]string{}
+	}
+	(*f.to)[enclosure] = file
+	return nil
+}
+
+func (c *serveConfig) checkOption(cmd *cobra.Command) {
+	cmd.Flags().BoolVar(&c.check, "check", false,
+		"do all that comes before the networks start, print what the devices would be, and start nothing")
 }
 
 var letter = regexp.MustCompile("%[a-z]") // of an option, for any text without a slash

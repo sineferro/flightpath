@@ -1,5 +1,5 @@
-# Flightpath with ibsim and OpenSM, for InfiniBand too. docs/guides/container.md says how it is run, and what whoever gives it
-# away has to offer with it. scripts/test-image.sh builds and tries it.
+# Flightpath with ibsim and OpenSM, for InfiniBand too, and a QEMU for devices. docs/guides/container.md says how it is run, and
+# what whoever gives it away has to offer with it. scripts/test-image.sh builds and tries it.
 FROM golang:1.27-trixie AS flightpath
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -16,8 +16,9 @@ COPY scripts/build-ibsim.sh /src/scripts/
 COPY third-party/ibsim /src/third-party/ibsim
 RUN /src/scripts/build-ibsim.sh /out
 
-FROM debian:13-slim
-RUN apt-get update && apt-get install --yes --no-install-recommends libibmad5 opensm && rm -rf /var/lib/apt/lists/*
+# QEMU's build is Debian 13 too, and has QEMU in /opt/qemu, on PATH.
+FROM ghcr.io/sineferro/qemu-build:11.2.0-sineferro-6@sha256:99ba25c0e611857e7ba4fdbfbfea87b3ae1999e533b8cf129b6430ea92de99ff
+RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates libibmad5 opensm && rm -rf /var/lib/apt/lists/*
 COPY --from=ibsim /out/ibsim /usr/bin/
 COPY --from=ibsim /out/libumad2sim.so /usr/lib/umad2sim/
 COPY --from=ibsim /out/ibsim.licenses /usr/share/doc/ibsim/copyright

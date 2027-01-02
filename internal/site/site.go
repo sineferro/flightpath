@@ -34,6 +34,8 @@ type Member struct {
 	// Period ends one and begins the next. It is nil for a network whose cables can have no limit.
 	Period func(context.Context) (fabric.Period, error)
 	At     func() At
+	// Devices are the enclosures that the network runs in QEMU. A site with any goes by the real time, and is in no snapshot.
+	Devices []string
 }
 
 // Config is what a site is made of. The networks have the cables as their Source, and nobody else changes these.
@@ -127,7 +129,16 @@ func (s *Site) begins() {
 		if is, failed := s.seen.told[n.Name].After(network.Status{}); failed {
 			s.tell(failure(n.Name, is))
 		}
+		for _, name := range n.Devices {
+			if d := s.seen.told[n.Name].Devices[name]; d.State == deviceFailed {
+				s.tell(Event{Kind: DeviceFailed, Key: name, Error: d.Why})
+			}
+		}
 	}
+}
+
+func (s *Site) hasDevices() bool {
+	return slices.ContainsFunc(s.Networks, func(n Member) bool { return len(n.Devices) > 0 })
 }
 
 // Done is closed once the site has ended, with its context or by a panic, which Wait gives.
@@ -175,6 +186,7 @@ var (
 	ErrOver    = errors.New("site: the act is under way, or was done, refused or taken back")
 	ErrNoFault = errors.New("site: there is no fault of this kind")
 	ErrAct     = errors.New("site: an act changes one thing")
+	ErrDevices = errors.New("site: a device in QEMU goes by the real time, and is in no snapshot")
 	// ErrNoAnswer is a network that did not say in time that it has an act in force. The act may have been done.
 	ErrNoAnswer = errors.New("site: the network did not answer")
 )
@@ -594,6 +606,7 @@ var reasons = map[error]string{
 	fabric.ErrNoManager: "no-manager", fabric.ErrNoPartition: "no-partition", fabric.ErrNoSwitch: "no-switch",
 	fabric.ErrNoAPI: "no-api", network.ErrDown: "network-down", network.ErrEnding: "not-ended",
 	network.ErrFailed: "not-started",
+	ErrDevices:        "devices",
 	ErrDriven:         "driven", ErrFree: "free", driven.ErrLine: "bad-body",
 	driven.ErrHeld: driven.Held, driven.ErrNotHeld: driven.NotHeld,
 	ErrExists: "exists", ErrNotWritten: "not-written", ErrNoFile: "no-file", ErrSnapshot: "not-snapshot",

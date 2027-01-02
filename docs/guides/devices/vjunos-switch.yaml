@@ -1,0 +1,12 @@
+# Juniper vJunos-switch. Not tested by us. The image is from Juniper, under its licence.
+# Values are of Juniper's "vJunos-switch for KVM" guide, read 2027-01-01: 5 GiB and 4 processors at least, VT-x in the guest.
+# The guest takes its configuration from USB, as made by Juniper's make-config.sh. Never cut its power: Juniper warns that
+# this can corrupt the disk.
+apiVersion: flightpath/v0
+kind: Device
+memory: 5GiB
+processors: 4
+disk: {image: vJunos-switch.qcow2}
+media: [{image: "day0/%h.img", as: usb}]
+nested: true
+arguments: [-smbios, "type=1,product=VM-VEX"]

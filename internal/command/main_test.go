@@ -7,10 +7,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/sineferro/libhootl/process/group"
+	"github.com/sineferro/libhootl/qemu/qemutest"
 
 	"github.com/sineferro/flightpath/internal/standin"
 )
@@ -19,6 +23,12 @@ import (
 const asMain = "FLIGHTPATH_TEST_AS_MAIN"
 
 func TestMain(m *testing.M) {
+	group.Reaper()
+	// It is also qemu-img and a QEMU, by other names, and also to a flightpath that it started.
+	if filepath.Base(os.Args[0]) == "qemu-img" {
+		os.Exit(playImg(os.Args[1:]))
+	}
+	qemutest.Main(func(f *qemutest.Fake, _ json.RawMessage) qemutest.Player { return plain{f} })
 	if os.Getenv(asMain) != "" {
 		os.Exit(Main(""))
 	}

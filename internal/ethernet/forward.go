@@ -19,8 +19,15 @@ const (
 	behindMost  = 10 * time.Second // of the seconds of the site that are made good
 	stationLife = 300              // seconds without a frame of its own
 	maxFlooded  = 1000             // frames a second from a port for all ports. More are lost
+	maxSpanning = 100              // frames a second of a spanning tree from a port. More are lost
 	maxLate     = 1024             // frames that a delay holds in each direction of a cable. More are lost
 )
+
+// heardAt is an address in an island.
+type heardAt struct {
+	in  island
+	mac [6]byte
+}
 
 // station is where an address was last heard.
 type station struct {
@@ -78,8 +85,12 @@ func (f *Fabric) arrive(l *line, frame []byte, on trip) {
 		l.host.send(frame)
 	case l.trunk != nil:
 		l.trunk.send(f.Split, l, frame, on)
-	case linkLocal(frame):
-		f.hear(l, frame)
+	case linkLocal(frame) && on.to == nil: // one that is on its way is a spanning tree's
+		if f.Devices != nil && ofSpanningTree(frame) && f.Devices.Has(l.from.Enclosure) {
+			f.span(t, l, frame)
+		} else {
+			f.hear(l, frame)
+		}
 	case f.stands(l.to.Enclosure):
 	case on.to != nil:
 		f.carry(t, l.to.Enclosure, frame, on)
@@ -100,10 +111,11 @@ func (f *Fabric) enter(t *topology, l *line, frame []byte) {
 	if frame[6]&1 != 0 {
 		return // no station has a group's address
 	}
-	if from.to == f.Uplink.outside() && f.within([6]byte(frame[6:]), from) {
+	in := t.apart[at]
+	if from.to == f.Uplink.outside() && f.within(in, [6]byte(frame[6:]), from) {
 		return
 	}
-	if to := f.find([6]byte(frame), [6]byte(frame[6:]), from); to != nil {
+	if to := f.find(in, [6]byte(frame), [6]byte(frame[6:]), from); to != nil {
 		if to != from {
 			f.carry(t, at, frame, trip{to: to, from: at})
 		}
@@ -130,15 +142,31 @@ func (f *Fabric) enter(t *topology, l *line, frame []byte) {
 	}
 }
 
+// ofSpanningTree says whether a frame is of a spanning tree, by the address that it is to.
+func ofSpanningTree(frame []byte) bool { return [6]byte(frame) == [6]byte{0x01, 0x80, 0xc2} }
+
+// span is a frame of the spanning tree of a device. flightpath's switches do not loop, but through devices there can be a loop,
+// and they have to see it. So it goes to the other devices that a way leads to, as over one cable, and to no host.
+func (f *Fabric) span(t *topology, l *line, frame []byte) {
+	from, at := t.lines[l.to], l.to.Enclosure
+	// They have a bound of their own: a tree that loses them to a storm of broadcasts opens a port and makes a loop.
+	if f.stands(at) || from.spanned.Add(1) > maxSpanning {
+		return
+	}
+	for _, to := range t.edges {
+		if to != from && f.Devices.Has(to.to.Enclosure) {
+			f.carry(t, at, frame, trip{to: to, from: at, down: true})
+		}
+	}
+}
+
 // anySpine stands for the nearest switch of the spine.
 var anySpine = &line{away: true}
 
 // within says whether an address is a host's of the site. Some bridges outside send a frame back where it came from, and with it
 // the host would seem to have moved there.
-func (f *Fabric) within(address [6]byte, uplink *line) bool {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	at := f.stations[address].at
+func (f *Fabric) within(in island, address [6]byte, uplink *line) bool {
+	at := f.where(in, address)
 	return at != nil && at != uplink
 }
 
@@ -149,31 +177,31 @@ func (f *Fabric) carry(t *topology, at string, frame []byte, on trip) {
 }
 
 // find learns where src is, and gives where dst is, nil where that is not known.
-func (f *Fabric) find(dst, src [6]byte, from *line) *line {
-	to := f.where(dst)
-	f.know(src, from)
+func (f *Fabric) find(in island, dst, src [6]byte, from *line) *line {
+	to := f.where(in, dst)
+	f.know(in, src, from)
 	return to
 }
 
 // where is the line to an address, nil where that is not known.
-func (f *Fabric) where(address [6]byte) *line {
+func (f *Fabric) where(in island, address [6]byte) *line {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	return f.stations[address].at
+	return f.stations[heardAt{in, address}].at
 }
 
 // know has an address be where a frame of it came from.
-func (f *Fabric) know(src [6]byte, from *line) {
-	now := f.seconds.Load()
+func (f *Fabric) know(in island, src [6]byte, from *line) {
+	now, key := f.seconds.Load(), heardAt{in, src}
 	f.mu.RLock()
-	was := f.stations[src]
+	was := f.stations[key]
 	f.mu.RUnlock()
 	if was.at != from || was.seen != now {
-		f.learn(src, station{from, now})
+		f.learn(key, station{from, now})
 	}
 }
 
-func (f *Fabric) learn(address [6]byte, s station) {
+func (f *Fabric) learn(address heardAt, s station) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if was := f.stations[address].at; was != s.at {

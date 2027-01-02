@@ -86,6 +86,9 @@ func enqueue(to chan<- []byte, frame []byte, states int) {
 
 // connect opens what the patterns say of a host's port.
 func (f *Fabric) connect(e fabric.End) (conn, error) {
+	if f.Devices != nil && f.Devices.Has(e.Enclosure) {
+		return f.Devices.Open(e)
+	}
 	if e == f.Uplink.outside() {
 		return openTap(f.Uplink.Tap)
 	}
@@ -111,9 +114,10 @@ func (f *Fabric) connect(e fabric.End) (conn, error) {
 }
 
 // showsLink says whether a card can see if a host's port is open, and takes that for its link: a tap has a carrier while it is,
-// and nobody connects to a socket that is not there. Any other port stays open, or its host would have to come anew.
+// nobody connects to a socket that is not there, and a device is told. Any other port stays open, or its host would have to
+// come anew.
 func (c *Config) showsLink(e fabric.End) bool {
-	return e == c.Uplink.outside() ||
+	return e == c.Uplink.outside() || c.Devices != nil && c.Devices.Has(e.Enclosure) ||
 		slices.ContainsFunc(slices.Concat(c.Taps, c.Sockets), func(p Pattern) bool { return p.of(e) != "" })
 }
 
@@ -206,7 +210,10 @@ func ParsePattern(text string) (Pattern, error) {
 }
 
 // of is the name for a port, "" where the pattern is not of that port.
-func (p Pattern) of(e fabric.End) string {
+func (p Pattern) of(e fabric.End) string { return p.Match(e) }
+
+// Match is the name that the pattern leads to from a port, "" where the port is none of its.
+func (p Pattern) Match(e fabric.End) string {
 	found := p.port.FindStringSubmatch(e.Enclosure + "/" + e.Port)
 	if found == nil {
 		return ""
