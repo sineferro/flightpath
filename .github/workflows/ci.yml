@@ -112,8 +112,34 @@ jobs:
         run: make infiniband
       - if: ${{ !cancelled() }}
         run: make test-image
+  # A guest in QEMU, by KVM where the runner has it and else emulated.
+  devices:
+    name: functional / devices
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            scripts/check-device.sh
+      # What the script fetches, which it checks again.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: local/device/downloads
+          key: device-${{ hashFiles('scripts/check-device.sh') }}
+      - name: install mtools, and open KVM where there is one
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mtools
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - run: make device
   ci:
-    needs: [lint, unit, race, e2e]
+    needs: [lint, unit, race, e2e, devices]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5

@@ -15,7 +15,7 @@ COUNT    ?=
 JSONDIR  ?=
 TESTFLAGS = $(if $(COUNT),-count=$(COUNT))
 
-.PHONY: build test infiniband repairs race fuzz fmt lint cross spdx generate generated reference check ibsim opensm test-image \
+.PHONY: build test infiniband device repairs race fuzz fmt lint cross spdx generate generated reference check ibsim opensm test-image \
 	test-image-names verdict dist clean help
 
 ## build: every package, and the program as ./flightpath
@@ -33,6 +33,10 @@ infiniband:
 		"$(FLIGHTPATH_SMPQUERY)" "$(FLIGHTPATH_SAQUERY)"; do test -x "$$p" || exit 1; done
 	$(GO) test -count=1 -v -run '^(TestInfiniband.*|TestServeOnRealPrograms|TestReal.*|TestLargeFabric|Test(Data|Links|Partitions|LongAnswer|List|AHang)OnTheRealPrograms)$$' \
 		./internal/command ./internal/infiniband
+
+## device: a small Linux guest as a switch in a real QEMU. The script says what it needs; NOKVM=1 emulates
+device:
+	scripts/check-device.sh
 
 ## repairs: how often a proposed repair is larger than the damage, over 6000 random networks of each kind, as docs/math has it
 repairs:
@@ -115,6 +119,7 @@ check: COUNT := 1
 check: build lint cross test-image-names generated test race dist
 	@echo 'check: passed. CI also runs, and this did not:'
 	@echo '  make ibsim infiniband  needs OpenSM and the libraries of ibsim'
+	@echo '  make device            needs mtools, and fetches QEMU and a small guest'
 	@echo '  make test-image        needs docker or nerdctl'
 	@echo '  integration.yml        needs checkouts of parliament and cuckoo:'
 	@echo '                         scripts/check-parliament.sh, scripts/check-cuckoo.sh'

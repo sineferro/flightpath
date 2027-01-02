@@ -36,10 +36,17 @@ Some tests run real programs. `go test` skips them unless variables name those p
 |---|---|
 | `make infiniband` | `FLIGHTPATH_IBSIM`, `FLIGHTPATH_UMAD2SIM`, `FLIGHTPATH_OPENSM`, `FLIGHTPATH_IBLINKINFO`, `FLIGHTPATH_SMPQUERY`, `FLIGHTPATH_SAQUERY` |
 | `make opensm`, which has `topology/routes` read the tables of new runs of OpenSM | `FLIGHTPATH_IBSIM`, `FLIGHTPATH_UMAD2SIM`, `FLIGHTPATH_OPENSM`, `FLIGHTPATH_IBNETDISCOVER`, `FLIGHTPATH_SAQUERY` |
+| `make device` | `FLIGHTPATH_QEMU`, to use that QEMU and not fetch one |
 | `make test-image` | None. It needs BuildKit, by docker or nerdctl |
 
 `make ibsim` builds ibsim with the patches into `local/ibsim`. The tests of cards and of long answers need that one. The test of a
 tap makes one in a network namespace of its own, and is skipped where the system does not allow that.
+
+`make device` runs a small Linux guest in QEMU as a switch between two of flightpath's switches: hosts reach each other through
+it, a pulled cable and power show on both sides, and what the guest wrote is there again. `scripts/check-device.sh` fetches the
+guest's kernel, modules and BusyBox, and the project's QEMU build, each pinned by sha256, and builds the guest in
+`local/device`. It needs `ar`, `zstd`, `xz` and mtools, and an x86-64 Linux. It runs with KVM where `/dev/kvm` can be opened and
+else emulated. `NOKVM=1` takes KVM away in a user namespace, to try the other. The test is skipped without this script.
 
 ## How the figures are tested
 
@@ -78,6 +85,7 @@ is the one that branch protection requires. The name of each other begins with i
 - `unit / tests`: `make test`
 - `unit / race`: `make race`, whose events are kept as an artifact where it fails (`JSONDIR`)
 - `functional / e2e, release`: the programs of a release, the tests on a real OpenSM (`make ibsim infiniband`), and the image
+- `functional / devices`: `make device`
 
 A release starts with a pushed tag, `vX.Y.Z`. `release.yml` runs no test again, but refuses unless the tagged commit is on `main`
 and `ci` passed there. It puts the programs, an SBOM and the licences of what they hold, and the checksums on a

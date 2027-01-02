@@ -1,0 +1,23 @@
+#!/bin/busybox sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# The first program of the guest that TestALinuxGuestAsADevice runs as a switch. eth0 is its management card, and what it does
+# with the others is the day-0 script of the disk with the label cidata.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+for module in /modules/*.ko; do insmod "$module"; done
+ip link set eth0 up
+ip addr add 10.0.2.15/24 dev eth0
+# The USB disk comes a while after its driver.
+# mtools writes the label in capitals, which is what findfs reads.
+until config=$(findfs LABEL=CIDATA); do sleep 0.1; done
+mount -t vfat -o ro "$config" /cidata
+mount -t vfat /dev/vda /disk
+. /cidata/day0
+/bin/guestd $(ls /sys/class/net | grep '^eth[1-9]') &
+echo guest ready
+while :; do setsid cttyhack sh; done

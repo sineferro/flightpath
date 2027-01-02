@@ -195,10 +195,12 @@ func TestWorkflows(t *testing.T) {
 			"release.yml":     "it only publishes a release",
 		},
 		Except: map[string]string{
+			"make device":                  "it fetches QEMU and a guest",
 			"make ibsim":                   "it needs the libraries of InfiniBand",
 			"make infiniband":              "it needs ibsim and OpenSM",
 			"make test-image":              "it needs containers",
 			"install OpenSM and the tools": "it sets up the runner",
+			"install mtools, and open KVM where there is one": "it sets up the runner",
 		},
 		RollUp: "verdict",
 	})
