@@ -69,6 +69,10 @@ Without `--part` the same files are the whole site in one process.
 - **Coming back**: all of it comes back by itself about a second after the processes hear each other, in any order of starts.
   Nothing that an earlier run sent is taken. Addresses are learned anew.
 
+## Not with devices
+
+`--part` is refused with [devices](devices.md).
+
 ## Not beside a site
 
 A split flightpath cannot run beside a site of parliament. Parliament speaks to one flightpath, and a part does not pass on what

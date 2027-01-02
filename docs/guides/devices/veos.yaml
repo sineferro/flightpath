@@ -1,0 +1,10 @@
+# Arista vEOS-lab. Not tested by us. The image is from Arista, under its licence.
+# Arista's guide was NOT read, so none of these values is checked at that source. All are as community launchers have them
+# (srl-labs/vrnetlab and GNS3's gns3-registry, read 2027-01-01): the IDE disk, without which it is said not to boot, and the
+# e1000 cards. Older images also need Arista's Aboot ISO, as a medium with as: cdrom and boot: true.
+apiVersion: flightpath/v0
+kind: Device
+memory: 4GiB
+processors: 2
+disk: {image: veos.qcow2, bus: ide}
+ports: {model: e1000}

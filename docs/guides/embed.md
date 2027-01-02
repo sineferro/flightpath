@@ -59,6 +59,12 @@ files that they name and puts in what nobody said. It is given the directory tha
 process. An error is a `network.SettingError`, with the name of the setting. `Check` of `ib` and `nvlink` finds what is wrong
 without a look at any file, for a program that prepares settings for another computer.
 
+**Devices.** `ether.Config.Devices` (`ether.ParseDevice` reads `ENCLOSURE=FILE`) and `QEMU` have enclosures run in QEMU, as
+[devices](devices.md) says; `Settings` has them as `devices` and `qemu`. `ether.New` checks them and writes nothing; after it
+the network's `Plan` says what they would be, and `network.Status.Devices` has their states. They need the real clock, and are
+refused with a `Site.Clock` of your own. A program that may not run QEMU refuses the two keys. Your `main` calls libhootl's
+`group.Reaper` first, or outside Linux a killed program leaves its QEMUs behind.
+
 NMX-C and UFM's API listen only while their enclosure has power. With port 0, the default, another program may get the port while
 they do not, and the network fails: [choose one of your own](nvlink.md#what-it-serves) where you switch power.
 

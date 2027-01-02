@@ -112,6 +112,10 @@ call() { curl -s -H "Authorization: Bearer $(cat run/token)" "http://127.0.0.1:8
 call status | jq '{seq, valid, why}'
 ```
 
+An enclosure that QEMU runs as [a device](devices.md) has `device` in the status: its `state`, `accelerator`, `console`
+socket and `management` addresses, each with its protocol. The events are `device` and `device-failed`. A site with one goes by
+the real time, and refuses another scale, a snapshot and a restore with the word `devices`.
+
 [The reference](../reference/operator-api.json) is an OpenAPI document, which the program has at `/v0/openapi.json` too.
 
 ### Ethernet, and a cable that is cut

@@ -203,7 +203,7 @@ media: [{image: "day0/%h.iso", as: cdrom}]
 // The examples of the guide are read, with images that stand in for theirs, and give a command line.
 func TestExamples(t *testing.T) {
 	all := examples(t)
-	if len(all) != 3 {
+	if len(all) != 4 {
 		t.Fatalf("%d examples", len(all))
 	}
 	for name, text := range all {

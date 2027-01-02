@@ -30,6 +30,9 @@ one.
   from. Each letter after a `%` stands for the same text on both sides, and is there once before the `=`. You can give each option
   more than once. If several name one port, the first `--tap` counts, then the first `--sockets`, `--udp` and `--remote`. If you
   give none of these options, each port is on a pair of sockets, `mgmt/sockets/HOST-PORT` in `--dir`.
+- **A device** is a switch or a host that flightpath runs in QEMU from an image that you bring:
+  `--device 'mgmt-leaf-%n=sonic.yaml'`, with `--qemu` for the QEMU to use. [Devices](devices.md) says how. `--check` does all
+  that comes before the network starts, prints what it found, and ends.
 - **Names** are those of the file: the first port of a host is `host-1/eth0`, and that of a switch `mgmt-leaf-1/swp1`.
 - **If something is missing at the start**, for example a tap that is not there or belongs to another user, flightpath ends with
   exit code 10 and a line for each port. An option that names no host's port with a cable is refused with code 2.
@@ -269,4 +272,4 @@ A guest that sends more than this loses the rest, and does not stop the others:
 | Frames held by a delay | 1024 for each direction of a cable |
 
 There are no VLANs, LACP, MLAG or IGMP, and a switch has no address, management or counters of its own. A tagged frame passes
-unchanged. An address is the same host in every VLAN.
+unchanged. An address is the same host in every VLAN. A switch that does more than this is [a device](devices.md).

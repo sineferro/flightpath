@@ -1,5 +1,6 @@
-# A switch with SONiC's virtual image, built by SONiC's public pipeline. Not tested by us.
+# A switch with SONiC's virtual image, built by SONiC's public pipeline. Not tested by us yet.
 # Memory and processors are those of srl-labs/vrnetlab's launcher; sonic-buildimage's platform/vs/sonic.xml has 2 GB and 1.
+# Both read 2027-01-01.
 apiVersion: flightpath/v0
 kind: Device
 memory: 4GiB

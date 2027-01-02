@@ -1,8 +1,7 @@
 # Cisco Nexus 9300v. Not tested by us. The image is from Cisco, under its licence.
-# Cisco's install guide was NOT read, so none of these values is checked at that source. Memory and processors are of
-# developer.cisco.com/docs/modeling-labs/nx-os-9000. The SATA disk and the e1000 cards are as community launchers
-# (srl-labs/vrnetlab, GNS3) have them, UEFI as vrnetlab does. That the configuration is read from nxos_config.txt on a CD is
-# not confirmed.
+# Values are of Cisco's "Nexus 9000v (9300v/9500v) Guide, Release 10.5(x)", read 2027-01-01: 10 GiB at least (12 GiB are
+# recommended), 4 processors, UEFI, a SATA disk, e1000 cards, and the configuration as nxos_config.txt on a CD. Cisco's UEFI is
+# a build of OVMF; where QEMU's own does not start it, name the file of one as firmware.
 apiVersion: flightpath/v0
 kind: Device
 memory: 10GiB
