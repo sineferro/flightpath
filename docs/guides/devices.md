@@ -200,7 +200,8 @@ names too; a cabled port above `ports.count`; `--part`.
 ## Reaching it
 
 - **Console**: a Unix socket, `DIR/NET/console/NAME`, that only you can open. Whoever connects gets the last 64 KiB and all that
-  follows, and can type. Four may at once; one that does not read is closed.
+  follows, and can type. Four may at once; one that does not read is closed. A whole configuration can be pasted: while
+  the guest does not read, who types waits, and nothing is lost.
 - **Management port**: the first card is on QEMU's own network, with no way out. Each forward is a port of `127.0.0.1` that QEMU
   picks, so read it from the status: `.enclosures.NAME.device.management.NAME.address`, with its `protocol`. Point `ssh`, an SNMP
   or a gNMI tool at it. The GraphQL `Enclosure.device` has the same.

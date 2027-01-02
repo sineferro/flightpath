@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"errors"
 	"net"
-	"os"
 	"slices"
 	"sync"
 	"syscall"
@@ -21,7 +20,6 @@ import (
 const (
 	maxHistory = 64 << 10 // of the console that a viewer gets when it comes, and that may come on top while it has not read it
 	maxViewers = 4
-	maxTyped   = 4 << 10 // what is typed and the guest has not read, past which what is typed is lost
 	readBuffer = 4 << 10
 	maxSettle  = 1 << 20 // the most console text taken ahead of an event: a guest that writes without end must not hold it up
 )
@@ -118,8 +116,40 @@ type viewer struct {
 
 // keyboard is where what is typed goes in one run.
 type keyboard struct {
-	conn syscall.RawConn // our end of the stream
-	end  *os.File        // QEMU's, by which what it has not read is seen
+	conn  syscall.RawConn // our end of the stream
+	typed chan []byte     // one piece at a time, so that who types waits while the guest does not read
+	over  <-chan struct{} // closed once its QEMU has ended
+}
+
+func newKeyboard(conn syscall.RawConn, over <-chan struct{}) *keyboard {
+	return &keyboard{conn: conn, typed: make(chan []byte), over: over}
+}
+
+// pump writes what is typed to the guest, and waits while the stream to its QEMU is full.
+func (k *keyboard) pump() {
+	for {
+		select {
+		case b := <-k.typed:
+			// An error is of a stream that was closed, and then over ends this.
+			_ = k.conn.Write(func(fd uintptr) bool {
+				for len(b) > 0 {
+					n, err := syscall.Write(int(fd), b) //nolint:gosec // a descriptor of ours
+					switch {
+					case err == syscall.EAGAIN:
+						return false
+					case err == syscall.EINTR:
+					case err != nil:
+						return true
+					default:
+						b = b[n:]
+					}
+				}
+				return true
+			})
+		case <-k.over:
+			return
+		}
+	}
 }
 
 func listenConsole(path string) (*console, error) {
@@ -198,14 +228,14 @@ func (c *console) show(v *viewer) {
 	}
 }
 
-// hear takes what a viewer types until it is gone.
-func (c *console) hear(v *viewer) {
+// hear takes what a viewer types until it is gone. start runs a function beside it.
+func (c *console) hear(v *viewer, start func(func())) {
 	defer c.leave(v)
 	buf := make([]byte, 1024)
 	for {
 		n, err := v.conn.Read(buf)
 		if n > 0 {
-			c.typed(buf[:n])
+			c.typed(v, buf[:n], start)
 		}
 		if err != nil {
 			return
@@ -220,27 +250,55 @@ func (c *console) plug(k *keyboard) {
 	c.to = k
 }
 
-// typed gives text to the guest, or none of it where there is no room: nobody waits for a guest that does not read.
-func (c *console) typed(b []byte) {
+// typed gives b to the guest, and waits while it has no room. The wait ends with the viewer, the run and the console.
+func (c *console) typed(v *viewer, b []byte, start func(func())) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.to == nil {
+	k := c.to
+	c.mu.Unlock()
+	if k == nil {
 		return
 	}
-	unread := 0
-	if end, err := c.to.end.SyscallConn(); err == nil { // it is closed once QEMU has gone
-		_ = end.Control(func(fd uintptr) {
-			unread, _, _ = unix.Recvfrom(int(fd), make([]byte, maxTyped), unix.MSG_PEEK|unix.MSG_DONTWAIT) //nolint:gosec // ours
-		})
+	piece := slices.Clone(b)
+	select {
+	case k.typed <- piece:
+		return
+	case <-k.over:
+		return
+	default:
 	}
-	if max(unread, 0)+len(b) > maxTyped {
+	// A viewer that has left says so only to who looks: nothing more is read from it while it waits.
+	conn, ok := v.conn.(syscall.Conn)
+	if !ok {
 		return
 	}
-	// One try: the stream takes this much, but for one that many small writes have filled.
-	_ = c.to.conn.Write(func(fd uintptr) bool {
-		_, _ = syscall.Write(int(fd), b) //nolint:gosec // a descriptor of ours
-		return true
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return
+	}
+	looked, hung := make(chan struct{}), false
+	start(func() {
+		defer close(looked)
+		hung = raw.Read(hungUp) == nil
 	})
+	select {
+	case k.typed <- piece:
+	case <-k.over:
+	case <-v.gone:
+	case <-looked:
+	}
+	_ = v.conn.SetReadDeadline(time.Unix(1, 0)) // ends the look
+	<-looked
+	_ = v.conn.SetReadDeadline(time.Time{})
+	if hung {
+		c.leave(v)
+	}
+}
+
+// hungUp says whether the other end of a socket is closed, and not only done with writing.
+func hungUp(fd uintptr) bool {
+	p := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}} //nolint:gosec // a descriptor of ours
+	n, err := unix.Poll(p, 0)
+	return err == nil && n > 0 && p[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0
 }
 
 // close takes the socket away and closes all who look.
@@ -275,7 +333,7 @@ func (s *Set) attend(c *console) {
 		}
 		if v := c.join(conn); v != nil {
 			s.group.Go(func() { c.show(v) })
-			s.group.Go(func() { c.hear(v) })
+			s.group.Go(func() { c.hear(v, s.group.Go) })
 		}
 	}
 }

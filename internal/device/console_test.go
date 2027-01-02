@@ -126,21 +126,96 @@ func TestTheConsole(t *testing.T) {
 	}
 }
 
-func TestWhatIsTypedIsBounded(t *testing.T) {
+// What is typed at a guest that does not read waits, whole, and the one who typed it waits with it.
+func TestWhatIsTypedWaitsForTheGuest(t *testing.T) {
 	b := newBench(t)
 	b.program.Configure(b.program.Path, qemutest.Conf{Deaf: true})
 	s := b.open()
 	console := s.devices["leaf"].console
-	console.typed([]byte("nobody there"))
 	p := b.start()
-	console.typed(bytes.Repeat([]byte("a"), maxTyped-1))
-	console.typed([]byte("bc")) // too much for the one place
-	console.typed([]byte("d"))
-	console.typed([]byte("e"))
+	text := strings.Repeat("a line of a configuration\n", 40_000) // more than all buffers on the way hold
+	typist, other := b.viewer(), b.viewer()
+	sent := make(chan error, 1)
+	go func() { _, err := typist.Write([]byte(text)); sent <- err }()
+	// Nobody else waits: another still sees what the guest says.
+	p.Write("busy")
+	reads(t, other, "busy")
 	p.Listen()
-	if got := p.Typed(maxTyped); got != strings.Repeat("a", maxTyped-1)+"d" {
-		t.Errorf("%d bytes, the last %q", len(got), got[max(0, len(got)-3):])
+	if err := <-sent; err != nil {
+		t.Fatal(err)
 	}
+	if got := p.Typed(len(text)); got != text {
+		t.Errorf("%d bytes of %d came", len(got), len(text))
+	}
+	console.mu.Lock()
+	defer console.mu.Unlock()
+	if len(console.viewers) != 2 {
+		t.Errorf("%d viewers", len(console.viewers))
+	}
+}
+
+// The wait ends with the one who waits, with the run and with the set.
+func TestTheWaitOfWhoTypesEnds(t *testing.T) {
+	// The stream to QEMU is full before anything is typed, and the guest is deaf: what is typed can go nowhere.
+	stuck := func(t *testing.T) (*bench, net.Conn, <-chan struct{}) {
+		t.Helper()
+		b := newBench(t)
+		b.program.Configure(b.program.Path, qemutest.Conf{Deaf: true})
+		console := b.open().devices["leaf"].console
+		p := b.start()
+		typist := b.viewer()
+		p.Write("here") // it is a viewer once it reads this
+		reads(t, typist, "here")
+		var v *viewer
+		console.mu.Lock()
+		for v = range console.viewers {
+		}
+		to := console.to
+		console.mu.Unlock()
+		if err := to.conn.Write(func(fd uintptr) bool {
+			for chunk := make([]byte, 4096); ; {
+				if _, err := syscall.Write(int(fd), chunk); err != nil {
+					return true
+				}
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := typist.Write(make([]byte, 4<<10)); err != nil {
+			t.Fatal(err)
+		}
+		return b, typist, v.gone
+	}
+	wait := func(t *testing.T, done <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(qemutest.Failsafe):
+			t.Fatal("who types still waits")
+		}
+	}
+	t.Run("it leaves", func(t *testing.T) {
+		_, typist, gone := stuck(t)
+		_ = typist.Close()
+		wait(t, gone)
+	})
+	t.Run("the power is off", func(t *testing.T) {
+		b, typist, _ := stuck(t)
+		b.set.Power("leaf", false, 0)
+		if _, err := typist.Write(make([]byte, 1<<20)); err != nil {
+			t.Error("what is typed with no QEMU is not taken:", err)
+		}
+	})
+	t.Run("the set ends", func(t *testing.T) {
+		b, _, gone := stuck(t)
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			_ = b.set.Close()
+		}()
+		wait(t, closed)
+		wait(t, gone)
+	})
 }
 
 func TestAViewerThatDoesNotRead(t *testing.T) {

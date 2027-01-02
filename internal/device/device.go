@@ -601,7 +601,9 @@ func (s *Set) spawn(d *device, r *run, files []*os.File) error {
 	}
 	r.proc = proc
 	if r.serial.rc, err = proc.Console.(syscall.Conn).SyscallConn(); err == nil {
-		d.console.plug(&keyboard{r.serial.rc, proc.Theirs})
+		k := newKeyboard(r.serial.rc, proc.Done())
+		s.group.Go(k.pump)
+		d.console.plug(k)
 	}
 	return err
 }
