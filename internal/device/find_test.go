@@ -14,13 +14,14 @@ func TestFind(t *testing.T) {
 		"lone/qemu-system-x86_64": nil, "path/qemu-img": nil,
 		"kvm/dev/kvm": nil, "kvm/sys/module/kvm_amd/parameters/nested": []byte("1\n"),
 		"intel/dev/kvm": nil, "intel/sys/module/kvm_intel/parameters/nested": []byte("Y\n"),
-		"flat/dev/kvm": nil, "flat/sys/module/kvm_intel/parameters/nested": []byte("N\n")})
+		"kvm/proc/meminfo": []byte("MemTotal:       4096 kB\nMemFree: 1 kB\n"),
+		"flat/dev/kvm":     nil, "flat/sys/module/kvm_intel/parameters/nested": []byte("N\n")})
 	at := func(name string) string { return filepath.Join(dir, name) }
 	t.Setenv("PATH", at("q/bin"))
 	qemu := at("q/bin/qemu-system-x86_64")
 
 	got, err := find("", "linux", "amd64", at("kvm"))
-	want := Tools{QEMU: qemu, Img: at("q/bin/qemu-img"), Accelerator: "kvm:tcg", Nested: true,
+	want := Tools{QEMU: qemu, Img: at("q/bin/qemu-img"), Accelerator: "kvm:tcg", Nested: true, Memory: 4 << 20,
 		Code: at("q/share/qemu/edk2-x86_64-code.fd"), Vars: at("q/share/qemu/edk2-i386-vars.fd")}
 	if err != nil || got != want {
 		t.Errorf("%+v, %v", got, err)
