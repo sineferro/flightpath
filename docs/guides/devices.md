@@ -87,8 +87,17 @@ flightpath and the guest.
 ## SONiC
 
 [SONiC](https://sonicfoundation.dev) has a virtual switch image, `sonic-vs.img`, which its public build pipeline makes
-([sonic-buildimage](https://github.com/sonic-net/sonic-buildimage) says how). We have not run it under flightpath yet. This is
-[its file](devices/sonic.yaml):
+([sonic-buildimage](https://github.com/sonic-net/sonic-buildimage) says how). It runs as a switch of flightpath. We tried it on
+2027-01-02 with [build 1322600][sonicbuild] of branch 202511 (`SONiC.202511.1322600-cca083555`), on x86-64 Linux with KVM. The
+numbers below are of that build, on one computer with an AMD Ryzen AI Max+ 395.
+
+The build's file `target/sonic-vs.img.gz` has 2.1 GB, and `sonic-vs.img` from it 6.6 GB. It needed no account. The pipeline
+removes old builds, so keep your copy. Ours had the SHA-256
+`aa81caf024a0dd4844c8e16df1eebf0ecaf34d818663ddf8c51aa4e4c80a295b` as `.img.gz`.
+
+[sonicbuild]: https://dev.azure.com/mssonic/build/_build/results?buildId=1322600&view=results
+
+This is [its file](devices/sonic.yaml). Put it beside the image.
 
 ```yaml
 apiVersion: flightpath/v0
@@ -96,17 +105,64 @@ kind: Device
 memory: 4GiB
 processors: 2
 disk: {image: sonic-vs.img}
+management: {forward: {ssh: 22, snmp: 161/udp}}
+arguments: [-global, virtio-net-pci.speed=40000, -global, virtio-net-pci.duplex=full]
 ```
 
-Put it beside the image, and play switches with it:
+### Two hosts through it
+
+In `try`, as [above](#a-first-device), with `sonic.yaml` and `sonic-vs.img` there too:
 
 ```sh
-flightpath ethernet mgmt.yaml --dir run --device 'mgmt-leaf-%n=sonic.yaml'
+flightpath ethernet mgmt.yaml --dir sonic --qemu "$PWD/../local/device/qemu/bin/qemu-system-x86_64" \
+	--device mgmt-leaf-1=sonic.yaml --device 'host-%n=guest.yaml'
 ```
 
-- The console asks for a login. `ready` is `login:`, which is the default.
-- SONiC calls the first port card `Ethernet0`, the next `Ethernet4`, and so on in steps of four: `swp3` is `Ethernet8`.
-- It needs no configuration on a disk; `config` at its shell changes it, and the disk keeps that.
+SONiC routes as it comes: `Ethernet0` has `10.0.0.0/31`, `Ethernet4` has `10.0.0.2/31`, and so on. So two hosts need nothing
+typed in SONiC. Each host takes the other address of its port's pair. At the console of `host-1`:
+
+```sh
+ip link set br0 down; brctl delbr br0
+ip addr add 10.0.0.1/31 dev eth1; ip link set eth1 mtu 9100
+ip route add default via 10.0.0.0
+```
+
+At `host-2`, the same with `10.0.0.3/31` and `10.0.0.2`. Then `ping 10.0.0.3` on `host-1` answers, with `-s 8972` too. The
+ports of SONiC take 9100 bytes: with the guest's 9200, a TCP connection sends frames that are too long.
+
+To have it switch instead, remove the two addresses and put both ports into a VLAN. With two SONiCs in a row, type this
+on both, as both come with the same addresses:
+
+```sh
+sudo config interface ip remove Ethernet0 10.0.0.0/31
+sudo config interface ip remove Ethernet4 10.0.0.2/31
+sudo config vlan add 10
+sudo config vlan member add -u 10 Ethernet0
+sudo config vlan member add -u 10 Ethernet4
+sudo config save -y
+```
+
+The hosts then take addresses of one net, such as `192.168.10.1/24` and `192.168.10.2/24`, and need no route.
+
+### What was seen
+
+- **Login**: `admin`, with SONiC's public default password `YourPaSsWoRd`, at the console or by `ssh` at the forwarded port.
+- **Ports**: the first port card is `Ethernet0`, the next `Ethernet4`, in steps of four: `swp3` is `Ethernet8`. The image has
+  32 ports, and those without a card are `down`. LLDP names a port by its alias, as `fortyGigE0/8`, and `Ethernet8` is the
+  description.
+- **Times**: `ready` (the login prompt) after 27 to 30 s, and hosts reach each other after some 45 s, on a first start and
+  after a power cycle. LLDP and SNMP start later: after 2.5 to 3 minutes. `sudo reboot` takes the cables' light after some
+  30 s, and the device is `ready` again some 25 s later.
+- **Memory**: QEMU held up to 3.1 GiB of the 4 GiB.
+- **Cables**: a pulled cable, or a far end without power, is `down` in `show interfaces status`, on both sides where both are
+  SONiC. Ask SONiC, not `ip link`, which showed the port up while the cable was out. With `loss` of 1 the port stays `up`.
+- **Power**: switching off cuts it. Configuration that `config save` wrote is there after switching on.
+- **LLDP**: SONiC names flightpath's switches, hosts and the other SONiC, and `neighbours.json` names SONiC's ports. Set
+  `sudo config hostname NAME`, as every SONiC calls itself `sonic`.
+- **SNMP** (community `public`) answers at the forwarded UDP port. The ports of the forwards change on each start.
+- **Pasting** 1500 lines (140 KB) at the console arrived whole.
+- **Speed**: one TCP connection between the two hosts carried 130 Mbit/s through one SONiC that routes, and 55 Mbit/s through
+  two that switch. Without SONiC it carried 4 Gbit/s. It is an image to configure and to break, not to carry load.
 
 ## Cisco, Juniper and Arista
 
