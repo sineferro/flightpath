@@ -152,7 +152,7 @@ configuration (`boot nxos bootflash:...`).
 | `management` | `none`, or `forward` with names and ports of the device, 8 at most: a number is TCP, and `161/udp` is UDP | `{forward: {ssh: 22}}` |
 | `media` | 4 at most, read only: `image`, `as` (`cdrom` or `usb`), `boot`. `%h` in a path is the enclosure's name | none |
 | `ready` | A text of the console, 64 bytes at most. `""` is ready as it starts | `login:` |
-| `readyWithin` | 1s to 2h. After it the network's `trouble` names the device | `20m` |
+| `readyWithin` | 1s to 2h. After it the network's `trouble` names the device, also one that restarts over and over | `20m` |
 | `nested` | The guest runs guests of its own. It needs a computer that lets it | `false` |
 | `arguments` | More for QEMU, 32 at most, passed on as they are, but those that flightpath sets | none |
 
@@ -188,7 +188,8 @@ names too; a cabled port above `ports.count`; `--part`.
   its cables have a carrier; at the far end the link is `no-carrier` with the state. A `failed` device stays so until its power
   is off and on, as does a `halted` one. The events are `device` and, for a failure, `device-failed`.
 - **Power** off ends QEMU at once, as a cut: the disk file stays whole, and the guest's system sees what a real one would.
-- **Cables.** A pulled cable, or a far end without power, takes the link from the card.
+- **Cables.** A pulled cable, or a far end without power, takes the link from the card. A QEMU that does not take that
+  within 3 s is `failed`.
 - **A port that the guest shuts is not seen** by the far end, as QEMU does not say it: its carrier stays, and LLDP runs out
   after its hold time.
 - **LLDP.** The switches of flightpath hear the device, so `neighbours.json` has its own names for its ports. Between two

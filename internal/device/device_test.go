@@ -17,10 +17,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/clock/clocktest"
 	"github.com/sineferro/libhootl/qemu/child"
 	"github.com/sineferro/libhootl/qemu/qemutest"
@@ -64,9 +66,9 @@ func playImg(args []string) int {
 }
 
 type playerConf struct {
-	Echo     int  // how many ports send back what they get, after their number
-	Stubborn bool // quit does not end it
-	Hold     bool // the first set_link waits for the test to say "answer"
+	Echo     int    // how many ports send back what they get, after their number
+	Stubborn bool   // quit does not end it
+	Hold     string // the first command of this name waits for the test to say "answer"
 }
 
 type player struct {
@@ -78,7 +80,7 @@ type player struct {
 }
 
 func (p *player) Answer(c qemutest.Command) bool {
-	if c.Execute == "set_link" && p.hold(c) {
+	if p.hold(c) {
 		return true
 	}
 	if c.Execute != "quit" || p.conf.Stubborn {
@@ -94,10 +96,10 @@ func (p *player) Answer(c qemutest.Command) bool {
 func (p *player) hold(c qemutest.Command) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.conf.Hold {
+	if c.Execute != p.conf.Hold {
 		return false
 	}
-	p.conf.Hold, p.held = false, &c
+	p.conf.Hold, p.held = "", &c
 	p.f.Saw(c)
 	return true
 }
@@ -527,7 +529,7 @@ func TestAResetAndAShutdown(t *testing.T) {
 		b.await("reset", func(Status) bool {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			return s.devices["leaf"].boots == n
+			return s.devices["leaf"].resets == n
 		})
 	}
 	// What the guest said before its reset does not count for the boot after it, and half a text neither.
@@ -602,7 +604,7 @@ func TestAReadyThatIsEmpty(t *testing.T) {
 	b.await("reset", func(Status) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.devices["leaf"].boots == 1
+		return s.devices["leaf"].resets == 1
 	})
 	if st, _ := s.Status("leaf"); st.State != Ready {
 		t.Errorf("%+v", st)
@@ -635,6 +637,135 @@ func TestNotReadyInTime(t *testing.T) {
 	}
 	b.clock.Ring(t, time.Hour)
 	b.await("late again", late)
+}
+
+// timed counts the timers of one length that were made.
+type timed struct {
+	clock.Clock
+	of   time.Duration
+	made atomic.Int64
+}
+
+func (c *timed) NewTimer(d time.Duration) clock.Timer {
+	if d == c.of {
+		c.made.Add(1)
+	}
+	return c.Clock.NewTimer(d)
+}
+
+// looked returns once leaf's goroutine has gone on all that was so at the call.
+func (b *bench) looked() {
+	s := b.set
+	d := s.devices["leaf"]
+	for range 2 { // it takes the second only once it is done with what it saw at the first
+		s.mu.Lock()
+		s.signal(d)
+		s.mu.Unlock()
+		for len(d.wake) > 0 {
+			runtime.Gosched()
+		}
+	}
+}
+
+// A guest that restarts again and again before it is ready has one time to be ready in, and not one for each start.
+func TestADeviceThatResetsBeforeItIsReadyIsTold(t *testing.T) {
+	b := newBench(t)
+	b.c.Machines[0].File.ReadyWithin.Duration = time.Hour
+	timers := &timed{Clock: b.clock, of: time.Hour}
+	b.c.Clock = timers
+	s := b.open()
+	p := b.start()
+	reset := func(n uint64) {
+		t.Helper()
+		p.GuestReset()
+		b.await("reset", func(Status) bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.devices["leaf"].resets == n
+		})
+		b.looked()
+	}
+	b.clock.AwaitArms(t, time.Hour, 1)
+	reset(1)
+	if n := timers.made.Load(); n != 1 {
+		t.Fatalf("the time began %d times", n)
+	}
+	b.clock.Ring(t, time.Hour)
+	late := func(s Status) bool { return s.Late }
+	b.await("late", late)
+	reset(2)
+	if st, _ := s.Status("leaf"); !st.Late || timers.made.Load() != 1 {
+		t.Errorf("after another reset: %+v, %d times", st, timers.made.Load())
+	}
+	// Power that is another is a device that begins.
+	s.Power("leaf", true, 2)
+	b.program.Next()
+	b.clock.AwaitArms(t, time.Hour, 2)
+}
+
+// A QEMU that does not answer holds up who has a cable for a short while and once, and is told of as failed.
+func TestAFrozenQEMUDoesNotHoldUpTheCables(t *testing.T) {
+	b := newBench(t)
+	b.program.Configure(b.program.Path, qemutest.Conf{Hang: "set_link"})
+	s := b.open()
+	s.devices["leaf"].open = []bool{true, true} // so that none is set at the start
+	p := b.start()
+	opened := make(chan struct{})
+	open := func(port string) {
+		l, err := s.Open(fabric.End{Enclosure: "leaf", Port: port})
+		if err != nil {
+			t.Error(err)
+		} else {
+			t.Cleanup(func() { _ = l.Close() })
+		}
+		opened <- struct{}{}
+	}
+	await := func() {
+		t.Helper()
+		select {
+		case <-opened:
+		case <-time.After(qemutest.Failsafe):
+			t.Fatal("who plugs a cable in still waits")
+		}
+	}
+	go open("swp1")
+	p.Await("set_link")
+	b.clock.Ring(t, linkTime)
+	await()
+	go open("swp2") // nothing more is asked of it
+	await()
+	if st := b.state(Failed); st.Why != "its QEMU did not answer in time" {
+		t.Errorf("%+v", st)
+	}
+	gone(t, p)
+}
+
+// A cable does not wait for a QEMU that is starting, which gets its links all the same.
+func TestACableDoesNotWaitForAStart(t *testing.T) {
+	b := newBench(t)
+	conf, _ := json.Marshal(playerConf{Hold: "cont"})
+	b.program.Configure(b.program.Path, qemutest.Conf{Player: conf})
+	s := b.open()
+	s.Power("leaf", true, 1)
+	p := b.program.Next()
+	p.Await("cont")
+	opened := make(chan io.Closer)
+	go func() {
+		l, err := s.Open(fabric.End{Enclosure: "leaf", Port: "swp1"})
+		if err != nil {
+			t.Error(err)
+		}
+		opened <- l
+	}()
+	select {
+	case l := <-opened:
+		t.Cleanup(func() { _ = l.Close() })
+	case <-time.After(qemutest.Failsafe):
+		t.Fatal("who plugs a cable in waits for the start")
+	}
+	p.Tell(map[string]any{"answer": true})
+	b.settle()
+	check(t, commands(p), down0, down1, cont, up0)
 }
 
 func TestAQEMUThatFails(t *testing.T) {

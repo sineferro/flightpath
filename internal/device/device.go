@@ -32,7 +32,11 @@ import (
 // MaxDevices is how many devices one Set runs at most.
 const MaxDevices = 32
 
-const quitTime = 2 * time.Second // from quit to a kill
+const (
+	quitTime = 2 * time.Second // from quit to a kill
+	// linkTime is the most that a cable waits for a QEMU. One goroutine follows the cables of all, so it is short.
+	linkTime = 3 * time.Second
+)
 
 // State is where a device is in its life.
 type State string
@@ -89,9 +93,9 @@ type device struct {
 	wake    chan struct{}
 
 	links sync.Mutex // held while a card's link is set, before Set.mu
-	open  []bool     // the ports that have their carrier
 
 	// Set.mu guards these.
+	open    []bool // the ports that have their carrier
 	on      bool
 	life    int
 	gen     uint64             // one per change of power: what an older run says counts for nothing
@@ -99,7 +103,8 @@ type device struct {
 	run     *run               // that of gen once its links are set, for those that follow
 	status  Status
 	greeted bool   // its QEMU runs the guest
-	boots   uint64 // starts and resets of gen
+	resets  uint64 // of gen
+	since   uint64 // resets as the time to be ready last began
 }
 
 // run is one QEMU.
@@ -261,7 +266,7 @@ func (s *Set) Power(enclosure string, on bool, life int) {
 	if d.cancel != nil {
 		d.cancel()
 	}
-	d.run, d.greeted, d.boots = nil, false, 0
+	d.run, d.greeted, d.resets, d.since = nil, false, 0, 0
 	d.status = Status{State: Off, Accelerator: d.status.Accelerator, Console: d.status.Console}
 	if on {
 		d.status.State = Booting
@@ -372,24 +377,45 @@ func (s *Set) Open(e fabric.End) (io.ReadWriteCloser, error) {
 	return l, nil
 }
 
-// setLink has a card's link up or down, now if QEMU runs, and at each start. A QEMU that does not do it fails, and not who
-// asked.
+// setLink has a card's link up or down, now if QEMU runs its guest, and at each start. A QEMU that does not do it fails,
+// and not who asked, who waits linkTime at most.
 func (s *Set) setLink(d *device, i int, up bool) {
 	d.links.Lock()
 	defer d.links.Unlock()
-	d.open[i] = up
 	s.mu.Lock()
+	d.open[i] = up
 	r := d.run
 	s.mu.Unlock()
 	if r == nil {
 		return
 	}
-	// A monitor that broke is seen by the device's goroutine.
-	if err := r.client.Run(r.ctx, "set_link", linkOf(i, up)); errors.Is(err, qmp.ErrRefused) {
-		select {
-		case r.broke <- refused("set_link"):
-		default:
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	answered := make(chan error, 1)
+	s.group.Go(func() { answered <- r.client.Run(ctx, "set_link", linkOf(i, up)) })
+	limit := s.c.Clock.NewTimer(linkTime)
+	defer limit.Stop()
+	why := ""
+	select {
+	case err := <-answered:
+		// A monitor that broke is seen by the device's goroutine.
+		if errors.Is(err, qmp.ErrRefused) {
+			why = refused("set_link")
 		}
+	case <-limit.C():
+		why = unanswered
+		s.mu.Lock()
+		if d.run == r {
+			d.run = nil // so that no other cable waits for it
+		}
+		s.mu.Unlock()
+	}
+	if why == "" {
+		return
+	}
+	select {
+	case r.broke <- why:
+	default:
 	}
 }
 
@@ -399,10 +425,12 @@ func linkOf(i int, up bool) map[string]any {
 
 func refused(command string) string { return "its QEMU refused " + command }
 
+const unanswered = "its QEMU did not answer in time"
+
 // tend starts and ends the QEMU of a device, as its power and its life go.
 func (s *Set) tend(d *device) {
 	var r *run
-	var gen, boots uint64
+	var gen, since uint64
 	var late clock.Timer
 	defer func() {
 		if r != nil {
@@ -412,12 +440,16 @@ func (s *Set) tend(d *device) {
 	for s.ctx.Err() == nil {
 		s.mu.Lock()
 		now, on, state := d.gen, d.on, d.status
-		booted := d.boots
+		began := d.since
 		s.mu.Unlock()
 		if now != gen {
 			if r != nil {
 				s.stop(d, r)
 				r = nil
+			}
+			if late != nil {
+				late.Stop()
+				late = nil
 			}
 			gen = now
 			if on {
@@ -425,7 +457,7 @@ func (s *Set) tend(d *device) {
 			}
 			continue
 		}
-		if late != nil && (r == nil || state.State != Booting || state.Late || booted != boots) {
+		if late != nil && (r == nil || state.State != Booting || state.Late || began != since) {
 			late.Stop()
 			late = nil
 		}
@@ -435,7 +467,7 @@ func (s *Set) tend(d *device) {
 		if r != nil {
 			lost, ended, broke = r.client.Done(), r.proc.Done(), r.broke
 			if late == nil && state.State == Booting && !state.Late {
-				late, boots = s.c.Clock.NewTimer(d.m.File.ReadyWithin.Duration), booted
+				late, since = s.c.Clock.NewTimer(d.m.File.ReadyWithin.Duration), began
 			}
 			if late != nil {
 				overdue = late.C()
@@ -462,7 +494,7 @@ func (s *Set) tend(d *device) {
 
 func lostBy(c *qmp.Client) string {
 	if c.Unanswered() {
-		return "its QEMU did not answer in time"
+		return unanswered
 	}
 	return "its QEMU ended"
 }
@@ -608,17 +640,27 @@ func (s *Set) spawn(d *device, r *run, files []*os.File) error {
 	return err
 }
 
-// begin sets the links of a QEMU that has greeted, and lets its guest go. With an error it names the command.
+// begin sets the links of a QEMU that has greeted, and lets its guest go. With an error it names the command. It does not
+// hold up who plugs a cable meanwhile: what has changed is set before the run is given to them.
 func (s *Set) begin(d *device, r *run) (string, error) {
-	d.links.Lock()
-	defer d.links.Unlock()
-	for i, up := range d.open {
-		if up {
-			continue
+	sent := slices.Repeat([]bool{true}, len(d.ports)) // as QEMU starts
+	set := func(want []bool) error {
+		for i, up := range want {
+			if up == sent[i] {
+				continue
+			}
+			if err := r.client.Run(r.ctx, "set_link", linkOf(i, up)); err != nil {
+				return err
+			}
+			sent[i] = up
 		}
-		if err := r.client.Run(r.ctx, "set_link", linkOf(i, false)); err != nil {
-			return "set_link", err
-		}
+		return nil
+	}
+	s.mu.Lock()
+	want := slices.Clone(d.open)
+	s.mu.Unlock()
+	if err := set(want); err != nil {
+		return "set_link", err
 	}
 	forwards, err := forward(r.ctx, r.client, d.m.File.Management.Forward)
 	if err != nil {
@@ -627,10 +669,26 @@ func (s *Set) begin(d *device, r *run) (string, error) {
 	if err := r.client.Run(r.ctx, "cont", nil); err != nil {
 		return "cont", err
 	}
+	for {
+		want, done := s.greet(d, r, sent, forwards)
+		if done {
+			return "", nil
+		}
+		if err := set(want); err != nil {
+			return "set_link", err
+		}
+	}
+}
+
+// greet has a run be the device's, once its links are as the ports are, and else gives how those are.
+func (s *Set) greet(d *device, r *run, sent []bool, forwards map[string]fabric.Forward) ([]bool, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if d.gen != r.gen {
-		return "", nil
+	switch {
+	case d.gen != r.gen:
+		return nil, true
+	case !slices.Equal(d.open, sent):
+		return slices.Clone(d.open), false
 	}
 	d.run, d.greeted = r, true
 	d.status.Management = forwards
@@ -638,7 +696,7 @@ func (s *Set) begin(d *device, r *run) (string, error) {
 		d.status.State = Ready
 	}
 	s.signal(d)
-	return "", nil
+	return nil, true
 }
 
 // output takes text from the console. serial.reading is held.
@@ -678,12 +736,16 @@ func (s *Set) event(d *device, r *run, e qmp.Event) {
 			return
 		}
 		if to == Booting {
-			d.boots++
+			d.resets++
+			// A device that was ready, or halted, has the whole time again, and one that never was has not.
+			if d.status.State != Booting {
+				d.since = d.resets
+			}
 			if d.greeted && d.m.File.Ready == "" {
 				to = Ready
 			}
 		}
-		d.status.State, d.status.Late = to, false
+		d.status.State, d.status.Late = to, to == Booting && d.status.State == Booting && d.status.Late
 		s.signal(d)
 	})
 }

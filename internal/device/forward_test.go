@@ -28,7 +28,7 @@ const usernet = `Hub -1 (mgmt):
 func forwarding(t *testing.T, says map[string]string, ports map[string]Target) (*bench, *Set, *qemutest.Proc) {
 	t.Helper()
 	b := newBench(t)
-	conf, err := json.Marshal(playerConf{Hold: true})
+	conf, err := json.Marshal(playerConf{Hold: "set_link"})
 	if err != nil {
 		t.Fatal(err)
 	}

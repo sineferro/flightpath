@@ -22,6 +22,7 @@ figure is given as two bounds, or is an error that says it is too large.
 | The console of a device that a viewer gets, and that may wait for it on top | 64 KiB | `device.maxHistory` | Older text is gone, and a viewer that does not read is closed |
 | Viewers of a console | 4 | `device.maxViewers` | Refused |
 | Typed at a console and not read by the guest | What the socket to QEMU holds, and 1 KiB for each viewer | the system's | Who types waits |
+| A QEMU that is told to set a card's link | 3 s | `device.linkTime` | The device fails |
 | `qemu-img`, and a QEMU that is told to quit | 30 s and 2 s | `device.imgTime` and `quitTime` | Killed |
 | A snapshot, and what a run keeps for the next | 1 GiB | `site.maxSnapshot` | Refused, and nothing changes. Flightpath writes none that is larger |
 | Cables in the file of a network | 2097152 | `cabling.maxCables` | Refused |
