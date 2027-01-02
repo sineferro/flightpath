@@ -38,7 +38,7 @@ var layers = map[string][]string{
 	"topology/report": {"topology", "topology/rails", "topology/dragonfly", "topology/cabling", "topology/words",
 		"internal/union"},
 	"internal/ethernet/tunnel": {},
-	"internal/ethernet": {"fabric", "internal/held", "internal/ethernet/tunnel", "golang.org/x/sys/unix",
+	"internal/ethernet": {"fabric", "internal/held", "internal/union", "internal/ethernet/tunnel", "golang.org/x/sys/unix",
 		hootl + "/files/dirlock"},
 	"internal/infiniband": {"fabric", "internal/held", "internal/partition", "os/exec",
 		"golang.org/x/sys/unix", hootl + "/net/iblink", hootl + "/process/group"},

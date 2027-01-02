@@ -876,7 +876,7 @@ func TestASwitchOfAnotherPodIsNotBelieved(t *testing.T) {
 		where *line
 	}{{"leaf-3", 0, nil}, {"spine-2", 0, nil}, {"leaf-1", 1, f.away["leaf-1"]}} {
 		f.take(t.Context(), f.peers["p1"], append(f.Split.from(c.entry, trunk), frame("all", "h1", "text")...))
-		if at, down := f.where([6]byte(address("h1"))), f.drain()["p2"]; down != c.down || at != c.where {
+		if at, down := f.where(island{}, [6]byte(address("h1"))), f.drain()["p2"]; down != c.down || at != c.where {
 			t.Errorf("as of %s: %d frames go down, and the address is at %v", c.entry, down, at)
 		}
 	}

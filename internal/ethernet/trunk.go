@@ -475,7 +475,7 @@ func (f *Fabric) fromTrunk(p *peer, cable, from, to uint32, all bool, frame []by
 		return
 	}
 	if s.foreign(entry) {
-		f.know([6]byte(frame[6:]), f.away[entry])
+		f.know(island{}, [6]byte(frame[6:]), f.away[entry])
 	}
 	switch {
 	case to == nowhere && s.part == fabric.Spine:
@@ -495,7 +495,7 @@ func (f *Fabric) fromTrunk(p *peer, cable, from, to uint32, all bool, frame []by
 
 // deliver is for the hosts at a switch of this part, or for the one that the frame is to wherever in the part it is by now.
 func (f *Fabric) deliver(t *topology, at, name string, frame []byte, all bool) {
-	known := f.where([6]byte(frame))
+	known := f.where(island{}, [6]byte(frame))
 	if known != nil {
 		if !known.away && (!all || known.from.Enclosure == name) {
 			f.carry(t, at, frame, trip{to: known, down: true})
@@ -534,7 +534,7 @@ func (f *Fabric) spread(t *topology, at, entry string, frame []byte) {
 			}
 		}
 	}
-	known := f.where([6]byte(frame))
+	known := f.where(island{}, [6]byte(frame))
 	if known != nil {
 		carry(known, false)
 	} else {
